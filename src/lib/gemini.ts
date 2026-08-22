@@ -87,6 +87,21 @@ const CONCLUDE_TOOL = {
             description: "When to revisit (ISO date YYYY-MM-DD or free text like 'tomorrow'); null if user declined to set one.",
           },
           followUpNote: { type: "string", description: "Usually null at conclusion time; reserved for later follow-up (legacy)." },
+          assumptionChecks: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                assumption: { type: "string", description: "The assumption this check belongs to (match the assumptions array text)." },
+                falsifier: {
+                  type: "string",
+                  description: "One concrete, observable event that would count AGAINST this reading (e.g. 'If they ask about my week first, the 'they don't care' reading weakens'). Not vague — name the observable.",
+                },
+              },
+              required: ["assumption", "falsifier"],
+            },
+            description: "One falsification check per assumption where feasible. This is what makes the reading testable rather than just plausible.",
+          },
         },
         required: [
           "event",
@@ -164,6 +179,10 @@ const CONCLUDE_TOOL = {
         type: "string",
         description: "If biases were flagged: hedged disclaimer, e.g. 'These are tentative readings of a single account, not diagnoses; consider them against the evidence listed.' Null if no biases flagged.",
       },
+      overallConfidence: {
+        type: "number",
+        description: "0..1 — your calibrated confidence in this whole interpretation, given the evidence actually cited. Reserve ≥0.9 for readings grounded in multiple substantive observations WITH at least one falsification check. When past similar confidence was wrong, lower it.",
+      },
     },
     required: [
       "trace",
@@ -224,6 +243,11 @@ LANGUAGE CONTRACT — no false certainty:
 - When you flag a pattern, use exactly this style: "This interpretation may involve catastrophizing; here's the evidence for that reading (…) and the evidence against it (…)."
 - Each bias flag must include: hedged description + evidenceFor + evidenceAgainst + confidence (0..1). If confidence < 0.45, omit the flag entirely instead of hedging.
 - When any bias is flagged, add a hedgedDisclaimer: "These are tentative readings of a single account, not diagnoses; weigh them against the evidence listed."
+
+CALIBRATION & FALSIFIABILITY — interpretations must be checkable, not just eloquent:
+- Set overallConfidence honestly on conclude: it is scored later against what actually happened at follow-up. Reserve ≥0.9 for readings grounded in MULTIPLE substantive observations and include at least one falsification check; an unfalsifiable reading cannot be strongly supported.
+- For each assumption, add a trace.assumptionChecks entry naming ONE concrete observable that would count against the reading ("If they bring up my deadline unprompted, 'they see me as replaceable' weakens"). Vague checks are rejected.
+- Distinguish explicitly: observation (happened) / assumption (inferred) / hypothesis (your alternative) / conclusion (balancedAssessment) — never blend them in one sentence.
 
 RULES:
 1. Never simply affirm the user's initial framing as correct. Test blame, motive and proportion.
@@ -294,6 +318,11 @@ export async function getNextReflectionStep(
     }
     if (summary.trace.followUpAt === undefined) summary.trace.followUpAt = null;
     if (summary.trace.followUpNote === undefined) summary.trace.followUpNote = null;
+    // Calibration fields: normalise so every stored summary carries them.
+    if (typeof (summary as { overallConfidence?: unknown }).overallConfidence !== "number") {
+      (summary as { overallConfidence?: number | null }).overallConfidence = null;
+    }
+    if (!Array.isArray(summary.trace.assumptionChecks)) summary.trace.assumptionChecks = [];
   }
   // Stronger validation: catches missing evidence, contradictory output, malformed confidence etc.
   const out = validateProviderOutput(summary);

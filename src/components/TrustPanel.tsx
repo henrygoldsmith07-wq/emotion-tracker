@@ -27,6 +27,7 @@ import {
 import { interRaterReliability } from "@/lib/reviewAgreement";
 import { buildPatternEvidences } from "@/lib/patternEvidence";
 import { downloadText } from "@/lib/download";
+import { selfCalibration } from "@/lib/selfCalibration";
 
 // TrustPanel — one honest surface for every self-measurement Reflect makes.
 // Everything here is descriptive and computed locally. Thin samples say so;
@@ -112,6 +113,7 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
   const calibrationWarning = calibrationSampleSizeWarning(calibration);
   const persistence = correctionPersistence(entries, corrections);
   const validation = longitudinalValidation(entries, corrections);
+  const self = selfCalibration(entries);
   const evidences = buildPatternEvidences(entries);
   const staleCount = evidences.filter((e) => e.status === "expired").length;
   const thinCount = evidences.filter((e) => e.status === "insufficient").length;
@@ -263,7 +265,19 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
             hint={calibration.weightedCalibrationError != null ? `weighted error ${Math.round(calibration.weightedCalibrationError * 100)}%` : undefined}
           />
           <Stat label="Pattern contradiction rate" value={pct(validation.contradictionRate)} hint={`${contradictedCount} pattern${contradictedCount === 1 ? "" : "s"} carry contradictory evidence`} />
+          <Stat
+            label="Self-calibration ordering"
+            value={self.ordering}
+            tone={self.ordering === "inverted" ? "warn" : self.ordering === "correct" ? "good" : "default"}
+            hint={self.weightedCalibrationError != null ? `weighted error ${Math.round(self.weightedCalibrationError * 100)}%` : undefined}
+          />
+          <Stat
+            label="Self-calibration n"
+            value={String(self.totalReviewed)}
+            hint={self.skippedNoConfidence > 0 ? `${self.skippedNoConfidence} legacy entries without confidence` : "confidence × user verdict"}
+          />
         </div>
+        {self.note && <p className="mt-2 text-[11px] text-muted">{self.note}</p>}
         {calibrationWarning && <p className="mt-2 text-[11px] text-amber-700">{calibrationWarning}</p>}
       </div>
 

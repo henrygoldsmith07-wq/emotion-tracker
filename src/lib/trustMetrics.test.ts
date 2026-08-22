@@ -43,6 +43,9 @@ import { verifyDeletion, verifyExport } from "./privacy";
 import { monthKey } from "./longitudinal";
 import { reflectSnapshot } from "./pulse";
 import { auditAnalytics } from "./privacyAudit";
+import { selfCalibration, entryConfidence } from "./selfCalibration";
+import { validateSummary, validateAssumptionChecks } from "./validation";
+import { sanitizeEntry } from "./importExport";
 
 const NOW = new Date("2026-03-01T12:00:00.000Z");
 
@@ -551,8 +554,7 @@ describe("double review & adjudication", () => {
 
 // ── pattern lifespan & confirmation separation ──────────────────────────
 
-describe("pattern lifespan & user-confirmed separation", () => {
-  it("reports first→last evidence span and staleness per pattern", () => {
+describe("pattern lifespan & user-confirmed separation", () => {  it("reports first→last evidence span and staleness per pattern", () => {
     const lifespans = patternLifespans(recent, NOW); // recent fixture: Feb 20/24/27
     expect(lifespans.length).toBeGreaterThan(0);
     for (const l of lifespans) {
@@ -591,5 +593,169 @@ describe("pattern lifespan & user-confirmed separation", () => {
     const lv = longitudinalValidation(confirmedEntries, [], NOW);
     expect(lv.medianLifespanDays).not.toBeNull();
     expect(lv.userConfirmedShare).toBe(1);
+  });
+});
+
+// ── calibrated & falsifiable reasoning ──────────────────────────────────
+
+describe("self-calibration (confidence × user verdicts)", () => {
+  function confEntry(id: string, at: string, confidence: number | null, verdict: NonNullable<Entry["longitudinalReview"]>["assumptionVerdict"]): Entry {
+    const base = entry(id, at);
+    return {
+      ...base,
+      summary: base.summary ? { ...base.summary, overallConfidence: confidence } : null,
+      longitudinalReview: {
+        actualActionTaken: "asked",
+        actualOutcome: "outcome recorded",
+        assumptionVerdict: verdict,
+        calibrationNote: null,
+        reviewedAt: at,
+      },
+    };
+  }
+
+  it("measures whether high confidence actually held up better than low", () => {
+    // .5 lands in the moderate band (≥.45) — keep low-band entries strictly under it
+    const entries = [
+      confEntry("h1", "2026-02-20T10:00:00.000Z", 0.92, "supported"),
+      confEntry("h2", "2026-02-21T10:00:00.000Z", 0.88, "supported"),
+      confEntry("l1", "2026-02-22T10:00:00.000Z", 0.44, "supported"),
+      confEntry("l2", "2026-02-23T10:00:00.000Z", 0.3, "unsupported"),
+    ];
+    const report = selfCalibration(entries);
+    expect(report.totalReviewed).toBe(4);
+    const high = report.bands.find((b) => b.band === "high")!;
+    const low = report.bands.find((b) => b.band === "low")!;
+    expect(high.supportedRate).toBe(1);
+    expect(low.supportedRate).toBe(0.5);
+    expect(report.ordering).toBe("correct");
+  });
+
+  it("detects inverted calibration when confidence ran ahead of reality", () => {
+    const entries = [
+      confEntry("h1", "2026-02-20T10:00:00.000Z", 0.95, "unsupported"),
+      confEntry("l1", "2026-02-22T10:00:00.000Z", 0.4, "supported"),
+    ];
+    const report = selfCalibration(entries);
+    expect(report.ordering).toBe("inverted");
+  });
+
+  it("excludes unclear verdicts and counts legacy no-confidence rows", () => {
+    const entries = [
+      confEntry("u1", "2026-02-20T10:00:00.000Z", 0.9, "unclear"),
+      confEntry("legacy", "2026-02-21T10:00:00.000Z", null, "supported"),
+      confEntry("ok", "2026-02-22T10:00:00.000Z", 0.7, "supported"),
+    ];
+    const report = selfCalibration(entries);
+    expect(report.totalReviewed).toBe(1); // only the paired one
+    expect(report.skippedNoConfidence).toBe(1);
+    expect(report.note).toMatch(/confidence signal/);
+  });
+
+  it("falls back to the strongest bias-flag confidence on legacy summaries", () => {
+    const e = entry("fb", "2026-02-20T10:00:00.000Z");
+    e.summary!.possibleBiases = [
+      { type: "mind-reading", description: "This may involve mind-reading.", evidenceFor: ["a"], evidenceAgainst: ["b"], confidence: 0.55 },
+      { type: "catastrophizing", description: "This may involve catastrophizing.", evidenceFor: ["a"], evidenceAgainst: ["b"], confidence: 0.7 },
+    ];
+    expect(entryConfidence(e)).toBe(0.7);
+    expect(entryConfidence(entry("empty", NOW.toISOString()))).toBeNull();
+  });
+});
+
+describe("calibrated & falsifiable output contract", () => {
+  // balancedAssessment is a required field — the fixture leaves it empty
+  const validSummary = (extra: Partial<import("./types").ReflectionSummary> = {}): import("./types").ReflectionSummary =>
+    summary({ balancedAssessment: "Both readings remain possible.", ...extra });
+
+  it("accepts a strongly-supported reading that is grounded AND falsifiable", () => {
+    const s = validSummary({
+      overallConfidence: 0.93,
+      trace: {
+        ...summary().trace,
+        assumptionChecks: [
+          { assumption: "She thinks my work is unimportant", falsifier: "She asks about my week before raising her own agenda" },
+        ],
+      },
+    });
+    expect(validateSummary(s)).toEqual([]);
+  });
+
+  it("rejects high confidence without substantive evidence", () => {
+    const s = summary({
+      overallConfidence: 0.95,
+      trace: { ...summary().trace, observations: [] },
+    });
+    s.possibleBiases = [];
+    const errors = validateSummary(s);
+    expect(errors.some((e) => e.includes("substantive"))).toBe(true);
+  });
+
+  it("rejects unfalsifiable strong readings", () => {
+    const s = summary({ overallConfidence: 0.9 });
+    const errors = validateSummary(s);
+    expect(errors.some((e) => e.includes("falsification check"))).toBe(true);
+  });
+
+  it("bounds overallConfidence and leaves legacy summaries untouched", () => {
+    expect(validateSummary(validSummary({ overallConfidence: 1.4 })).some((e) => e.includes("[0,1]"))).toBe(true);
+    // legacy summary with neither field still validates cleanly
+    expect(validateSummary(validSummary())).toEqual([]);
+  });
+
+  it("enforces concrete falsifiers tied to real assumptions", () => {
+    const t = summary().trace;
+    const checks: import("./types").AssumptionCheck[] = [
+      { assumption: "Something entirely different", falsifier: "If she asks about my weekend first, this weakens" },
+      { assumption: "She thinks my work is unimportant", falsifier: "nope" },
+      { assumption: "She thinks my work is unimportant", falsifier: "You have to admit she would be proven wrong by diagnosis" },
+    ];
+    const errors = validateAssumptionChecks({ ...t, assumptionChecks: checks });
+    expect(errors[0]).toMatch(/does not match any trace assumption/);
+    expect(errors[1]).toMatch(/concrete observable/);
+    expect(errors[2]).toMatch(/false certainty/);
+  });
+});
+
+describe("import boundary for calibration fields", () => {
+  it("preserves well-formed confidence + falsifiers; drops malformed ones", () => {
+    const raw = {
+      id: "r1",
+      createdAt: "2026-01-01T10:00:00.000Z",
+      messages: [],
+      status: "complete",
+      summary: {
+        trace: {
+          event: "Meeting",
+          observations: ["Marta skipped my agenda item"],
+          assumptions: ["She thinks my work is unimportant"],
+          namedEmotion: "hurt",
+          alternativeInterpretations: ["Overloaded"],
+          intendedOutcome: "Be heard",
+          intendedAction: "Ask",
+          predictedOutcome: "Listens",
+          followUpAt: null,
+          followUpNote: null,
+          assumptionChecks: [
+            { assumption: "She thinks my work is unimportant", falsifier: "If she asks about my deadline first, this weakens" },
+            { assumption: "She thinks my work is unimportant", falsifier: "short" }, // too vague
+            { assumption: "unrelated claim", falsifier: "If pigs fly past the window, this weakens" }, // unlinked
+          ],
+        },
+        coreEmotion: "hurt",
+        possibleBiases: [],
+        otherPerspective: "",
+        balancedAssessment: "",
+        cautionFlags: [],
+        suggestedNextSteps: [],
+        hedgedDisclaimer: null,
+        overallConfidence: 1.5,
+      },
+    };
+    const clean = sanitizeEntry(raw, 0)!;
+    expect(clean.summary!.overallConfidence).toBe(1); // clamped
+    const checks = clean.summary!.trace.assumptionChecks ?? [];
+    expect(checks).toHaveLength(1);
+    expect(checks[0].falsifier).toMatch(/deadline/);
   });
 });
