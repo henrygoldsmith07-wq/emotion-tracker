@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Entry } from "@/lib/types";
 import type { Correction } from "@/lib/corrections";
 import {
@@ -8,12 +8,15 @@ import {
   calibrationSampleSizeWarning,
 } from "@/lib/confidenceCalibration";
 import {
+  createReviewRecord,
   evidenceAttribution,
+  groupByInterpretation,
   interpretationQuality,
   HUMAN_REVIEW_CORPUS_VERSION,
   loadCorpus,
   reviewedRecords,
   saveCorpus,
+  upsertRecord,
   validateCorpus,
 } from "@/lib/humanReview";
 import type { HumanReviewRecord } from "@/lib/humanReview";
@@ -23,6 +26,7 @@ import {
 } from "@/lib/validationMetrics";
 import { interRaterReliability } from "@/lib/reviewAgreement";
 import { buildPatternEvidences } from "@/lib/patternEvidence";
+import { downloadText } from "@/lib/download";
 
 // TrustPanel — one honest surface for every self-measurement Reflect makes.
 // Everything here is descriptive and computed locally. Thin samples say so;
@@ -59,13 +63,7 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
       return;
     }
     const payload = JSON.stringify({ ...corpus, version: HUMAN_REVIEW_CORPUS_VERSION }, null, 2);
-    const blob = new Blob([payload], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `reflect-review-corpus-${new Date().toISOString().slice(0, 10)}.json`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+    downloadText(`reflect-review-corpus-${new Date().toISOString().slice(0, 10)}.json`, payload);
   }
 
   /** Re-import the corpus after reviewers have labelled it, so precision,
@@ -119,6 +117,35 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
   const thinCount = evidences.filter((e) => e.status === "insufficient").length;
   const contradictedCount = evidences.filter((e) => e.contradictoryInstances.length > 0).length;
 
+  // Adjudication queue: conflicted interpretations with their reviewer sides.
+  // Plain derivation — the compiler memoizes; a narrowed dep array would not.
+  const corpusGroups = useMemo(() => groupByInterpretation(corpusRecords), [corpusRecords]);
+  const adjudicationQueue = reliability.needsAdjudication
+    .map((id) => ({ id, reviews: (corpusGroups.get(id) ?? []).filter((r) => r.role !== "adjudicator") }))
+    .filter((g) => g.reviews.length >= 2);
+
+  /** Record an in-app adjudication adopting one side's labels — the resulting
+   *  adjudicator record becomes authoritative for all metrics. */
+  function adjudicateAs(interpretationId: string, source: HumanReviewRecord): void {
+    const saved = upsertRecord(
+      createReviewRecord({
+        interpretationId,
+        anonymizedInterpretation: source.anonymizedInterpretation,
+        confidence: source.confidence,
+        labels: [...source.labels],
+        reviewer: "in-app-adjudicator",
+        reviewedAt: new Date().toISOString(),
+        notes: `Adopted ${(source.reviewer ?? "reviewer")}'s labelling.`,
+        role: "adjudicator",
+      }),
+    );
+    if (!saved) {
+      alert("Could not save the adjudication — storage is unavailable.");
+      return;
+    }
+    setCorpusRecords(loadCorpus().records);
+  }
+
   return (
     <section className="rounded-xl border border-border bg-card p-4" aria-labelledby="trust-title" aria-describedby="trust-desc">
       <h3 id="trust-title" className="text-xs font-semibold uppercase tracking-wider text-muted">Trust &amp; self-validation</h3>
@@ -164,6 +191,35 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
           />
           <Stat label="Support-pole agreement" value={pct(reliability.supportAgreementRate)} hint={`${reliability.pairsCompared} reviewer pairs compared`} />
         </div>
+
+        {adjudicationQueue.length > 0 && (
+          <div className="mt-3 rounded-xl border border-danger/30 bg-dangersoft p-3">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-danger">Adjudication queue</p>
+            <p className="mt-1 text-[11px] leading-snug text-muted">Reviewers disagreed on these. Pick the reading you find defensible — your call becomes authoritative and unblocks the rates above.</p>
+            <ul className="mt-2 flex flex-col gap-2">
+              {adjudicationQueue.map(({ id, reviews }) => (
+                <li key={id} className="rounded-lg border border-border bg-background px-3 py-2">
+                  <p className="text-[11px] text-muted">
+                    {reviews[0].anonymizedInterpretation.coreEmotion ?? "interpretation"} · confidence band {reviews[0].confidenceBand} · fingerprint {reviews[0].anonymizedInterpretation.fingerprint}
+                  </p>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                    {reviews.slice(0, 3).map((r) => (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => adjudicateAs(id, r)}
+                        title={`Adopt ${r.reviewer ?? "anonymous"}'s labels`}
+                        className="rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-medium hover:bg-card-hover"
+                      >
+                        {(r.reviewer ?? "anon")}: {r.labels.join(", ")}
+                      </button>
+                    ))}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {/* Reviewer round-trip: anonymised corpus out, labelled records back in. */}
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <button
