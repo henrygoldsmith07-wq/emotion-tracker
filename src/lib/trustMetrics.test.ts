@@ -20,12 +20,18 @@ import {
   emptyCorpus,
   loadCorpus,
   saveCorpus,
+  resolveEffectiveRecords,
   HUMAN_REVIEW_CORPUS_VERSION,
+  type HumanReviewLabel,
   type HumanReviewRecord,
 } from "./humanReview";
+import { interRaterReliability } from "./reviewAgreement";
 import {
   correctionPersistence,
   longitudinalValidation,
+  patternLifespans,
+  medianLifespanDays,
+  confirmationSeparation,
 } from "./validationMetrics";
 import {
   detectAdversarial,
@@ -39,6 +45,14 @@ import { reflectSnapshot } from "./pulse";
 import { auditAnalytics } from "./privacyAudit";
 
 const NOW = new Date("2026-03-01T12:00:00.000Z");
+
+// Shared fixture: three reflections with the same emotion/trigger/assumption
+// spread across a week — enough to clear the default pattern-evidence floor.
+const recent = [
+  entry("p1", "2026-02-20T10:00:00.000Z"),
+  entry("p2", "2026-02-24T10:00:00.000Z"),
+  entry("p3", "2026-02-27T10:00:00.000Z"),
+];
 
 function summary(fields: Partial<ReflectionSummary> = {}): ReflectionSummary {
   return {
@@ -79,12 +93,6 @@ function entry(id: string, createdAt: string, fields: Partial<Entry> = {}): Entr
 }
 
 describe("pattern freshness — temporal decay, expiry, status tiers", () => {
-  const recent = [
-    entry("p1", "2026-02-20T10:00:00.000Z"),
-    entry("p2", "2026-02-24T10:00:00.000Z"),
-    entry("p3", "2026-02-27T10:00:00.000Z"),
-  ];
-
   it("decay halves per half-life and is 1 without an age", () => {
     expect(evidenceDecay(null)).toBe(1);
     expect(evidenceDecay(60)).toBeCloseTo(0.5);
@@ -435,5 +443,153 @@ describe("audit robustness", () => {
     payload.self = payload;
     const result = auditAnalytics(payload, [entry("a", NOW.toISOString())]);
     expect(result.status).toBe("pass");
+  });
+});
+
+// ── double review, inter-rater reliability, adjudication ────────────────
+
+function reviewFor(
+  interpretationId: string,
+  reviewer: string | null,
+  labels: HumanReviewLabel[],
+  opts: { confidence?: number; role?: "reviewer" | "adjudicator"; at?: string } = {},
+): HumanReviewRecord {
+  const conf = opts.confidence ?? 0.8;
+  return createReviewRecord({
+    interpretationId,
+    anonymizedInterpretation: anonymizeInterpretation({ id: `anon-${interpretationId}`, observations: ["obs one"], assumptions: ["an assumption"], confidence: conf }),
+    confidence: conf,
+    labels,
+    reviewer,
+    reviewedAt: opts.at ?? "2026-03-01T09:00:00.000Z",
+    role: opts.role ?? "reviewer",
+  });
+}
+
+describe("double review & adjudication", () => {
+  it("merges agreeing reviewers into one consensus record", () => {
+    const records = [
+      reviewFor("i1", "r1", ["supported fact"]),
+      reviewFor("i1", "r2", ["reasonable observation"]),
+      reviewFor("i2", "r1", ["weak inference"]),
+    ];
+    const { resolved, conflictedIds, sourceCounts } = resolveEffectiveRecords(records);
+    expect(conflictedIds).toEqual([]);
+    expect(sourceCounts.consensus).toBe(1);
+    expect(sourceCounts.single).toBe(1);
+    expect(resolved).toHaveLength(2);
+    const merged = resolved.find((r) => r.interpretationId === "i1")!;
+    expect(merged.labels).toContain("supported fact");
+    expect(merged.labels).toContain("reasonable observation");
+  });
+
+  it("excludes unresolved conflicts from precision and reports them", () => {
+    const records = [
+      reviewFor("ok", "r1", ["supported fact"]),
+      reviewFor("bad", "r1", ["unsupported interpretation"], { confidence: 0.9 }),
+      reviewFor("split", "r1", ["supported fact"]),
+      reviewFor("split", "r2", ["misleading interpretation"]),
+    ];
+    const q = interpretationQuality(records);
+    expect(q.unadjudicatedConflicts).toBe(1);
+    // denominator drops the conflicted interpretation entirely
+    expect(q.reviewed).toBe(2);
+    expect(q.strictPrecision).toBeCloseTo(0.5);
+    expect(q.note).toMatch(/adjudication/);
+  });
+
+  it("lets an adjudicator override reviewer disagreement", () => {
+    const records = [
+      reviewFor("split", "r1", ["supported fact"]),
+      reviewFor("split", "r2", ["misleading interpretation"]),
+      reviewFor("split", "chief", ["plausible hypothesis"], { role: "adjudicator", at: "2026-03-02T09:00:00.000Z" }),
+    ];
+    const { resolved, conflictedIds, sourceCounts } = resolveEffectiveRecords(records);
+    expect(conflictedIds).toEqual([]);
+    expect(sourceCounts.adjudicated).toBe(1);
+    expect(resolved[0].labels).toEqual(["plausible hypothesis"]);
+    const q = interpretationQuality(records);
+    expect(q.unadjudicatedConflicts).toBe(0);
+    expect(q.reviewed).toBe(1);
+    // plausible hypothesis counts toward acceptance but not strict precision
+    expect(q.strictPrecision).toBe(0);
+    expect(q.acceptanceRate).toBe(1);
+  });
+
+  it("measures inter-rater reliability and queues conflicts for adjudication", () => {
+    const records = [
+      // agreeing pair
+      reviewFor("a", "r1", ["supported fact"]),
+      reviewFor("a", "r2", ["supported fact"]),
+      // conflicting pair
+      reviewFor("b", "r1", ["reasonable observation"]),
+      reviewFor("b", "r2", ["misleading interpretation"]),
+      // single reviewers (never part of agreement math)
+      reviewFor("c", "r3", ["weak inference"]),
+    ];
+    const report = interRaterReliability(records);
+    expect(report.doubleReviewed).toBe(2);
+    expect(report.pairsCompared).toBe(2);
+    expect(report.exactLabelAgreement).toBeCloseTo(0.5);
+    expect(report.conflicts).toBe(1);
+    expect(report.needsAdjudication).toEqual(["b"]);
+    expect(report.reliabilityTier).toBe("insufficient data"); // <5 pairs — honest
+    expect(report.note).toMatch(/Double-review|identical labels/);
+  });
+
+  it("treats anonymous (null-reviewer) rows as distinct raters", () => {
+    const records = [
+      reviewFor("x", null, ["supported fact"]),
+      reviewFor("x", null, ["supported fact"]),
+    ];
+    const report = interRaterReliability(records);
+    expect(report.doubleReviewed).toBe(1);
+    expect(report.pairsCompared).toBe(1);
+    expect(report.exactLabelAgreement).toBe(1);
+  });
+});
+
+// ── pattern lifespan & confirmation separation ──────────────────────────
+
+describe("pattern lifespan & user-confirmed separation", () => {
+  it("reports first→last evidence span and staleness per pattern", () => {
+    const lifespans = patternLifespans(recent, NOW); // recent fixture: Feb 20/24/27
+    expect(lifespans.length).toBeGreaterThan(0);
+    for (const l of lifespans) {
+      expect(l.spanDays).toBeGreaterThanOrEqual(7);
+      expect(l.ageSinceLastDays).toBeLessThanOrEqual(10);
+      expect(["emerging", "established"]).toContain(l.status);
+    }
+    const median = medianLifespanDays(lifespans);
+    expect(median).toBeGreaterThanOrEqual(7);
+  });
+
+  it("separates user-confirmed backing from system-inferred-only patterns", () => {
+    // no reviews at all → everything is system-inferred
+    const none = confirmationSeparation(recent, NOW);
+    expect(none.patternsTotal).toBeGreaterThan(0);
+    expect(none.userConfirmedBacked).toBe(0);
+    expect(none.userConfirmedShare).toBe(0);
+
+    // give every entry a supported verdict → every pattern gains user backing
+    const confirmedEntries = recent.map((e) => ({
+      ...e,
+      longitudinalReview: {
+        actualActionTaken: "asked",
+        actualOutcome: "they engaged",
+        assumptionVerdict: "supported" as const,
+        calibrationNote: null,
+        reviewedAt: NOW.toISOString(),
+      },
+    }));
+    const all = confirmationSeparation(confirmedEntries, NOW);
+    expect(all.userConfirmedBacked).toBe(all.patternsTotal);
+    expect(all.systemInferredOnly).toBe(0);
+    expect(all.userConfirmedShare).toBe(1);
+
+    // longitudinalValidation carries both views
+    const lv = longitudinalValidation(confirmedEntries, [], NOW);
+    expect(lv.medianLifespanDays).not.toBeNull();
+    expect(lv.userConfirmedShare).toBe(1);
   });
 });

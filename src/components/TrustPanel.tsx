@@ -21,6 +21,7 @@ import {
   correctionPersistence,
   longitudinalValidation,
 } from "@/lib/validationMetrics";
+import { interRaterReliability } from "@/lib/reviewAgreement";
 import { buildPatternEvidences } from "@/lib/patternEvidence";
 
 // TrustPanel — one honest surface for every self-measurement Reflect makes.
@@ -108,6 +109,7 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
   const reviewed = reviewedRecords({ version: 2, createdAt: "", records: corpusRecords });
   const quality = interpretationQuality(reviewed);
   const attribution = evidenceAttribution(reviewed);
+  const reliability = interRaterReliability(reviewed);
   const calibration = buildCalibrationReport(reviewed);
   const calibrationWarning = calibrationSampleSizeWarning(calibration);
   const persistence = correctionPersistence(entries, corrections);
@@ -147,6 +149,21 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
           </div>
         )}
         {quality.note && quality.reviewed > 0 && <p className="mt-2 text-[11px] text-muted">{quality.note}</p>}
+        {/* Double review & inter-rater reliability */}
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <Stat
+            label="Inter-rater agreement"
+            value={reliability.reliabilityTier === "insufficient data" ? "—" : pct(reliability.meanLabelJaccard)}
+            hint={reliability.doubleReviewed > 0 ? `${reliability.doubleReviewed} double-reviewed · tier ${reliability.reliabilityTier}` : "double-review to measure"}
+          />
+          <Stat
+            label="Reviewer conflicts"
+            value={reliability.conflicts ? `${reliability.conflicts}` : String(quality.unadjudicatedConflicts || reliability.conflicts)}
+            tone={reliability.needsAdjudication.length > 0 ? "warn" : "default"}
+            hint={reliability.needsAdjudication.length > 0 ? "await adjudication — excluded from rates" : "no unresolved disagreements"}
+          />
+          <Stat label="Support-pole agreement" value={pct(reliability.supportAgreementRate)} hint={`${reliability.pairsCompared} reviewer pairs compared`} />
+        </div>
         {/* Reviewer round-trip: anonymised corpus out, labelled records back in. */}
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <button
@@ -210,6 +227,17 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
             value={String(thinCount)}
             tone={thinCount > 0 ? "warn" : "default"}
             hint={thinCount > 0 ? "shown below as tentative, never settled" : "all shown patterns clear the floor"}
+          />
+          <Stat
+            label="Median pattern lifespan"
+            value={validation.medianLifespanDays != null ? `${validation.medianLifespanDays}d` : "—"}
+            hint="first → last supporting evidence"
+          />
+          <Stat
+            label="User-confirmed patterns"
+            value={pct(validation.userConfirmedShare)}
+            tone={validation.userConfirmedShare != null && validation.userConfirmedShare < 0.25 && validation.patternsTracked > 0 ? "warn" : "default"}
+            hint={`${validation.userConfirmedBacked} user-verified · ${validation.systemInferredOnly} system-inferred only`}
           />
         </div>
       </div>
