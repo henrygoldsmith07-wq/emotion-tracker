@@ -42,6 +42,9 @@ export interface StructuredTrace {
   followUpAt: string | null;
   // Free-text outcome recorded later (legacy — prefer Entry.longitudinalReview)
   followUpNote: string | null;
+  // One falsification check per assumption, when available: the observable
+  // that would count against this reading. Absent on legacy traces.
+  assumptionChecks?: AssumptionCheck[];
 }
 
 export type AssumptionVerdict = "supported" | "unsupported" | "partial" | "unclear";
@@ -59,6 +62,15 @@ export interface LongitudinalReview {
   reviewedAt: string | null;
 }
 
+// A concrete, observable check that could prove an assumption wrong —
+// what makes an interpretation falsifiable rather than just plausible.
+export interface AssumptionCheck {
+  // which assumption this belongs to (matches trace.assumptions text)
+  assumption: string;
+  // the observable that, if true, would count against this reading
+  falsifier: string;
+}
+
 export interface ReflectionSummary {
   // What the structured pipeline produced
   trace: StructuredTrace;
@@ -72,6 +84,9 @@ export interface ReflectionSummary {
   suggestedNextSteps: string[];
   // Short hedged disclaimer when biases were flagged
   hedgedDisclaimer: string | null;
+  // The system's overall confidence in THIS interpretation, 0..1 — the anchor
+  // self-calibration is measured against. Absent on legacy summaries.
+  overallConfidence?: number | null;
 }
 
 export interface Entry {
