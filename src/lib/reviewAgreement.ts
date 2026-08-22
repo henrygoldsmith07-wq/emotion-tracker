@@ -44,9 +44,11 @@ export function interRaterReliability(records: HumanReviewRecord[]): Reliability
 
   for (const [interpretationId, group] of groupByInterpretation(records)) {
     const hasAdjudicator = group.some((r) => r.role === "adjudicator");
-    // distinct reviewers, latest review per reviewer
+    // distinct reviewers, latest review per reviewer — adjudicator rows are
+    // resolutions, not independent raters, so they never enter the pairs
     const byReviewer = new Map<string, HumanReviewRecord>();
     for (const r of group) {
+      if (r.role === "adjudicator") continue;
       const key = r.reviewer ?? `anon:${r.id}`;
       byReviewer.set(key, r);
     }

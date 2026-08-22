@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import type { Entry } from "@/lib/types";
 import type { Correction } from "@/lib/corrections";
+import { downloadText as download } from "@/lib/download";
 import {
   buildLongitudinalEvidenceReport,
   renderLongitudinalEvidenceReportMarkdown,
@@ -16,15 +17,7 @@ function dateDaysAgo(days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
-function download(filename: string, content: string, type: string): void {
-  const blob = new Blob([content], { type });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  URL.revokeObjectURL(url);
-}
+// download() comes from lib/download (shared helper)
 
 export default function EvidenceReportCard({
   entries,

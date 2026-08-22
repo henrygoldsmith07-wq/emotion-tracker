@@ -139,7 +139,9 @@ export default function InsightsView({ entries, onBack, corrections = [], onDism
             <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-muted">
               Last 14 days
             </h3>
-            <div className="flex h-24 items-end gap-1.5">
+            {/* Bars are decorative for screen readers — the sr-only summary
+                below carries the actual counts. */}
+            <div aria-hidden="true" className="flex h-24 items-end gap-1.5">
               {dayCounts.map((d, i) => (
                 <div key={i} className="flex flex-1 flex-col items-center gap-1">
                   <div
@@ -154,6 +156,10 @@ export default function InsightsView({ entries, onBack, corrections = [], onDism
                 </div>
               ))}
             </div>
+            <p className="sr-only">
+              Reflections over the last 14 days:{" "}
+              {dayCounts.map((d) => `${d.label} ${d.count}`).join(", ")}.
+            </p>
           </div>
 
           <div>
