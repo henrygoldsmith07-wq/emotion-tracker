@@ -75,7 +75,7 @@ npm install
 cp .env.example .env.local
 ```
 
-Set `ANTHROPIC_API_KEY` in `.env.local` for a server fallback, or leave it unset and let visitors paste their own key in the app.
+Set `ANTHROPIC_API_KEY` in `.env.local` for a server fallback, or set `OPENROUTER_API_KEY` to route guided reflection through OpenRouter's free-tier models (any key shaped `sk-or-…` pasted into the app is routed to OpenRouter automatically; the model chain lives in `src/lib/openrouter.ts` and is overridable via `OPENROUTER_MODEL`). Leave both unset and visitors can paste their own key in the app.
 
 ```bash
 npm run dev

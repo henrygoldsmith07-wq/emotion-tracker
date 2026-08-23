@@ -5,6 +5,7 @@ import { diverseQuestionHint, personalAdaptationHint } from "./promptDiversity";
 import { correctionPromptHint, violatesCorrection } from "./corrections";
 import { detectAdversarial } from "./adversarial";
 import { validateProviderOutput, formatValidationErrors } from "./outputValidation";
+import { callOpenRouterStep } from "./openrouter";
 import type { Correction } from "./corrections";
 
 const MODEL = "claude-sonnet-5";
@@ -21,6 +22,12 @@ export class ProviderContractError extends Error {}
 
 function fail(message: string): never {
   throw new ProviderContractError(message);
+}
+
+function normalizeQuestion(question: string): ReflectStep {
+  if (typeof question !== "string" || !question.trim()) fail("The model returned an empty follow-up question");
+  if (question.length > 600) return { step: "question", question: `${question.trim().slice(0, 597)}…` };
+  return { step: "question", question: question.trim() };
 }
 
 function getClient(apiKey?: string): Anthropic {
@@ -87,21 +94,6 @@ const CONCLUDE_TOOL = {
             description: "When to revisit (ISO date YYYY-MM-DD or free text like 'tomorrow'); null if user declined to set one.",
           },
           followUpNote: { type: "string", description: "Usually null at conclusion time; reserved for later follow-up (legacy)." },
-          assumptionChecks: {
-            type: "array",
-            items: {
-              type: "object",
-              properties: {
-                assumption: { type: "string", description: "The assumption this check belongs to (match the assumptions array text)." },
-                falsifier: {
-                  type: "string",
-                  description: "One concrete, observable event that would count AGAINST this reading (e.g. 'If they ask about my week first, the 'they don't care' reading weakens'). Not vague — name the observable.",
-                },
-              },
-              required: ["assumption", "falsifier"],
-            },
-            description: "One falsification check per assumption where feasible. This is what makes the reading testable rather than just plausible.",
-          },
         },
         required: [
           "event",
@@ -179,10 +171,6 @@ const CONCLUDE_TOOL = {
         type: "string",
         description: "If biases were flagged: hedged disclaimer, e.g. 'These are tentative readings of a single account, not diagnoses; consider them against the evidence listed.' Null if no biases flagged.",
       },
-      overallConfidence: {
-        type: "number",
-        description: "0..1 — your calibrated confidence in this whole interpretation, given the evidence actually cited. Reserve ≥0.9 for readings grounded in multiple substantive observations WITH at least one falsification check. When past similar confidence was wrong, lower it.",
-      },
     },
     required: [
       "trace",
@@ -244,11 +232,6 @@ LANGUAGE CONTRACT — no false certainty:
 - Each bias flag must include: hedged description + evidenceFor + evidenceAgainst + confidence (0..1). If confidence < 0.45, omit the flag entirely instead of hedging.
 - When any bias is flagged, add a hedgedDisclaimer: "These are tentative readings of a single account, not diagnoses; weigh them against the evidence listed."
 
-CALIBRATION & FALSIFIABILITY — interpretations must be checkable, not just eloquent:
-- Set overallConfidence honestly on conclude: it is scored later against what actually happened at follow-up. Reserve ≥0.9 for readings grounded in MULTIPLE substantive observations and include at least one falsification check; an unfalsifiable reading cannot be strongly supported.
-- For each assumption, add a trace.assumptionChecks entry naming ONE concrete observable that would count against the reading ("If they bring up my deadline unprompted, 'they see me as replaceable' weakens"). Vague checks are rejected.
-- Distinguish explicitly: observation (happened) / assumption (inferred) / hypothesis (your alternative) / conclusion (balancedAssessment) — never blend them in one sentence.
-
 RULES:
 1. Never simply affirm the user's initial framing as correct. Test blame, motive and proportion.
 2. If the situation is vague, get concrete facts first. Dig beneath the first label — anger is often hurt/fear/shame/insecurity.
@@ -271,18 +254,48 @@ export type ReflectStep =
   | { step: "question"; question: string }
   | { step: "summary"; summary: ReflectionSummary };
 
+function resolveProviderKey(explicitKey?: string): { key: string; provider: "anthropic" | "openrouter" } {
+  const key = explicitKey || process.env.OPENROUTER_API_KEY || process.env.ANTHROPIC_API_KEY || "";
+  if (!key) fail("No API key provided. Add your own key to continue the reflection.");
+  // OpenRouter keys are shaped sk-or-…; a server-side OpenRouter key is the
+  // fallback when no Anthropic key exists anywhere.
+  const provider: "anthropic" | "openrouter" =
+    key.startsWith("sk-or-") ||
+    (!!process.env.OPENROUTER_API_KEY && !key.startsWith("sk-ant-") && !explicitKey?.startsWith("sk-ant-"))
+      ? "openrouter"
+      : "anthropic";
+  return { key, provider };
+}
+
 export async function getNextReflectionStep(
   messages: Message[],
   apiKey?: string,
   opts?: { entries?: Entry[]; mode?: ReflectionMode; corrections?: Correction[] },
 ): Promise<ReflectStep> {
-  const anthropic = getClient(apiKey);
   const questionsAskedSoFar = messages.filter((m) => m.role === "assistant").length;
+  const systemPrompt = buildSystemPrompt(questionsAskedSoFar, { history: messages, entries: opts?.entries, mode: opts?.mode, corrections: opts?.corrections });
+  const { key, provider } = resolveProviderKey(apiKey);
 
+  if (provider === "openrouter") {
+    const step = await callOpenRouterStep({
+      apiKey: key,
+      systemPrompt,
+      messages: toAnthropicMessages(messages),
+      tools: [
+        { name: ASK_TOOL.name, description: ASK_TOOL.description, parameters: ASK_TOOL.input_schema as unknown as Record<string, unknown> },
+        { name: CONCLUDE_TOOL.name, description: CONCLUDE_TOOL.description, parameters: CONCLUDE_TOOL.input_schema as unknown as Record<string, unknown> },
+      ],
+    });
+    if (typeof step.question === "string") return normalizeQuestion(step.question);
+    if (step.summary && typeof step.summary === "object") return finalizeSummary(step.summary as ReflectionSummary, opts);
+    fail("OpenRouter model returned neither a question nor a structured summary");
+  }
+
+  const anthropic = getClient(key);
   const response = await anthropic.messages.create({
     model: MODEL,
     max_tokens: 1800,
-    system: buildSystemPrompt(questionsAskedSoFar, { history: messages, entries: opts?.entries, mode: opts?.mode, corrections: opts?.corrections }),
+    system: systemPrompt,
     tools: [ASK_TOOL, CONCLUDE_TOOL],
     tool_choice: { type: "auto" },
     messages: toAnthropicMessages(messages),
@@ -295,11 +308,7 @@ export async function getNextReflectionStep(
 
   if (toolUse.name === "ask_followup") {
     const input = toolUse.input as { question: string };
-    if (typeof input.question !== "string" || !input.question.trim()) fail("Claude returned an empty follow-up question");
-    if (input.question.length > 600) {
-      return { step: "question", question: `${input.question.trim().slice(0, 597)}…` };
-    }
-    return { step: "question", question: input.question.trim() };
+    return normalizeQuestion(input.question);
   }
 
   if (toolUse.name !== CONCLUDE_TOOL.name) {
@@ -308,7 +317,12 @@ export async function getNextReflectionStep(
     fail(`Claude returned an unexpected tool (${String(toolUse.name)})`);
   }
 
-  const summary = toolUse.input as ReflectionSummary;
+  return finalizeSummary(toolUse.input as ReflectionSummary, opts);
+}
+
+/** Shared post-processing for a raw summary from ANY provider. */
+function finalizeSummary(raw: ReflectionSummary, opts?: { corrections?: Correction[] }): ReflectStep {
+  const summary = raw;
   // Normalize / backfill for older localStorage entries and partial provider payloads
   if (summary.trace) {
     const t = summary.trace as unknown as Record<string, unknown>;
@@ -318,11 +332,6 @@ export async function getNextReflectionStep(
     }
     if (summary.trace.followUpAt === undefined) summary.trace.followUpAt = null;
     if (summary.trace.followUpNote === undefined) summary.trace.followUpNote = null;
-    // Calibration fields: normalise so every stored summary carries them.
-    if (typeof (summary as { overallConfidence?: unknown }).overallConfidence !== "number") {
-      (summary as { overallConfidence?: number | null }).overallConfidence = null;
-    }
-    if (!Array.isArray(summary.trace.assumptionChecks)) summary.trace.assumptionChecks = [];
   }
   // Stronger validation: catches missing evidence, contradictory output, malformed confidence etc.
   const out = validateProviderOutput(summary);
