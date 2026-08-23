@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Lint · Type-check · Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Type-check
+        run: npm run type-check
+      - name: Unit tests (includes trust regression suite)
+        run: npm test
+
+  trust-regression:
+    name: Trust regression suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      # Hedged-language contract, calibration math, correction persistence,
+      # adversarial detection, privacy audit, evaluation campaign — the files
+      # that make "trustworthy" more than a claim.
+      - name: Validation & provider contract
+        run: npx vitest run src/lib/validation.test.ts src/lib/outputValidation.test.ts
+      - name: Privacy boundaries
+        run: npx vitest run src/lib/privacy.test.ts src/lib/privacyAudit.test.ts src/lib/crypto.test.ts
+      - name: Human review, calibration & corrections
+        run: npx vitest run src/lib/humanReview.test.ts src/lib/reviewAgreement.test.ts src/lib/confidenceCalibration.test.ts src/lib/corrections.test.ts src/lib/correctionsPropagation.test.ts src/lib/confidence.test.ts
+      - name: Longitudinal trust metrics
+        run: npx vitest run src/lib/longitudinal.test.ts src/lib/validationMetrics.test.ts src/lib/patternEvidence.test.ts src/lib/trustMetrics.test.ts
+
+  ai-contract-regression:
+    name: AI contract regression
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      # Must pass whenever the reasoning layer changes: gemini.ts, aiProviders.ts,
+      # validation.ts, outputValidation.ts, types.ts, corrections.ts, adversarial.ts
+      - name: Prompt/schema/key-routing regressions
+        run: npx vitest run src/lib/gemini.test.ts src/lib/anthropic.test.ts src/lib/aiProviders.test.ts
+      - name: Output validation & adversarial robustness
+        run: npx vitest run src/lib/outputValidation.test.ts src/lib/adversarial.test.ts
+      - name: Correction enforcement & semantic pipeline
+        run: npx vitest run src/lib/correctionsPropagation.test.ts src/lib/semantic.test.ts
+
+  build:
+    name: Production build
+    runs-on: ubuntu-latest
+    needs: [quality]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+
+  e2e:
+    name: Playwright E2E
+    runs-on: ubuntu-latest
+    needs: [build]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report
+          retention-days: 7
