@@ -4,11 +4,11 @@ import { useState } from "react";
 import type { ReflectionMode } from "@/lib/types";
 
 interface Props {
-  onSubmit: (situation: string, mode: ReflectionMode) => void;
+  onSubmit: (situation: string, mode: ReflectionMode, offline?: boolean) => void;
   initialMode?: ReflectionMode;
 }
 
-export default function NewEntryForm({ onSubmit, initialMode = "full" }: Props) {
+export default function NewEntryForm({ onSubmit, initialMode = "full", allowOffline = false }: Props & { allowOffline?: boolean }) {
   const [situation, setSituation] = useState("");
   const [mode, setMode] = useState<ReflectionMode>(initialMode);
 
@@ -65,6 +65,16 @@ export default function NewEntryForm({ onSubmit, initialMode = "full" }: Props) 
         >
           Start {mode === "quick" ? "quick" : "full"} reflection →
         </button>
+        {allowOffline && (
+          <button
+            type="button"
+            disabled={!situation.trim()}
+            onClick={() => { if (situation.trim()) { onSubmit(situation.trim(), mode, true); setSituation(""); } }}
+            className="self-start rounded-xl border border-border bg-card px-4 py-2.5 text-xs font-medium text-muted hover:bg-card-hover disabled:opacity-40"
+          >
+            Walk me through it myself — no AI (offline)
+          </button>
+        )}
       </form>
 
       <p className="text-center text-xs text-muted/70 sm:text-left">

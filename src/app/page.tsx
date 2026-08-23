@@ -17,6 +17,7 @@ import PatternsView from "@/components/PatternsView";
 import SettingsView from "@/components/SettingsView";
 import NewEntryForm from "@/components/NewEntryForm";
 import HomeView from "@/components/HomeView";
+import LocalReflection from "@/components/LocalReflection";
 import ReflectionSession from "@/components/ReflectionSession";
 import Toast from "@/components/Toast";
 
@@ -31,6 +32,7 @@ export default function Home() {
   const [view, setView] = useState<MainView>("reflect");
   const [toast, setToast] = useState<ToastState | null>(null);
   const [query, setQuery] = useState("");
+  const [offlineGuided, setOfflineGuided] = useState(false);
 
   const { startEntry, appendMessage, completeEntry, updateFollowUp, updateLongitudinalReview, clearLongitudinalReview, deleteEntry } = useEntries(entries, setEntries);
   const selectedEntry = entries.find((entry) => entry.id === selectedId) ?? null;
@@ -56,11 +58,12 @@ export default function Home() {
     setView("reflect");
   }
 
-  function handleStart(situation: string, mode: ReflectionMode): void {
+  function handleStart(situation: string, mode: ReflectionMode, offline = false): void {
     const entry = startEntry(situation, mode);
     if (isOutcomeStudyOptIn()) logOutcomeStudyEvent({ type: "reflection_started", mode });
     setSelectedId(entry.id);
     setCreatingNew(false);
+    setOfflineGuided(offline);
     setView("reflect");
   }
 
@@ -125,9 +128,13 @@ export default function Home() {
 
       <main id="main-content" className="flex-1 overflow-y-auto">
         {selectedEntry ? (
+          offlineGuided ? (
+            <LocalReflection entry={selectedEntry} onAppendMessage={appendMessage} onComplete={(id, summary) => { handleCompleteEntry(id, summary); setOfflineGuided(false); }} />
+          ) : (
           <ReflectionSession key={selectedEntry.id} entry={selectedEntry} entries={entries} corrections={corrections} apiKey={apiKey} onAppendMessage={appendMessage} onCompleteEntry={handleCompleteEntry} onUpdateFollowUp={handleUpdateFollowUp} onSaveReview={handleSaveReview} onClearReview={clearLongitudinalReview} onDismissPattern={handleDismissBias} onError={(message) => setToast({ message })} />
+          )
         ) : creatingNew ? (
-          <NewEntryForm initialMode={newMode} onSubmit={handleStart} />
+          <NewEntryForm initialMode={newMode} allowOffline onSubmit={handleStart} />
         ) : view === "history" ? (
           <>
             <div className="mx-auto max-w-4xl px-5 pt-5 sm:px-8 sm:pt-8"><label className="sr-only" htmlFor="history-search">Search history</label><input id="history-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search your history…" className="w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm outline-none placeholder:text-muted/60 focus:border-accent focus:ring-2 focus:ring-accent/20" />{query.trim() && <p className="mt-1.5 text-xs text-muted">{filteredEntries.length} result{filteredEntries.length === 1 ? "" : "s"} · automatic local relevance search</p>}</div>
