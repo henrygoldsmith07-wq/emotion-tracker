@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import type { Entry } from "@/lib/types";
 import { resurfacingQueue } from "@/lib/longitudinal";
 
@@ -13,10 +14,10 @@ interface FollowUpRow {
   assumption: string;
 }
 
-function daysAgoLabel(iso: string | null): string {
+function daysAgoLabel(iso: string | null, nowMs: number | null): string {
   if (!iso) return "Scheduled";
-  // eslint-disable-next-line react-hooks/purity -- display-only relative label
-  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
+  if (nowMs == null) return "";
+  const days = Math.floor((nowMs - new Date(iso).getTime()) / 86400000);
   if (days <= 0) return "Today";
   if (days === 1) return "Yesterday";
   return `${days} days ago`;
@@ -28,9 +29,12 @@ export default function HomeView({ entries, onNew, onSelect }: {
   onSelect: (id: string) => void;
 }) {
   const queue = resurfacingQueue(entries).slice(0, 3);
+  // Capture "now" in an effect (purity-safe); labels fill in after mount.
+  const [nowMs, setNowMs] = useState<number | null>(null);
+  useEffect(() => setNowMs(Date.now()), []); // eslint-disable-line react-hooks/purity, react-hooks/set-state-in-effect -- display clock snapshot; no cascading render risk
   const followUps: FollowUpRow[] = queue.map(({ entry }) => ({
     id: entry.id,
-    whenLabel: daysAgoLabel(entry.summary?.trace.followUpAt ?? null),
+    whenLabel: daysAgoLabel(entry.summary?.trace.followUpAt ?? null, nowMs),
     assumption: entry.summary?.trace.assumptions[0] ?? entry.title,
   }));
 

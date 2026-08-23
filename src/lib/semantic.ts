@@ -118,7 +118,7 @@ export function semanticAssumptionSimilarity(a: string, b: string, opts: Semanti
   const classesB = new Set(norm(b).split(" ").map((t) => CLASS_OF.get(t)).filter(Boolean));
   let sameConcept = false;
   for (const c of classesA) if (classesB.has(c)) sameConcept = true;
-  let combined = sem01 * 0.45 + lex * 0.25 + ent * 0.2 + 0.1 + (sameConcept ? 0.05 : 0);
+  const combined = sem01 * 0.45 + lex * 0.25 + ent * 0.2 + 0.1 + (sameConcept ? 0.05 : 0);
   // Concept-grounded relaxation: two phrasings hitting the SAME core concept
   // class get a slightly easier bar (×0.85) than raw pairs — this is exactly
   // the paraphrase case lexical matching misses.
