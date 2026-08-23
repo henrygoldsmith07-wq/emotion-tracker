@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  callNvidiaStep,
   callOpenRouterStep,
+  NVIDIA_FALLBACK_MODELS,
   parseAssistantStep,
-  resolveModelChain,
+  resolveNvidiaChain,
+  resolveOpenRouterChain,
   type OpenRouterToolSpec,
-} from "./openrouter";
+} from "./aiProviders";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -50,23 +53,52 @@ describe("parseAssistantStep", () => {
   });
 });
 
-describe("resolveModelChain", () => {
+describe("resolveOpenRouterChain", () => {
   it("prefers an explicit pin, then env, then the fallback chain", () => {
-    expect(resolveModelChain("test/model:free")).toEqual(["test/model:free"]);
+    expect(resolveOpenRouterChain("test/model:free")).toEqual(["test/model:free"]);
     delete process.env.OPENROUTER_MODEL;
-    const chain = resolveModelChain();
+    const chain = resolveOpenRouterChain();
     expect(chain.length).toBeGreaterThan(10); // full approved free pool
     expect(new Set(chain).size).toBe(chain.length);
   });
 
   it("rotates the starting model so per-model free caps spread out", () => {
     delete process.env.OPENROUTER_MODEL;
-    const a = resolveModelChain();
-    const b = resolveModelChain();
+    const a = resolveOpenRouterChain();
+    const b = resolveOpenRouterChain();
     expect(b[0]).toBe(a[1 % a.length]);
     expect([...b].sort()).toEqual([...a].sort());
     // a pinned model never rotates
-    expect(resolveModelChain("pin/model")).toEqual(["pin/model"]);
+    expect(resolveOpenRouterChain("pin/model")).toEqual(["pin/model"]);
+  });
+});
+
+describe("resolveNvidiaChain", () => {
+  it("uses the NVIDIA catalogue with its own pin/env", () => {
+    delete process.env.NVIDIA_MODEL;
+    const chain = resolveNvidiaChain();
+    expect(chain.length).toBe(NVIDIA_FALLBACK_MODELS.length);
+    expect(resolveNvidiaChain("nvidia/pinned")).toEqual(["nvidia/pinned"]);
+  });
+});
+
+describe("callNvidiaStep", () => {
+  it("hits NVIDIA's endpoint with the nvapi bearer token", async () => {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL) => {
+        urls.push(String(url));
+        return new Response(JSON.stringify({
+          choices: [{ message: { role: "assistant", content: null, tool_calls: [{ function: { name: "ask_followup", arguments: '{"question":"N?"}' } }] } }],
+        }), { status: 200 });
+      }),
+    );
+    const result = await callNvidiaStep({ apiKey: "nvapi-test", systemPrompt: "s", messages: [], tools: TOOLS, modelChain: ["nvidia/test-model"] });
+    expect(urls[0]).toContain("integrate.api.nvidia.com");
+    expect(result.question).toBe("N?");
+    const init = (fetch as ReturnType<typeof vi.fn>).mock.calls[0][1] as RequestInit;
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer nvapi-test");
   });
 });
 
@@ -113,6 +145,6 @@ describe("callOpenRouterStep", () => {
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(500, { error: "boom" })));
     await expect(
       callOpenRouterStep({ apiKey: "k", systemPrompt: "s", messages: [], tools: TOOLS, modelChain: ["a/x", "b/y"] }),
-    ).rejects.toThrow(/OpenRouter models exhausted[\s\S]*a\/x[\s\S]*b\/y/);
+    ).rejects.toThrow(/models exhausted[\s\S]*a\/x[\s\S]*b\/y/i);
   });
 });

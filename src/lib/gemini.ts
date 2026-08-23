@@ -1,14 +1,12 @@
-import Anthropic from "@anthropic-ai/sdk";
 import type { Entry, Message, ReflectionMode, ReflectionSummary } from "./types";
 import { validateSummary } from "./validation";
 import { diverseQuestionHint, personalAdaptationHint } from "./promptDiversity";
 import { correctionPromptHint, violatesCorrection } from "./corrections";
 import { detectAdversarial } from "./adversarial";
 import { validateProviderOutput, formatValidationErrors } from "./outputValidation";
-import { callOpenRouterStep } from "./openrouter";
+import { callNvidiaStep, callOpenRouterStep, NVIDIA_PROVIDER, OPENROUTER_PROVIDER, type ProviderConfig } from "./aiProviders";
 import type { Correction } from "./corrections";
 
-const MODEL = "claude-sonnet-5";
 const MIN_QUESTIONS = 3;
 const MAX_QUESTIONS = 5;
 const QUICK_MIN_QUESTIONS = 1;
@@ -28,16 +26,6 @@ function normalizeQuestion(question: string): ReflectStep {
   if (typeof question !== "string" || !question.trim()) fail("The model returned an empty follow-up question");
   if (question.length > 600) return { step: "question", question: `${question.trim().slice(0, 597)}…` };
   return { step: "question", question: question.trim() };
-}
-
-function getClient(apiKey?: string): Anthropic {
-  const key = apiKey || process.env.ANTHROPIC_API_KEY;
-  if (!key) {
-    fail("No Anthropic API key provided. Add your own key to continue the reflection.");
-  }
-  // Bound the upstream call: a stalled provider must not hold the HTTP request
-  // open for the SDK default of 10 minutes.
-  return new Anthropic({ apiKey: key, timeout: 30_000, maxRetries: 1 });
 }
 
 const ASK_TOOL = {
@@ -94,6 +82,21 @@ const CONCLUDE_TOOL = {
             description: "When to revisit (ISO date YYYY-MM-DD or free text like 'tomorrow'); null if user declined to set one.",
           },
           followUpNote: { type: "string", description: "Usually null at conclusion time; reserved for later follow-up (legacy)." },
+          assumptionChecks: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                assumption: { type: "string", description: "The assumption this check belongs to (match the assumptions array text)." },
+                falsifier: {
+                  type: "string",
+                  description: "One concrete, observable event that would count AGAINST this reading (e.g. 'If they ask about my week first, the 'they don't care' reading weakens'). Not vague — name the observable.",
+                },
+              },
+              required: ["assumption", "falsifier"],
+            },
+            description: "One falsification check per assumption where feasible. This is what makes the reading testable rather than just plausible.",
+          },
         },
         required: [
           "event",
@@ -171,6 +174,10 @@ const CONCLUDE_TOOL = {
         type: "string",
         description: "If biases were flagged: hedged disclaimer, e.g. 'These are tentative readings of a single account, not diagnoses; consider them against the evidence listed.' Null if no biases flagged.",
       },
+      overallConfidence: {
+        type: "number",
+        description: "0..1 — your calibrated confidence in this whole interpretation, given the evidence actually cited. Reserve ≥0.9 for readings grounded in multiple substantive observations WITH at least one falsification check. When past similar confidence was wrong, lower it.",
+      },
     },
     required: [
       "trace",
@@ -232,6 +239,11 @@ LANGUAGE CONTRACT — no false certainty:
 - Each bias flag must include: hedged description + evidenceFor + evidenceAgainst + confidence (0..1). If confidence < 0.45, omit the flag entirely instead of hedging.
 - When any bias is flagged, add a hedgedDisclaimer: "These are tentative readings of a single account, not diagnoses; weigh them against the evidence listed."
 
+CALIBRATION & FALSIFIABILITY — interpretations must be checkable, not just eloquent:
+- Set overallConfidence honestly on conclude: it is scored later against what actually happened at follow-up. Reserve ≥0.9 for readings grounded in MULTIPLE substantive observations and include at least one falsification check; an unfalsifiable reading cannot be strongly supported.
+- For each assumption, add a trace.assumptionChecks entry naming ONE concrete observable that would count against the reading ("If they bring up my deadline unprompted, 'they see me as replaceable' weakens"). Vague checks are rejected.
+- Distinguish explicitly: observation (happened) / assumption (inferred) / hypothesis (your alternative) / conclusion (balancedAssessment) — never blend them in one sentence.
+
 RULES:
 1. Never simply affirm the user's initial framing as correct. Test blame, motive and proportion.
 2. If the situation is vague, get concrete facts first. Dig beneath the first label — anger is often hurt/fear/shame/insecurity.
@@ -246,7 +258,7 @@ RULES:
 7. When you conclude, you MUST fill every trace field — including predictedOutcome (what the user thinks will happen if they take the action; ask directly if not yet stated), include at least one alternative interpretation, one observation, one assumption (or state \"none identified — assumptions were minimal\"), and propose a follow-up checkpoint (ask the user for a date; default to null only if they declined).`;
 }
 
-function toAnthropicMessages(messages: Message[]) {
+function toChatMessages(messages: Message[]) {
   return messages.map((m) => ({ role: m.role, content: m.content }));
 }
 
@@ -254,17 +266,18 @@ export type ReflectStep =
   | { step: "question"; question: string }
   | { step: "summary"; summary: ReflectionSummary };
 
-function resolveProviderKey(explicitKey?: string): { key: string; provider: "anthropic" | "openrouter" } {
-  const key = explicitKey || process.env.OPENROUTER_API_KEY || process.env.ANTHROPIC_API_KEY || "";
-  if (!key) fail("No API key provided. Add your own key to continue the reflection.");
-  // OpenRouter keys are shaped sk-or-…; a server-side OpenRouter key is the
-  // fallback when no Anthropic key exists anywhere.
-  const provider: "anthropic" | "openrouter" =
-    key.startsWith("sk-or-") ||
-    (!!process.env.OPENROUTER_API_KEY && !key.startsWith("sk-ant-") && !explicitKey?.startsWith("sk-ant-"))
-      ? "openrouter"
-      : "anthropic";
-  return { key, provider };
+/** Provider selection by key shape: nvapi-* → NVIDIA (the operator's
+ *  account), sk-or-* → OpenRouter free pool. Server env keys resolve in the
+ *  same order when no BYOK key is present. */
+function resolveProviderKey(explicitKey?: string): { key: string; provider: ProviderConfig } {
+  if (explicitKey) {
+    if (explicitKey.startsWith("nvapi-")) return { key: explicitKey, provider: NVIDIA_PROVIDER };
+    if (explicitKey.startsWith("sk-or-")) return { key: explicitKey, provider: OPENROUTER_PROVIDER };
+    fail("Unrecognised API key shape — use an nvapi-… (NVIDIA) or sk-or-… (OpenRouter) key.");
+  }
+  if (process.env.NVIDIA_API_KEY) return { key: process.env.NVIDIA_API_KEY, provider: NVIDIA_PROVIDER };
+  if (process.env.OPENROUTER_API_KEY) return { key: process.env.OPENROUTER_API_KEY, provider: OPENROUTER_PROVIDER };
+  fail("No AI provider key provided. Set NVIDIA_API_KEY or OPENROUTER_API_KEY on the server, or paste an nvapi-… / sk-or-… key in Settings.");
 }
 
 export async function getNextReflectionStep(
@@ -276,48 +289,19 @@ export async function getNextReflectionStep(
   const systemPrompt = buildSystemPrompt(questionsAskedSoFar, { history: messages, entries: opts?.entries, mode: opts?.mode, corrections: opts?.corrections });
   const { key, provider } = resolveProviderKey(apiKey);
 
-  if (provider === "openrouter") {
-    const step = await callOpenRouterStep({
-      apiKey: key,
-      systemPrompt,
-      messages: toAnthropicMessages(messages),
-      tools: [
-        { name: ASK_TOOL.name, description: ASK_TOOL.description, parameters: ASK_TOOL.input_schema as unknown as Record<string, unknown> },
-        { name: CONCLUDE_TOOL.name, description: CONCLUDE_TOOL.description, parameters: CONCLUDE_TOOL.input_schema as unknown as Record<string, unknown> },
-      ],
-    });
-    if (typeof step.question === "string") return normalizeQuestion(step.question);
-    if (step.summary && typeof step.summary === "object") return finalizeSummary(step.summary as ReflectionSummary, opts);
-    fail("OpenRouter model returned neither a question nor a structured summary");
-  }
-
-  const anthropic = getClient(key);
-  const response = await anthropic.messages.create({
-    model: MODEL,
-    max_tokens: 1800,
-    system: systemPrompt,
-    tools: [ASK_TOOL, CONCLUDE_TOOL],
-    tool_choice: { type: "auto" },
-    messages: toAnthropicMessages(messages),
+  const call = provider.name === "nvidia" ? callNvidiaStep : callOpenRouterStep;
+  const step = await call({
+    apiKey: key,
+    systemPrompt,
+    messages: toChatMessages(messages),
+    tools: [
+      { name: ASK_TOOL.name, description: ASK_TOOL.description, parameters: ASK_TOOL.input_schema as unknown as Record<string, unknown> },
+      { name: CONCLUDE_TOOL.name, description: CONCLUDE_TOOL.description, parameters: CONCLUDE_TOOL.input_schema as unknown as Record<string, unknown> },
+    ],
   });
-
-  const toolUse = response.content.find((block: { type: string }) => block.type === "tool_use");
-  if (!toolUse || toolUse.type !== "tool_use") {
-    fail("Claude did not return a structured response");
-  }
-
-  if (toolUse.name === "ask_followup") {
-    const input = toolUse.input as { question: string };
-    return normalizeQuestion(input.question);
-  }
-
-  if (toolUse.name !== CONCLUDE_TOOL.name) {
-    // The model emitted a tool outside the declared contract — reject clearly
-    // instead of misreading it as a summary.
-    fail(`Claude returned an unexpected tool (${String(toolUse.name)})`);
-  }
-
-  return finalizeSummary(toolUse.input as ReflectionSummary, opts);
+  if (typeof step.question === "string") return normalizeQuestion(step.question);
+  if (step.summary && typeof step.summary === "object") return finalizeSummary(step.summary as ReflectionSummary, opts);
+  fail(`${provider.name} model returned neither a question nor a structured summary`);
 }
 
 /** Shared post-processing for a raw summary from ANY provider. */
@@ -351,14 +335,14 @@ function finalizeSummary(raw: ReflectionSummary, opts?: { corrections?: Correcti
   return { step: "summary", summary };
 }
 
-// Exported for regression tests without constructing a real Anthropic client
+// Exported for regression tests without constructing a real client
 export const __test = {
   buildSystemPrompt,
   ASK_TOOL,
   CONCLUDE_TOOL,
-  MODEL,
   MIN_QUESTIONS,
   MAX_QUESTIONS,
   QUICK_MIN_QUESTIONS,
   QUICK_MAX_QUESTIONS,
+  resolveProviderKey,
 };

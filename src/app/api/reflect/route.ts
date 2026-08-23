@@ -25,16 +25,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
-  // Provider-aware rate limit: OpenRouter free models cost nothing, so the
-  // ceiling is generous; a paid Anthropic key (server fallback) stays tight.
-  const usesOpenRouter =
-    (body.apiKey ?? "").startsWith("sk-or-") ||
-    (!!process.env.OPENROUTER_API_KEY && !(body.apiKey ?? "").startsWith("sk-ant-"));
-  const limited = checkRateLimit(request, {
-    name: "reflect",
-    limit: usesOpenRouter ? 120 : 20,
-    windowMs: 60_000,
-  });
+  // Rate limit per client: the OpenRouter account is free-models-only (no
+  // spend risk), so the ceiling is generous while still stopping spam.
+  const limited = checkRateLimit(request, { name: "reflect", limit: 120, windowMs: 60_000 });
   if (limited) return limited;
 
   const messages = body.messages;

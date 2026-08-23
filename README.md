@@ -75,7 +75,7 @@ npm install
 cp .env.example .env.local
 ```
 
-Set `ANTHROPIC_API_KEY` in `.env.local` for a server fallback, or set `OPENROUTER_API_KEY` to route guided reflection through OpenRouter's free-tier models (any key shaped `sk-or-…` pasted into the app is routed to OpenRouter automatically; the model chain lives in `src/lib/openrouter.ts` and is overridable via `OPENROUTER_MODEL`). Leave both unset and visitors can paste their own key in the app.
+Set `NVIDIA_API_KEY` (build.nvidia.com, `nvapi-…`) or `OPENROUTER_API_KEY` (free-tier models) in `.env.local` — guided reflection picks the provider by key shape and rotates through each provider's model pool (`src/lib/aiProviders.ts`; `NVIDIA_MODEL` / `OPENROUTER_MODEL` pin one slug). Visitors can instead paste their own `nvapi-…` or `sk-or-…` key in the app; unrecognised keys are rejected with guidance.
 
 ```bash
 npm run dev
