@@ -16,6 +16,7 @@ import HistoryView from "@/components/HistoryView";
 import PatternsView from "@/components/PatternsView";
 import SettingsView from "@/components/SettingsView";
 import NewEntryForm from "@/components/NewEntryForm";
+import HomeView from "@/components/HomeView";
 import ReflectionSession from "@/components/ReflectionSession";
 import Toast from "@/components/Toast";
 
@@ -137,7 +138,7 @@ export default function Home() {
         ) : view === "settings" ? (
           <SettingsView entries={entries} setEntries={setEntries} apiKey={apiKey} setApiKey={setApiKey} />
         ) : (
-          <div className="mx-auto flex min-h-[calc(100vh-80px)] max-w-2xl flex-col items-center justify-center gap-4 p-8 text-center animate-fade-in"><span className="text-4xl opacity-80">🪞</span><div><p className="text-2xl font-semibold tracking-tight">What needs a better read?</p><p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted">Reflect separates what happened from the story your mind added, then gives you a prediction to check against reality.</p></div><div className="mt-2 flex flex-wrap justify-center gap-2"><button type="button" onClick={() => handleNew("quick")} className="rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-medium hover:bg-card-hover">Quick reflection</button><button type="button" onClick={() => handleNew("full")} className="rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-accent-hover">Full reflection →</button></div><button type="button" onClick={() => switchView("patterns")} className="mt-2 text-xs font-medium text-accent hover:underline">See your patterns</button><p className="mt-5 max-w-sm text-[11px] leading-relaxed text-muted">Stored in this browser. Guided steps use your configured AI connection only when you send an answer. Follow-ups help test predictions rather than treating them as facts.</p></div>
+          <HomeView entries={entries} onNew={handleNew} onSelect={handleSelect} />
         )}
       </main>
       {toast && <Toast message={toast.message} onDismiss={() => setToast(null)} />}
