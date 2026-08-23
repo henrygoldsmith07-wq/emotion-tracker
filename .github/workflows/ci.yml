@@ -45,7 +45,7 @@ jobs:
       - name: Human review, calibration & corrections
         run: npx vitest run src/lib/humanReview.test.ts src/lib/reviewAgreement.test.ts src/lib/confidenceCalibration.test.ts src/lib/corrections.test.ts src/lib/correctionsPropagation.test.ts src/lib/confidence.test.ts
       - name: Longitudinal trust metrics
-        run: npx vitest run src/lib/longitudinal.test.ts src/lib/validationMetrics.test.ts src/lib/patternEvidence.test.ts src/lib/trustMetrics.test.ts
+        run: npx vitest run src/lib/longitudinal.test.ts src/lib/trustMetrics.test.ts src/lib/patternEvidence.test.ts src/lib/evalStudy.test.ts src/lib/semantic.test.ts
 
   ai-contract-regression:
     name: AI contract regression
