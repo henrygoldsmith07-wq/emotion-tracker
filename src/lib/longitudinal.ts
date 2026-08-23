@@ -3,6 +3,7 @@ import { withoutDismissed, annotatePatterns, annotateAssumptionGroups } from "./
 import type { Correction, AnnotatedPattern } from "./corrections";
 import { norm, tokens, jaccard, simTokens } from "./tokens";
 import { localIsoDate } from "./followUp";
+import { semanticAssumptionSimilarity, temporalEvidenceBoost } from "./semantic";
 
 // ── helpers ──────────────────────────────────────────────────────────────
 
@@ -45,8 +46,11 @@ export interface RecurringAssumption {
   count: number;
 }
 
-/** Group similar assumptions (Jaccard ≥ 0.4 or substring) — no diagnostic labels, just descriptive. */
-export function detectRecurringAssumptions(entries: Entry[], threshold = 0.4): RecurringAssumption[] {
+/** Group similar assumptions. Default: lexical Jaccard ≥ threshold.
+ *  opts.semantic enables the hybrid pipeline (semantic → lexical → entity →
+ *  temporal) so differently-worded versions of the same interpretation group
+ *  while polarity guards and min-length substring rules stay intact. */
+export function detectRecurringAssumptions(entries: Entry[], threshold = 0.4, opts: { semantic?: boolean } = {}): RecurringAssumption[] {
   const all: { entryId: string; assumption: string; createdAt: string }[] = [];
   for (const e of entries) {
     if (!e.summary) continue;
@@ -64,7 +68,19 @@ export function detectRecurringAssumptions(entries: Entry[], threshold = 0.4): R
     for (let j = i + 1; j < all.length; j++) {
       if (used.has(j)) continue;
       if (polaritySignature(all[j].assumption) !== polarityI) continue; // opposites never group
-      const sim = assumptionSim(all[i].assumption, all[j].assumption);
+      let sim: number;
+      const pairSim = (x: string, y: string) => {
+        if (!opts.semantic) return assumptionSim(x, y);
+        const daysApart =
+          (Math.abs(new Date(all[i].createdAt).getTime() - new Date(all[j].createdAt).getTime()) / 86400000) || null;
+        return semanticAssumptionSimilarity(x, y, { threshold }) + temporalEvidenceBoost(daysApart, 30);
+      };
+      if (opts.semantic) {
+        // compare against every existing member, not just the seed
+        sim = Math.max(...g.members.map((m) => pairSim(m.assumption, all[j].assumption)));
+      } else {
+        sim = pairSim(all[i].assumption, all[j].assumption);
+      }
       const sub =
         norm(all[i].assumption).includes(norm(all[j].assumption)) ||
         norm(all[j].assumption).includes(norm(all[i].assumption));
