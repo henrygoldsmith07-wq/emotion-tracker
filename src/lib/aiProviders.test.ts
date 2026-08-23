@@ -94,7 +94,7 @@ describe("callNvidiaStep", () => {
         }), { status: 200 });
       }),
     );
-    const result = await callNvidiaStep({ apiKey: "nvapi-test", systemPrompt: "s", messages: [], tools: TOOLS, modelChain: ["nvidia/test-model"] });
+    const result = await callNvidiaStep({ apiKey: "nvapi-test", systemPrompt: "s", messages: [], tools: TOOLS, modelChain: ["nvidia/nemotron-3-ultra"] });
     expect(urls[0]).toContain("integrate.api.nvidia.com");
     expect(result.question).toBe("N?");
     const init = (fetch as ReturnType<typeof vi.fn>).mock.calls[0][1] as RequestInit;
@@ -110,7 +110,7 @@ describe("callOpenRouterStep", () => {
       vi.fn(async (_url: string | URL, init?: RequestInit) => {
         const body = JSON.parse(String(init?.body));
         calls.push(body.model);
-        if (body.model === "capped/model:free") return jsonResponse(404, { error: "no such model" });
+        if (body.model === "mistralai/mistral-large-2-instruct") return jsonResponse(404, { error: "no such model" });
         return jsonResponse(200, {
           choices: [{ message: { role: "assistant", content: null, tool_calls: [{ function: { name: "ask_followup", arguments: '{"question":"Q"}' } }] } }],
         });
@@ -121,10 +121,10 @@ describe("callOpenRouterStep", () => {
       systemPrompt: "s",
       messages: [{ role: "user", content: "hi" }],
       tools: TOOLS,
-      modelChain: ["capped/model:free", "working/model:free"],
+      modelChain: ["mistralai/mistral-large-2-instruct", "z-ai/glm-5.2:free"],
     });
-    expect(calls).toEqual(["capped/model:free", "working/model:free"]);
-    expect(result.model).toBe("working/model:free");
+    expect(calls).toEqual(["mistralai/mistral-large-2-instruct", "z-ai/glm-5.2:free"]);
+    expect(result.model).toBe("z-ai/glm-5.2:free");
     expect(result.question).toBe("Q");
     const init = (fetch as ReturnType<typeof vi.fn>).mock.calls[0][1] as RequestInit;
     expect(new Headers(init.headers).get("Authorization")).toBe("Bearer sk-or-test");
@@ -137,14 +137,14 @@ describe("callOpenRouterStep", () => {
         jsonResponse(200, { choices: [{ message: { role: "assistant", content: 'Here you go: {"question":"Why did that sting?"}' } }] }),
       ),
     );
-    const result = await callOpenRouterStep({ apiKey: "k", systemPrompt: "s", messages: [], tools: TOOLS, modelChain: ["only/model"] });
+    const result = await callOpenRouterStep({ apiKey: "k", systemPrompt: "s", messages: [], tools: TOOLS, modelChain: ["z-ai/glm-5.2:free"] });
     expect(result.question).toBe("Why did that sting?");
   });
 
   it("throws a model-exhausted error listing every attempt", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(500, { error: "boom" })));
     await expect(
-      callOpenRouterStep({ apiKey: "k", systemPrompt: "s", messages: [], tools: TOOLS, modelChain: ["a/x", "b/y"] }),
-    ).rejects.toThrow(/models exhausted[\s\S]*a\/x[\s\S]*b\/y/i);
+      callOpenRouterStep({ apiKey: "k", systemPrompt: "s", messages: [], tools: TOOLS, modelChain: ["google/gemma-4-31b-it", "meta/llama-3.3-70b-instruct"] }),
+    ).rejects.toThrow(/models exhausted[\s\S]*gemma-4-31b[\s\S]*llama-3\.3-70b/i);
   });
 });

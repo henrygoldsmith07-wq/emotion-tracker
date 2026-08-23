@@ -1,7 +1,7 @@
 // aiProviders.ts — OpenAI-compatible chat providers for guided reflection.
 // Two backends share one code path, selected by API-key shape:
-//   nvapi-*  → NVIDIA (integrate.api.nvidia.com) — the operator's account
-//   sk-or-*  → OpenRouter (openrouter.ai) free-tier pool
+//   nvapi-*  — NVIDIA (integrate.api.nvidia.com) — the operator's account
+//   sk-or-*  — OpenRouter (openrouter.ai) free-tier pool
 //
 // Design notes:
 // - Zero-dependency: plain fetch.
@@ -10,8 +10,15 @@
 //   fall back to strict-JSON parsing of the message content. Both paths yield
 //   the normalized step shapes gemini.ts expects.
 // - Model slugs drift: a per-provider MODEL env pins one; otherwise an
-//   ordered chain is tried with round-robin rotation and the first model
-//   that answers wins for that call.
+//   ordered chain is tried with round-robin rotation.
+// - Model selection is quality-ranked, not first-answer-wins: every candidate
+//   carries a six-dimension score (see modelRouter.ts) and psychologically
+//   sensitive work has a floor that tiny models cannot pass. Every attempt —
+//   success or failure — feeds the quality store so ranking converges on live
+//   observation. When no candidate clears the floor, the caller falls back to
+//   manual reflection mode rather than serving a weak interpretation.
+
+import { selectChain, recordAttempt } from "./modelRouter";
 
 export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 export const NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1";
@@ -178,12 +185,29 @@ async function postChat(config: ProviderConfig, apiKey: string, body: Record<str
   });
 }
 
-/** Core: run one reflection step across a model chain until one answers. */
+/** Core: run one reflection step across a quality-ranked model chain. */
 async function callChatStep(params: ChatStepParams & { config: ProviderConfig }): Promise<{ question?: string; summary?: unknown; model: string }> {
   const errors: string[] = [];
-  const modelChain = params.modelChain ?? [];
+  const rawChain = params.modelChain ?? [];
 
-  for (const model of modelChain) {
+  // Quality gate + ranking. The task is treated as nuanced by default — the
+  // safe direction, since a summary step is only discovered after the reply.
+  const { chain, blocked } = selectChain(params.config.name, rawChain, "nuanced");
+  for (const { model, score } of blocked) {
+    errors.push(`${model}: below nuanced quality floor (score ${score}) — skipped`);
+  }
+  if (chain.length === 0) {
+    const err = new Error(
+      `No model met the nuanced quality floor on ${params.config.name}. Falling back to manual reflection mode. Blocked: ${blocked
+        .map((b) => `${b.model} (${b.score})`)
+        .join(", ")}`,
+    );
+    err.name = "ModelQualityError";
+    throw err;
+  }
+
+  for (const model of chain) {
+    const startedAt = Date.now();
     try {
       const response = await postChat(params.config, params.apiKey, {
         model,
@@ -196,6 +220,10 @@ async function callChatStep(params: ChatStepParams & { config: ProviderConfig })
 
       if (!response.ok) {
         const body = await response.text().catch(() => "");
+        recordAttempt(params.config.name, model, {
+          ok: false,
+          latencyMs: Date.now() - startedAt,
+        });
         errors.push(`${model}: HTTP ${response.status}${body ? ` — ${body.slice(0, 140)}` : ""}`);
         continue;
       }
@@ -203,16 +231,20 @@ async function callChatStep(params: ChatStepParams & { config: ProviderConfig })
       const data = (await response.json()) as { choices?: { message?: ChatChoiceMessage }[] };
       const message = data.choices?.[0]?.message;
       if (!message) {
+        recordAttempt(params.config.name, model, { ok: false, structuredOk: false, latencyMs: Date.now() - startedAt });
         errors.push(`${model}: empty response`);
         continue;
       }
       const step = parseAssistantStep(message);
       if (!step) {
+        recordAttempt(params.config.name, model, { ok: false, structuredOk: false, latencyMs: Date.now() - startedAt });
         errors.push(`${model}: no structured output in reply`);
         continue;
       }
+      recordAttempt(params.config.name, model, { ok: true, structuredOk: true, latencyMs: Date.now() - startedAt });
       return { ...step, model };
     } catch (error) {
+      recordAttempt(params.config.name, model, { ok: false, latencyMs: Date.now() - startedAt });
       const msg = error instanceof Error ? error.message : String(error);
       errors.push(`${params.config.name}/${model}: ${msg}`);
     }
