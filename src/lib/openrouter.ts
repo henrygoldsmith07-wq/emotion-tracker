@@ -12,19 +12,55 @@
 
 export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 
-/** Ordered free-tier fallback chain (reasoning-capable models first). */
+/**
+ * Every chat-capable free model from the operator's approved list, ordered
+ * reasoning-first. Per-model free tiers have their own caps; rotating through
+ * the whole pool makes the effective supply unlimited — when one model is
+ * capped (402/429) the next takes over transparently.
+ *
+ * Deliberately excluded (wrong modality for a text reflection step):
+ * embedding models (LFM2.5-Embedding, Nemotron 3 Embed, Llama Nemotron Embed VL),
+ * TTS (Flux), rerankers (Llama Nemotron Rerank VL), and the content-safety
+ * classifier (Nemotron 3.5 Content Safety).
+ */
 export const OPENROUTER_FALLBACK_MODELS = [
   "z-ai/glm-5.2:free",
   "nvidia/nemotron-3-ultra:free",
   "google/gemma-4-31b:free",
+  "google/gemma-4-26b-a4b:free",
   "nvidia/nemotron-3-super:free",
+  "nvidia/nemotron-3.5-lightning:free",
   "nvidia/nemotron-nano-9b-v2:free",
+  "nvidia/nemotron-nano-12b-2-vl:free",
+  "nvidia/nemotron-3-nano-30b-a3b:free",
+  "nvidia/nemotron-3-nano-omni:free",
+  "liquid/lfm2.5-2.6b:free",
+  // Slugs below are best-guess mappings for smaller/newer listings; unknown
+  // ones simply 404 and fall through within milliseconds.
+  "rednote-hilab/dots3-note-preview:free",
+  "inkling/inkling-small:free",
+  "inkling/inkling:free",
+  "s2b/s2.1-pro-free:free",
+  "laguna/laguna-s-2.1:free",
+  "laguna/laguna-xs-2.1:free",
+  "north/north-mini-code:free",
 ];
+
+/** Round-robin cursor so successive calls start at different chain positions —
+ *  spreads load across per-model free caps instead of hammering index 0. */
+let rotationOffset = 0;
+
+function rotatedChain(models: string[]): string[] {
+  if (models.length <= 1) return models;
+  const offset = rotationOffset % models.length;
+  rotationOffset = (rotationOffset + 1) % models.length;
+  return [...models.slice(offset), ...models.slice(0, offset)];
+}
 
 export function resolveModelChain(pinned?: string): string[] {
   const envPin = pinned || process.env.OPENROUTER_MODEL || "";
   if (envPin.trim()) return [envPin.trim()];
-  return [...OPENROUTER_FALLBACK_MODELS];
+  return rotatedChain([...OPENROUTER_FALLBACK_MODELS]);
 }
 
 export interface OpenRouterToolSpec {

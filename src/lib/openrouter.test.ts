@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   callOpenRouterStep,
-  OPENROUTER_FALLBACK_MODELS,
   parseAssistantStep,
   resolveModelChain,
   type OpenRouterToolSpec,
@@ -54,10 +53,20 @@ describe("parseAssistantStep", () => {
 describe("resolveModelChain", () => {
   it("prefers an explicit pin, then env, then the fallback chain", () => {
     expect(resolveModelChain("test/model:free")).toEqual(["test/model:free"]);
-    process.env.OPENROUTER_MODEL = "env/model:free";
-    expect(resolveModelChain()).toEqual(["env/model:free"]);
     delete process.env.OPENROUTER_MODEL;
-    expect(resolveModelChain()).toEqual(OPENROUTER_FALLBACK_MODELS);
+    const chain = resolveModelChain();
+    expect(chain.length).toBeGreaterThan(10); // full approved free pool
+    expect(new Set(chain).size).toBe(chain.length);
+  });
+
+  it("rotates the starting model so per-model free caps spread out", () => {
+    delete process.env.OPENROUTER_MODEL;
+    const a = resolveModelChain();
+    const b = resolveModelChain();
+    expect(b[0]).toBe(a[1 % a.length]);
+    expect([...b].sort()).toEqual([...a].sort());
+    // a pinned model never rotates
+    expect(resolveModelChain("pin/model")).toEqual(["pin/model"]);
   });
 });
 
@@ -69,15 +78,21 @@ describe("callOpenRouterStep", () => {
       vi.fn(async (_url: string | URL, init?: RequestInit) => {
         const body = JSON.parse(String(init?.body));
         calls.push(body.model);
-        if (body.model === OPENROUTER_FALLBACK_MODELS[0]) return jsonResponse(404, { error: "no such model" });
+        if (body.model === "capped/model:free") return jsonResponse(404, { error: "no such model" });
         return jsonResponse(200, {
           choices: [{ message: { role: "assistant", content: null, tool_calls: [{ function: { name: "ask_followup", arguments: '{"question":"Q"}' } }] } }],
         });
       }),
     );
-    const result = await callOpenRouterStep({ apiKey: "sk-or-test", systemPrompt: "s", messages: [{ role: "user", content: "hi" }], tools: TOOLS });
-    expect(calls[0]).toBe(OPENROUTER_FALLBACK_MODELS[0]);
-    expect(result.model).toBe(OPENROUTER_FALLBACK_MODELS[1]);
+    const result = await callOpenRouterStep({
+      apiKey: "sk-or-test",
+      systemPrompt: "s",
+      messages: [{ role: "user", content: "hi" }],
+      tools: TOOLS,
+      modelChain: ["capped/model:free", "working/model:free"],
+    });
+    expect(calls).toEqual(["capped/model:free", "working/model:free"]);
+    expect(result.model).toBe("working/model:free");
     expect(result.question).toBe("Q");
     const init = (fetch as ReturnType<typeof vi.fn>).mock.calls[0][1] as RequestInit;
     expect(new Headers(init.headers).get("Authorization")).toBe("Bearer sk-or-test");

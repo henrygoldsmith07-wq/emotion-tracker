@@ -13,11 +13,6 @@ const MAX_MESSAGE_LENGTH = 8000;
 const MAX_BODY_BYTES = 256 * 1024;
 
 export async function POST(request: Request) {
-  // Calls the paid Anthropic API — rate limit per client so it can't be
-  // spammed to run up the account owner's bill.
-  const limited = checkRateLimit(request, { name: "reflect", limit: 20, windowMs: 60_000 });
-  if (limited) return limited;
-
   const contentLength = Number(request.headers.get("content-length") ?? "0");
   if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
     return NextResponse.json({ error: "Request body too large" }, { status: 413 });
@@ -29,6 +24,18 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
+
+  // Provider-aware rate limit: OpenRouter free models cost nothing, so the
+  // ceiling is generous; a paid Anthropic key (server fallback) stays tight.
+  const usesOpenRouter =
+    (body.apiKey ?? "").startsWith("sk-or-") ||
+    (!!process.env.OPENROUTER_API_KEY && !(body.apiKey ?? "").startsWith("sk-ant-"));
+  const limited = checkRateLimit(request, {
+    name: "reflect",
+    limit: usesOpenRouter ? 120 : 20,
+    windowMs: 60_000,
+  });
+  if (limited) return limited;
 
   const messages = body.messages;
   if (!Array.isArray(messages) || messages.length === 0) {
