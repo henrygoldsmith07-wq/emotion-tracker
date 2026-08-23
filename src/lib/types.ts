@@ -98,6 +98,9 @@ export interface Entry {
   status: "in_progress" | "complete";
   // Existing entries default to full mode when this field is absent.
   mode?: ReflectionMode;
+  // Wall-clock time from reflection start to completion, when the UI tracks it.
+  // Absent on legacy entries; time-per-reflection metrics treat null as missing.
+  durationMs?: number;
   // Full longitudinal loop — filled after followUpAt, separate from the original trace
   longitudinalReview?: LongitudinalReview | null;
 }

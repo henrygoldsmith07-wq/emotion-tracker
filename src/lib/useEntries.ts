@@ -34,7 +34,17 @@ export function useEntries(entries: Entry[], setEntries: SetEntries) {
 
   function completeEntry(id: string, summary: ReflectionSummary) {
     setEntries((current) =>
-      current.map((e) => (e.id === id ? { ...e, summary, status: "complete" } : e)),
+      current.map((e) => {
+        if (e.id !== id) return e;
+        // Wall-clock reflection time, for longitudinal time-per-reflection metrics.
+        const durationMs = Date.now() - Date.parse(e.createdAt);
+        return {
+          ...e,
+          summary,
+          status: "complete" as const,
+          durationMs: Number.isFinite(durationMs) && durationMs >= 0 ? durationMs : undefined,
+        };
+      }),
     );
   }
 
