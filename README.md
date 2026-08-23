@@ -122,6 +122,10 @@ Beyond the hedged-language contract, Reflect ships explicit machinery for trustw
 
 The **Patterns → Trust & self-validation panel** (`TrustPanel.tsx`) surfaces all of the above in one place: precision, false-inference rate, confident misreads, evidence attribution, calibration ordering, correction stickiness and retirement counts — each with honest thin-sample notes.
 
+## Independent evaluation campaign
+
+`src/lib/evalStudy.ts` + `docs/eval-protocol.md` operationalise the human study: dataset construction (300–1,000 anonymised interpretations with full provenance — model, mode, question count, situation type, confidence band, evidence amount), blinded double-reviewer assignment with third-reviewer adjudication, packet export/import, and `evaluateStudy()` producing six-label rates, precision, false-inference rate, confident-misread rate, evidence attribution, inter-rater agreement and confidence calibration — segmented along all six provenance dimensions. **Status: infrastructure complete; no external reviewers have labelled the corpus yet**, so no headline numbers are claimed. AI-pilot runs may validate the pipeline but are labelled `ai:<model>` and never mixed into human results.
+
 ## Remaining limits of AI interpretation
 
 These are inherent to the design and **not** fixed by anything above:

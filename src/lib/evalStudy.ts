@@ -1,0 +1,284 @@
+// evalStudy.ts — independent evaluation campaign machinery.
+//
+// Goal (see docs/eval-protocol.md): 300–1,000 anonymised interpretations,
+// ≥2 independent human reviewers per item, third-reviewer adjudication on
+// disagreement — yielding label rates, precision, false-inference rate,
+// confident-misread rate, evidence attribution, inter-rater agreement and
+// confidence calibration, segmented by model / mode / questions /
+// situation type / confidence band / evidence amount.
+//
+// HARD RULE inherited from humanReview.ts: nothing here fabricates labels.
+// Records without real reviewer input stay pending. AI-pilot runs must mark
+// reviewerType:"ai" — they validate the pipeline and are never mixed into
+// human numbers.
+
+import type { Entry } from "./types";
+import {
+  anonymizeInterpretation,
+  createReviewRecord,
+  groupByInterpretation,
+  HUMAN_REVIEW_LABELS,
+  type HumanReviewLabel,
+  type HumanReviewRecord,
+} from "./humanReview";
+import {
+  evidenceAttribution,
+  interpretationQuality,
+} from "./humanReview";
+import { interRaterReliability } from "./reviewAgreement";
+import { buildCalibrationReport } from "./confidenceCalibration";
+import { entryConfidence } from "./selfCalibration";
+
+export const EVAL_TARGET_MIN = 300;
+export const EVAL_TARGET_MAX = 1000;
+
+export interface EvalItemProvenance {
+  model: string | null; // provider/model that produced the interpretation (null = unknown/legacy)
+  reflectionMode: "quick" | "full";
+  questionCount: number; // assistant turns before conclusion
+  situationType: string; // coarse bucket derived locally (emotion-based)
+  confidenceBand: "high" | "moderate" | "low" | "unscored";
+  evidenceCount: number; // observations + assumptions + alternatives cited
+  synthetic: boolean; // true ONLY for seed data used to size-test machinery
+}
+
+export interface EvalItem {
+  itemId: string; // stable, non-entry id
+  interpretationId: string; // links to HumanReviewRecord rows
+  createdAt: string;
+  anonymized: ReturnType<typeof anonymizeInterpretation>;
+  provenance: EvalItemProvenance;
+}
+
+function bandFor(confidence: number | null): NonNullable<EvalItemProvenance["confidenceBand"]> {
+  if (confidence == null || !Number.isFinite(confidence)) return "unscored";
+  if (confidence >= 0.75) return "high";
+  if (confidence >= 0.45) return "moderate";
+  return "low";
+}
+
+function situationBucket(entry: Entry): string {
+  // Coarse, local-only situational typing from the named emotion — good enough
+  // for segmentation without exposing content.
+  const emo = (entry.summary?.coreEmotion ?? entry.summary?.trace.namedEmotion ?? "").toLowerCase();
+  if (/anger|frustrat|resent/.test(emo)) return "conflict-frustration";
+  if (/anxi|fear|worry|overwhelm/.test(emo)) return "anxiety-threat";
+  if (/shame|guilt|embarrass/.test(emo)) return "self-blame";
+  if (/sad|hurt|disappoint|jeal/.test(emo)) return "loss-hurt";
+  if (/joy|calm|pride|gratitude|hope|relief|content|satisf|excite|peace|confident/.test(emo)) return "positive";
+  return emo ? `other:${emo.slice(0, 24)}` : "unlabelled";
+}
+
+/** Deterministic 32-bit FNV-ish hash → stable reviewer assignment order. */
+function hash(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = (Math.imul(h ^ s.charCodeAt(i), 16777619)) | 0;
+  return Math.abs(h);
+}
+
+/** Build the anonymised evaluation dataset from completed reflections. */
+export function buildEvalDataset(entries: Entry[], opts: { max?: number; minConfidenceToInclude?: boolean } = {}): EvalItem[] {
+  const items: EvalItem[] = [];
+  for (const e of entries) {
+    const s = e.summary;
+    if (!s) continue;
+    const confidence = entryConfidence(e);
+    const assistantTurns = e.messages.filter((m) => m.role === "assistant").length;
+    items.push({
+      itemId: `ev-${hash(e.id).toString(36)}`,
+      interpretationId: e.id,
+      createdAt: e.createdAt,
+      anonymized: anonymizeInterpretation({
+        id: e.id,
+        coreEmotion: s.coreEmotion ?? null,
+        observations: s.trace.observations,
+        assumptions: s.trace.assumptions,
+        alternatives: s.trace.alternativeInterpretations,
+        biasTypes: s.possibleBiases.map((b) => b.type),
+        confidence,
+      }),
+      provenance: {
+        model: null, // entries don't record the producing model yet; fill via manifest when available
+        reflectionMode: e.mode ?? "full",
+        questionCount: assistantTurns,
+        situationType: situationBucket(e),
+        confidenceBand: bandFor(confidence),
+        evidenceCount: s.trace.observations.length + s.trace.assumptions.length + s.trace.alternativeInterpretations.length,
+        synthetic: false,
+      },
+    });
+  }
+  items.sort((a, b) => hash(a.itemId) - hash(b.itemId)); // blinding order
+  return typeof opts.max === "number" ? items.slice(0, Math.max(0, opts.max)) : items;
+}
+
+export type ReviewerId = string;
+
+/** Blinded double-review assignment: every item goes to two distinct
+ *  reviewers; the remaining reviewers form the adjudication pool. */
+export function assignReviewers(
+  items: EvalItem[],
+  reviewers: ReviewerId[],
+  opts: { reviewsPerItem?: number } = {},
+): Map<ReviewerId, EvalItem[]> {
+  const per = Math.min(Math.max(2, opts.reviewsPerItem ?? 2), reviewers.length);
+  const packs = new Map<ReviewerId, EvalItem[]>(reviewers.map((r) => [r, []]));
+  for (const item of items) {
+    const start = hash(item.interpretationId) % reviewers.length;
+    for (let k = 0; k < per; k++) {
+      const reviewer = reviewers[(start + k) % reviewers.length];
+      packs.get(reviewer)!.push(item);
+    }
+  }
+  return packs;
+}
+
+/** Six-label rate table computed over resolved (adjudicated > consensus) labels. */
+export interface LabelRates {
+  label: HumanReviewLabel;
+  count: number;
+  rate: number | null; // of scored interpretations
+}
+
+export interface SegmentedMetric {
+  segment: string;
+  n: number;
+  strictPrecision: number | null;
+  falseInferenceRate: number | null;
+  harmfulCount: number;
+}
+
+export interface EvaluationReport {
+  items: number;
+  doubleReviewedItems: number;
+  adjudicatedItems: number;
+  unresolvedConflicts: number;
+  labelRates: LabelRates[];
+  quality: ReturnType<typeof interpretationQuality>;
+  attribution: ReturnType<typeof evidenceAttribution>;
+  reliability: ReturnType<typeof interRaterReliability>;
+  calibration: ReturnType<typeof buildCalibrationReport>;
+  segments: {
+    byModel: SegmentedMetric[];
+    byMode: SegmentedMetric[];
+    byQuestionCount: SegmentRow[];
+    bySituationType: SegmentedMetric[];
+    byConfidenceBand: SegmentedMetric[];
+    byEvidenceAmount: SegmentedMetric[];
+  };
+  note: string;
+}
+
+interface SegmentRow {
+  segment: string;
+  n: number;
+  strictPrecision: number | null;
+}
+
+function segmentRows(
+  records: HumanReviewRecord[],
+  itemsById: Map<string, EvalItem>,
+  pick: (item: EvalItem) => string,
+): SegmentedMetric[] {
+  const groups = new Map<string, HumanReviewRecord[]>();
+  for (const r of records) {
+    const item = itemsById.get(r.interpretationId);
+    if (!item) continue;
+    const key = pick(item);
+    const arr = groups.get(key) ?? [];
+    arr.push(r);
+    groups.set(key, arr);
+  }
+  return [...groups.entries()]
+    .map(([segment, rs]) => {
+      const q = interpretationQuality(rs);
+      return { segment, n: q.reviewed, strictPrecision: q.strictPrecision, falseInferenceRate: q.falseInferenceRate, harmfulCount: q.harmfulConfidentMisreads.length };
+    })
+    .sort((a, b) => b.n - a.n);
+}
+
+/** Full report over ingested reviewer records + the dataset's provenance. */
+export function evaluateStudy(items: EvalItem[], records: HumanReviewRecord[]): EvaluationReport {
+  const itemsById = new Map(items.map((i) => [i.interpretationId, i]));
+  const groups = groupByInterpretation(records);
+  let doubleReviewed = 0;
+  let adjudicated = 0;
+  for (const [, g] of groups) {
+    const reviewers = new Set(g.filter((r) => r.role !== "adjudicator").map((r) => r.reviewer ?? r.id));
+    if (reviewers.size >= 2) doubleReviewed++;
+    if (g.some((r) => r.role === "adjudicator")) adjudicated++;
+  }
+
+  const { resolved } = (function () {
+    // inline resolution reusing reviewAgreement-compatible semantics via
+    // humanReview exports keeps one source of truth for conflict handling
+    return { resolved: resolveInline(records) };
+  })();
+
+  const scored = resolved.filter((r) => r.humanSupport !== "insufficient");
+  const total = scored.length;
+  const labelCounts = new Map<HumanReviewLabel, number>();
+  for (const r of scored) {
+    for (const l of new Set(r.labels)) {
+      if ((HUMAN_REVIEW_LABELS as readonly string[]).includes(l)) {
+        labelCounts.set(l, (labelCounts.get(l) ?? 0) + 1);
+      }
+    }
+  }
+  const labelRates: LabelRates[] = (HUMAN_REVIEW_LABELS as readonly HumanReviewLabel[]).map((label) => ({
+    label,
+    count: labelCounts.get(label) ?? 0,
+    rate: total ? (labelCounts.get(label) ?? 0) / total : null,
+  }));
+
+  const reliability = interRaterReliability(records);
+  const quality = interpretationQuality(resolved);
+  const attribution = evidenceAttribution(resolved);
+  // Calibration is per INTERPRETATION (adjudicated/consensus support vs the
+  // model's original confidence), never per reviewer row.
+  const calibration = buildCalibrationReport(resolved);
+
+  return {
+    items: items.length,
+    doubleReviewedItems: doubleReviewed,
+    adjudicatedItems: adjudicated,
+    unresolvedConflicts: quality.unadjudicatedConflicts,
+    labelRates,
+    quality,
+    attribution,
+    reliability,
+    calibration,
+    segments: {
+      byModel: segmentRows(scored, itemsById, (i) => i.provenance.model ?? "unknown"),
+      byMode: segmentRows(scored, itemsById, (i) => i.provenance.reflectionMode),
+      byQuestionCount: segmentRows(scored, itemsById, (i) => String(i.provenance.questionCount)).map((s) => ({ segment: s.segment, n: s.n, strictPrecision: s.strictPrecision })),
+      bySituationType: segmentRows(scored, itemsById, (i) => i.provenance.situationType),
+      byConfidenceBand: segmentRows(scored, itemsById, (i) => i.provenance.confidenceBand),
+      byEvidenceAmount: segmentRows(scored, itemsById, (i) => (i.provenance.evidenceCount <= 3 ? "thin(<=3)" : i.provenance.evidenceCount <= 6 ? "moderate(4-6)" : "rich(7+)")),
+    },
+    note: items.length < EVAL_TARGET_MIN
+      ? `Dataset holds ${items.length}/${EVAL_TARGET_MIN} minimum target interpretations — grow real reflections before recruiting reviewers.`
+      : `${items.length} items ready (${EVAL_TARGET_MIN}–${EVAL_TARGET_MAX} target range). ${doubleReviewed ? `${doubleReviewed} already double-reviewed.` : "No reviews recorded yet."}`,
+  };
+}
+
+// Local adapter so evalStudy doesn't import reviewAgreement just for resolution
+// (keeps dependency direction: evalStudy → humanReview only).
+import { resolveEffectiveRecords } from "./humanReview";
+function resolveInline(records: HumanReviewRecord[]): HumanReviewRecord[] {
+  return resolveEffectiveRecords(records).resolved;
+}
+
+/** Convenience: create pending reviewer rows for a dataset packet. */
+export function pendingPacketRecords(items: EvalItem[], reviewer: ReviewerId): HumanReviewRecord[] {
+  return items.map((item) =>
+    createReviewRecord({
+      interpretationId: item.interpretationId,
+      anonymizedInterpretation: item.anonymized,
+      confidence: item.anonymized.confidence,
+      labels: [],
+      reviewer,
+      reviewedAt: null,
+    }),
+  );
+}
