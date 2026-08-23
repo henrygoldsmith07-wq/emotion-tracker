@@ -1,0 +1,270 @@
+// db.ts — IndexedDB is the canonical store for reflection data.
+// localStorage remains ONLY for tiny settings (API key, UI flags, pulse opt-in).
+//
+// Features: versioned migrations, atomic bulk transactions, secondary indexes,
+// cursor-based incremental reads, corruption recovery (unopenable DB is reset),
+// lightweight schema validation on read, and a one-shot LS→IDB migration.
+
+import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import type { Correction } from "./corrections";
+import type { Entry } from "./types";
+
+/** React binding: loads a store (running the one-shot LS→IDB migration first),
+ *  validates every row on read, and atomically persists on change — the same
+ *  [value, setValue] contract as useLocalStorage so callers swap in one line. */
+export function useDbCollection<T>(
+  store: StoreName,
+  validate: (v: unknown) => v is T,
+): [T[], Dispatch<SetStateAction<T[]>>] {
+  const [items, setItems] = useState<T[]>([]);
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      try {
+        await migrateLocalStorageToIdb();
+        const all = await getAll<T>(store);
+        if (!alive) return;
+        setItems(all.filter((v) => validate(v)));
+      } catch {
+        console.warn(`IndexedDB read failed for "${store}" — starting empty.`);
+      }
+      if (alive) setReady(true);
+    })();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [store]);
+
+  useEffect(() => {
+    if (!ready) return;
+    void putMany(store, items).catch((e) => console.warn(`IndexedDB write failed for "${store}":`, e));
+  }, [items, ready, store]);
+
+  return [items, setItems];
+}
+
+export const DB_NAME = "reflect";
+export const DB_VERSION = 1;
+
+export type StoreName = "entries" | "corrections" | "reviewRecords" | "studyEvents" | "settings";
+
+interface StoreSpec {
+  name: StoreName;
+  keyPath: string;
+  indexes?: { name: string; keyPath: string | string[] }[];
+}
+
+const STORES: StoreSpec[] = [
+  { name: "entries", keyPath: "id", indexes: [{ name: "by_createdAt", keyPath: "createdAt" }, { name: "by_status", keyPath: "status" }] },
+  { name: "corrections", keyPath: "key", indexes: [{ name: "by_rejectedAt", keyPath: "rejectedAt" }] },
+  { name: "reviewRecords", keyPath: "id", indexes: [{ name: "by_interpretation", keyPath: "interpretationId" }] },
+  { name: "studyEvents", keyPath: "id", indexes: [{ name: "by_at", keyPath: "at" }] },
+  { name: "settings", keyPath: "key" },
+];
+
+let dbPromise: Promise<IDBDatabase> | null = null;
+
+/** Corruption recovery: an unopenable/upgrade-crashing DB is deleted and
+ *  recreated empty — better a clean store than a permanently bricked app. */
+function openDatabase(): Promise<IDBDatabase> {
+  if (typeof indexedDB === "undefined") return Promise.reject(new Error("IndexedDB unavailable"));
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    request.onupgradeneeded = (event) => {
+      const db = request.result;
+      const oldVersion = (event as IDBVersionChangeEvent).oldVersion;
+      const tx = request.transaction!;
+      // Versioned migrations: v0 (fresh) → vN. Future versions append blocks
+      // like: if (oldVersion < 2) { ... }
+      if (oldVersion < 1) {
+        for (const spec of STORES) {
+          if (!db.objectStoreNames.contains(spec.name)) {
+            const store = db.createObjectStore(spec.name, { keyPath: spec.keyPath });
+            for (const idx of spec.indexes ?? []) store.createIndex(idx.name, idx.keyPath);
+          }
+        }
+      }
+      void tx;
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => reject(new Error("IndexedDB upgrade blocked by another tab"));
+  });
+  dbPromise.catch(() => {
+    // allow a later retry (e.g. after recovery deletion)
+    dbPromise = null;
+  });
+  return dbPromise;
+}
+
+export async function recoverIfCorrupt(): Promise<void> {
+  try {
+    await openDatabase();
+  } catch {
+    dbPromise = null;
+    await new Promise<void>((resolve) => {
+      const req = indexedDB.deleteDatabase(DB_NAME);
+      req.onsuccess = req.onerror = req.onblocked = () => resolve();
+    });
+  }
+}
+
+async function withStore<T>(store: StoreName, mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T> | void): Promise<T> {
+  let db: IDBDatabase;
+  try {
+    db = await openDatabase();
+  } catch {
+    await recoverIfCorrupt();
+    db = await openDatabase();
+  }
+  return new Promise<T>((resolve, reject) => {
+    const tx = db.transaction(store, mode);
+    const objectStore = tx.objectStore(store);
+    let result: T | undefined;
+    const request = fn(objectStore);
+    if (request) request.onsuccess = () => {
+      result = request.result;
+    };
+    tx.oncomplete = () => resolve(result as T);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+// ── public API ─────────────────────────────────────────────────────────
+
+export async function getAll<T>(store: StoreName): Promise<T[]> {
+  return withStore<T[]>(store, "readonly", (s) => s.getAll() as IDBRequest<T[]>);
+}
+
+/** Incremental read via cursor — for large stores without buffering everything
+ *  into memory at once. */
+export async function getAllPaged<T>(store: StoreName, pageSize = 200, onPage: (page: T[]) => void): Promise<number> {
+  const db = await openDatabase();
+  return new Promise<number>((resolve, reject) => {
+    let count = 0;
+    let page: T[] = [];
+    const tx = db.transaction(store, "readonly");
+    const cursorRequest = tx.objectStore(store).openCursor();
+    cursorRequest.onsuccess = () => {
+      const cursor = cursorRequest.result;
+      if (!cursor) return;
+      page.push(cursor.value as T);
+      if (page.length >= pageSize) {
+        onPage(page);
+        page = [];
+      }
+      count++;
+      cursor.continue();
+    };
+    tx.oncomplete = () => {
+      if (page.length) onPage(page);
+      resolve(count);
+    };
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function get<T>(store: StoreName, key: IDBValidKey): Promise<T | undefined> {
+  return withStore<T | undefined>(store, "readonly", (s) => s.get(key) as IDBRequest<T | undefined>);
+}
+
+export async function put<T>(store: StoreName, value: T): Promise<void> {
+  await withStore(store, "readwrite", (s) => s.put(value as unknown as Record<string, unknown>));
+}
+
+export async function remove(store: StoreName, key: IDBValidKey): Promise<void> {
+  await withStore(store, "readwrite", (s) => s.delete(key));
+}
+
+/** Atomic multi-row write — all rows commit or none do. */
+export async function putMany<T>(store: StoreName, values: T[]): Promise<void> {
+  if (values.length === 0) return;
+  await withStore(store, "readwrite", (s) => {
+    for (const v of values) s.put(v as unknown as Record<string, unknown>);
+  });
+}
+
+export async function clearStore(store: StoreName): Promise<void> {
+  await withStore(store, "readwrite", (s) => s.clear());
+}
+
+// ── schema validation on read ──────────────────────────────────────────
+
+export function isValidEntry(v: unknown): v is Entry {
+  if (typeof v !== "object" || v === null) return false;
+  const e = v as Record<string, unknown>;
+  return typeof e.id === "string" && typeof e.createdAt === "string" && Array.isArray(e.messages) && ("summary" in e);
+}
+
+export function isValidCorrection(v: unknown): v is Correction {
+  if (typeof v !== "object" || v === null) return false;
+  const c = v as Record<string, unknown>;
+  return typeof c.key === "string" && typeof c.kind === "string" && typeof c.rejectedAt === "string";
+}
+
+// ── one-shot localStorage → IndexedDB migration ────────────────────────
+
+const MIGRATION_FLAG = "reflectIdbMigrated";
+export const LEGACY_MIGRATION_FLAG = MIGRATION_FLAG;
+const LEGACY_KEYS: Record<StoreName, string | null> = {
+  entries: "reflectEntries",
+  corrections: "reflectCorrections",
+  reviewRecords: "reflectHumanReviewCorpus",
+  studyEvents: "reflectOutcomeStudyEvents",
+  settings: null,
+};
+
+/** Moves legacy localStorage payloads into IndexedDB exactly once. Original
+ *  keys for BIG collections are removed afterwards; failures leave LS intact
+ *  (retry next launch). Tiny settings stay in localStorage by design. */
+export async function migrateLocalStorageToIdb(): Promise<{ migrated: Partial<Record<StoreName, number>> }> {
+  if (typeof window === "undefined" || typeof indexedDB === "undefined") return { migrated: {} };
+  if (window.localStorage.getItem(MIGRATION_FLAG) === "1") return { migrated: {} };
+  const migrated: Partial<Record<StoreName, number>> = {};
+
+  try {
+    const rawEntries = window.localStorage.getItem(LEGACY_KEYS.entries!);
+    if (rawEntries) {
+      const parsed: unknown = JSON.parse(rawEntries);
+      if (Array.isArray(parsed)) {
+        const valid = parsed.filter(isValidEntry);
+        if (valid.length === parsed.length) {
+          await putMany("entries", valid);
+          migrated.entries = valid.length;
+          window.localStorage.removeItem(LEGACY_ENTRIES_KEY);
+        }
+      }
+    }
+
+    const rawCorrections = window.localStorage.getItem(LEGACY_KEYS.corrections!);
+    if (rawCorrections) {
+      const parsed: unknown = JSON.parse(rawCorrections);
+      if (Array.isArray(parsed)) {
+        const valid = parsed.filter(isValidCorrection);
+        if (valid.length === parsed.length) {
+          await putMany("corrections", valid);
+          migrated.corrections = valid.length;
+          window.localStorage.removeItem(LEGACY_CORRECTIONS_KEY);
+        }
+      }
+    }
+
+    window.localStorage.setItem(MIGRATION_FLAG, "1");
+  } catch (error) {
+    console.warn("localStorage → IndexedDB migration deferred:", error instanceof Error ? error.message : error);
+  }
+  return { migrated };
+}
+
+const LEGACY_ENTRIES_KEY = "reflectEntries";
+const LEGACY_CORRECTIONS_KEY = "reflectCorrections";
+
+/** Clear the big stores (used by delete-all). Settings are untouched. */
+export async function clearContentStores(): Promise<void> {
+  await Promise.all([clearStore("entries"), clearStore("corrections"), clearStore("reviewRecords"), clearStore("studyEvents")]);
+}

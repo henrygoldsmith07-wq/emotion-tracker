@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import { useLocalStorage } from "@/lib/useLocalStorage";
+import { useDbCollection, isValidEntry, isValidCorrection } from "@/lib/db";
 import { useEntries } from "@/lib/useEntries";
 import type { BiasFlag, Entry, LongitudinalReview, ReflectionMode, ReflectionSummary, ToastState } from "@/lib/types";
 import { unresolvedEntries } from "@/lib/longitudinal";
@@ -19,8 +20,9 @@ import ReflectionSession from "@/components/ReflectionSession";
 import Toast from "@/components/Toast";
 
 export default function Home() {
-  const [entries, setEntries] = useLocalStorage<Entry[]>("reflectEntries", []);
-  const [corrections, setCorrections] = useLocalStorage<Correction[]>("reflectCorrections", []);
+  // Canonical reflection data lives in IndexedDB; localStorage keeps only tiny settings.
+  const [entries, setEntries] = useDbCollection<Entry>("entries", isValidEntry);
+  const [corrections, setCorrections] = useDbCollection<Correction>("corrections", isValidCorrection);
   const [apiKey, setApiKey] = useLocalStorage<string>("geminiApiKey", "");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [creatingNew, setCreatingNew] = useState(false);

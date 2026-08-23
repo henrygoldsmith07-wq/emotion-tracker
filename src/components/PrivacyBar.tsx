@@ -6,6 +6,7 @@ import { encryptJson, decryptJson, passphraseStrength, type EncryptedBlob } from
 import { isPulseOptIn, setPulseOptIn, emitPulse } from "@/lib/pulse";
 import { parseImport } from "@/lib/importExport";
 import { verifyDeletion, verifyExport } from "@/lib/privacy";
+import { clearContentStores, LEGACY_MIGRATION_FLAG } from "@/lib/db";
 import { downloadJson } from "@/lib/download";
 
 const VAULT_KEY = "reflectVault";
@@ -109,9 +110,11 @@ export default function PrivacyBar({
   function handleDeleteAll() {
     if (!confirm("Delete all reflections from this browser? This cannot be undone (export first if needed).")) return;
     setEntries([]);
+    void clearContentStores(); // IndexedDB: entries/corrections/reviews/events
     try {
       window.localStorage.removeItem(ENTRIES_KEY);
       window.localStorage.removeItem(VAULT_KEY);
+      window.localStorage.removeItem(LEGACY_MIGRATION_FLAG);
       setHasVault(false);
     } catch {}
     // Verify the wipe actually took — a failed removal must not pass silently.
