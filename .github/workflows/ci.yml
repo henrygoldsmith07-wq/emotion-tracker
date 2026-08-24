@@ -9,6 +9,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Test selection lives in package.json scripts (vitest path filters), so the
+# workflow never drifts from the repository when test files move or merge.
+
 jobs:
   quality:
     name: Lint · Type-check · Unit tests
@@ -20,11 +23,9 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Lint
-        run: npm run lint
-      - name: Type-check
-        run: npm run type-check
-      - name: Unit tests (includes trust regression suite)
+      - run: npm run lint
+      - run: npm run type-check
+      - name: Unit tests
         run: npm test
 
   trust-regression:
@@ -35,17 +36,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      # Hedged-language contract, calibration math, correction persistence,
-      # adversarial detection, privacy audit, evaluation campaign — the files
-      # that make "trustworthy" more than a claim.
-      - name: Validation & provider contract
-        run: npx vitest run src/lib/validation.test.ts src/lib/outputValidation.test.ts
-      - name: Privacy boundaries
-        run: npx vitest run src/lib/privacy.test.ts src/lib/privacyAudit.test.ts src/lib/crypto.test.ts
-      - name: Human review, calibration & corrections
-        run: npx vitest run src/lib/humanReview.test.ts src/lib/reviewAgreement.test.ts src/lib/confidenceCalibration.test.ts src/lib/corrections.test.ts src/lib/correctionsPropagation.test.ts src/lib/confidence.test.ts
-      - name: Longitudinal trust metrics
-        run: npx vitest run src/lib/longitudinal.test.ts src/lib/trustMetrics.test.ts src/lib/patternEvidence.test.ts src/lib/evalStudy.test.ts src/lib/semantic.test.ts
+      - name: Hedged-language contract · privacy · calibration · corrections · longitudinal trust
+        run: npm run test:trust
 
   ai-contract-regression:
     name: AI contract regression
@@ -55,14 +47,10 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      # Must pass whenever the reasoning layer changes: gemini.ts, aiProviders.ts,
-      # validation.ts, outputValidation.ts, types.ts, corrections.ts, adversarial.ts
-      - name: Prompt/schema/key-routing regressions
-        run: npx vitest run src/lib/gemini.test.ts src/lib/anthropic.test.ts src/lib/aiProviders.test.ts
-      - name: Output validation & adversarial robustness
-        run: npx vitest run src/lib/outputValidation.test.ts src/lib/adversarial.test.ts
-      - name: Correction enforcement & semantic pipeline
-        run: npx vitest run src/lib/correctionsPropagation.test.ts src/lib/semantic.test.ts
+      # Guards gemini.ts / aiProviders.ts / validation.ts / outputValidation.ts /
+      # types.ts / corrections.ts / adversarial.ts changes.
+      - name: Prompt, schema, key-routing & adversarial regressions
+        run: npm run test:ai-contract
 
   build:
     name: Production build
