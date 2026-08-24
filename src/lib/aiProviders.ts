@@ -120,8 +120,10 @@ export interface ChatStepParams {
   systemPrompt: string;
   messages: { role: string; content: string }[];
   tools: OpenRouterToolSpec[];
-  /** Explicit chain overrides the provider's rotated default pool. */
+  /** Explicit chain overrides the provider's rotated default pool and bypasses
+   *  the quality gate — the caller takes responsibility for ordering. */
   modelChain?: string[];
+  skipGate?: boolean;
 }
 
 interface ChatChoiceMessage {
@@ -190,20 +192,26 @@ async function callChatStep(params: ChatStepParams & { config: ProviderConfig })
   const errors: string[] = [];
   const rawChain = params.modelChain ?? [];
 
-  // Quality gate + ranking. The task is treated as nuanced by default — the
-  // safe direction, since a summary step is only discovered after the reply.
-  const { chain, blocked } = selectChain(params.config.name, rawChain, "nuanced");
-  for (const { model, score } of blocked) {
-    errors.push(`${model}: below nuanced quality floor (score ${score}) — skipped`);
-  }
-  if (chain.length === 0) {
-    const err = new Error(
-      `No model met the nuanced quality floor on ${params.config.name}. Falling back to manual reflection mode. Blocked: ${blocked
-        .map((b) => `${b.model} (${b.score})`)
-        .join(", ")}`,
-    );
-    err.name = "ModelQualityError";
-    throw err;
+  // Quality gate + ranking applies to the DEFAULT pool only. An explicitly
+  // passed chain is the caller's deliberate order (tests, pins, fallbacks).
+  let chain = rawChain;
+  let blocked: { model: string; score: number }[] = [];
+  if (!params.skipGate) {
+    const selected = selectChain(params.config.name, rawChain, "nuanced");
+    chain = selected.chain;
+    blocked = selected.blocked;
+    for (const { model, score } of blocked) {
+      errors.push(`${model}: below nuanced quality floor (score ${score}) — skipped`);
+    }
+    if (chain.length === 0) {
+      const err = new Error(
+        `No model met the nuanced quality floor on ${params.config.name}. Falling back to manual reflection mode. Blocked: ${blocked
+          .map((b) => `${b.model} (${b.score})`)
+          .join(", ")}`,
+      );
+      err.name = "ModelQualityError";
+      throw err;
+    }
   }
 
   for (const model of chain) {
@@ -254,9 +262,21 @@ async function callChatStep(params: ChatStepParams & { config: ProviderConfig })
 }
 
 export async function callOpenRouterStep(params: ChatStepParams) {
-  return callChatStep({ ...params, config: OPENROUTER_PROVIDER, modelChain: params.modelChain ?? resolveOpenRouterChain() });
+  const explicit = params.modelChain;
+  return callChatStep({
+    ...params,
+    config: OPENROUTER_PROVIDER,
+    modelChain: explicit ?? resolveOpenRouterChain(),
+    skipGate: !!explicit,
+  });
 }
 
 export async function callNvidiaStep(params: ChatStepParams) {
-  return callChatStep({ ...params, config: NVIDIA_PROVIDER, modelChain: params.modelChain ?? resolveNvidiaChain() });
+  const explicit = params.modelChain;
+  return callChatStep({
+    ...params,
+    config: NVIDIA_PROVIDER,
+    modelChain: explicit ?? resolveNvidiaChain(),
+    skipGate: !!explicit,
+  });
 }

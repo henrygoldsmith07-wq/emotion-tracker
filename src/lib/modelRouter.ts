@@ -307,14 +307,16 @@ export function selectChain(
   }));
 
   const blocked = scored.filter((s) => s.score < floor).map(({ model, score }) => ({ model, score }));
-  const passing = new Set(scored.filter((s) => s.score >= floor).map((s) => s.model));
+  const chain = orderPassing(scored, floor);
 
-  // Preserve the caller's rotation intent within the passing set; ranking is
-  // handled by rankModels where full stats context matters. Here we keep
-  // order stable because callers may already have rotated deliberately.
-  return {
-    chain: unique.filter((model) => passing.has(model)),
-    blocked,
-    store,
-  };
+  return { chain, blocked, store };
+}
+
+/** Quality-routed, not just quality-gated: passing models sorted best → worst
+ *  so each call attempts its strongest available model first. */
+export function orderPassing(scored: { model: string; score: number }[], floor: number): string[] {
+  return scored
+    .filter((s) => s.score >= floor)
+    .sort((a, b) => b.score - a.score)
+    .map((s) => s.model);
 }
