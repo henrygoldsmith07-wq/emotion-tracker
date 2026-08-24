@@ -40,7 +40,9 @@ export function useDbCollection<T>(
 
   useEffect(() => {
     if (!ready) return;
-    void putMany(store, items).catch((e) => console.warn(`IndexedDB write failed for "${store}":`, e));
+    // Atomic replacement, not putMany: removals and emptying must persist.
+    // (Upgrade path for very large stores: explicit add/update/delete mutations.)
+    void replaceAll(store, items).catch((e) => console.warn(`IndexedDB write failed for "${store}":`, e));
   }, [items, ready, store]);
 
   return [items, setItems];
@@ -185,6 +187,18 @@ export async function remove(store: StoreName, key: IDBValidKey): Promise<void> 
 export async function putMany<T>(store: StoreName, values: T[]): Promise<void> {
   if (values.length === 0) return;
   await withStore(store, "readwrite", (s) => {
+    for (const v of values) s.put(v as unknown as Record<string, unknown>);
+  });
+}
+
+/** Atomic REPLACEMENT: clears the store then writes exactly `values`, inside
+ *  one transaction. This is what collection-style state sync must use —
+ *  putMany alone cannot remove records that disappeared from React state,
+ *  which made deleted reflections resurrect on reload. An empty array clears
+ *  the store rather than being a no-op. */
+export async function replaceAll<T>(store: StoreName, values: T[]): Promise<void> {
+  await withStore(store, "readwrite", (s) => {
+    s.clear();
     for (const v of values) s.put(v as unknown as Record<string, unknown>);
   });
 }
