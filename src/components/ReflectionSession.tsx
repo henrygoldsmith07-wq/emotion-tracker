@@ -6,6 +6,8 @@ import type { Correction } from "@/lib/corrections";
 import { logOutcomeStudyEvent } from "@/lib/outcomeStudy";
 import { buildProviderContext } from "@/lib/memory";
 import { containsSensitiveData } from "@/lib/adversarial";
+import { warmup, getLearnedEmbeddingFn } from "@/lib/localEmbedder";
+import { setSemanticEmbedder } from "@/lib/semantic";
 import SummaryView from "./SummaryView";
 
 interface Props {
@@ -49,6 +51,19 @@ export default function ReflectionSession({
   const [retryNonce, setRetryNonce] = useState(0);
   const requestedForRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  // Warm the local embedder during reflection so correction enforcement
+  // (semantic blocking) works from the first turn, not just after Patterns.
+  useEffect(() => {
+    void (async () => {
+      try {
+        const texts = [...new Set((entries ?? []).flatMap((e) => e.summary?.trace.assumptions ?? []))];
+        if (texts.length) await warmup(texts);
+        const fn = await getLearnedEmbeddingFn();
+        if (fn) setSemanticEmbedder(fn);
+      } catch { /* hash fallback continues */ }
+    })();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const lastMessage = entry.messages[entry.messages.length - 1];
   const awaitingAi =

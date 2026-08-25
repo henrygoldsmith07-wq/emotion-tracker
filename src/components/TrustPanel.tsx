@@ -69,6 +69,18 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
   const thinCount = evidences.filter((e) => e.status === "insufficient").length;
   const contradictedCount = evidences.filter((e) => e.contradictoryInstances.length > 0).length;
 
+  // Per-confidence-band calibration insight: "when you were very certain, X%"
+  const highBand = self.bands.find((b) => b.band === "high");
+  const lowBand = self.bands.find((b) => b.band === "low");
+  const calibrationInsight =
+    highBand && highBand.n >= 3 && highBand.supportedRate != null
+      ? `When you were very certain, your predictions were confirmed ${Math.round(highBand.supportedRate * 100)}% of the time (${highBand.n} case${highBand.n === 1 ? "" : "s"}).`
+      : null;
+  const contrastInsight =
+    highBand && lowBand && highBand.n >= 3 && lowBand.n >= 3 && highBand.supportedRate != null && lowBand.supportedRate != null
+      ? `Low-confidence readings were confirmed ${Math.round(lowBand.supportedRate * 100)}% — the gap tells you how much certainty actually earns.`
+      : null;
+
   const corpusGroups = useMemo(() => groupByInterpretation(corpusRecords), [corpusRecords]);
   const adjudicationQueue = reliability.needsAdjudication
     .map((id) => ({ id, reviews: (corpusGroups.get(id) ?? []).filter((r) => r.role !== "adjudicator") }))
@@ -166,12 +178,15 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
         const high = self.bands.find((b) => b.band === "high");
         if (!high || high.n < 3 || high.supportedRate == null) return null;
         return (
-          <p className="mt-2 rounded-lg border border-accent/20 bg-accent/5 px-3 py-2 text-xs leading-relaxed">
-            When you were <span className="font-medium">very certain</span>, your predictions were confirmed{" "}
-            <span className="font-semibold tabular-nums">{Math.round(high.supportedRate * 100)}%</span> of the time
-            <span className="text-muted"> ({high.n} case{high.n === 1 ? "" : "s"})</span>.
-            <span className="block mt-0.5 text-[11px] text-muted">This teaches more careful interpretation — it is not a judgment of you.</span>
-          </p>
+          <div className="mt-2 rounded-lg border border-accent/20 bg-accent/5 px-3 py-2 text-xs leading-relaxed">
+            <p>
+              When you were <span className="font-medium">very certain</span>, your predictions were confirmed{" "}
+              <span className="font-semibold tabular-nums">{Math.round(high.supportedRate * 100)}%</span> of the time
+              <span className="text-muted"> ({high.n} case{high.n === 1 ? "" : "s"})</span>.
+            </p>
+            {contrastInsight && <p className="mt-1 text-muted">{contrastInsight}</p>}
+            <p className="mt-1 text-[11px] text-muted">This teaches more careful interpretation — it is not a judgment of you.</p>
+          </div>
         );
       })()}
 
