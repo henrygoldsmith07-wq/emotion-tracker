@@ -383,7 +383,7 @@ describe("corpus persistence & evidence floor", () => {
       confidence: 0.8,
       labels: ["supported fact"],
       reviewer: "r",
-      reviewedAt: NOW,
+      reviewedAt: NOW.toISOString(),
     });
     const saved = await saveCorpus({ ...emptyCorpus(), records: [rec] }).catch(() => false);
     if (!saved) return; // storage-blocked env — nothing to assert
