@@ -250,10 +250,10 @@ export const MIGRATION_STAGES: MigrationStage[] = [
   },
 ];
 
-/** Versioned one-shot migration. Each stage runs independently: a stage is
- *  marked complete only after every row validated AND committed to IDB, and
- *  its legacy LS keys are removed at that point. Failed stages retry next
- *  launch without re-running earlier ones. */
+/** Versioned one-shot migration. TRUE all-or-nothing per stage: parse and
+ *  validate every source first; if ANY row is invalid the whole stage writes
+ *  nothing, removes nothing, and does NOT set its flag — so it retries cleanly
+ *  next launch. Valid stages commit atomically across their stores. */
 export async function migrateLocalStorageToIdb(): Promise<{ migrated: Partial<Record<StoreName, number>> }> {
   if (typeof window === "undefined" || typeof indexedDB === "undefined") return { migrated: {} };
   const migrated: Partial<Record<StoreName, number>> = {};
@@ -261,23 +261,45 @@ export async function migrateLocalStorageToIdb(): Promise<{ migrated: Partial<Re
   for (const stage of MIGRATION_STAGES) {
     try {
       if (window.localStorage.getItem(stage.flag) === "1") continue;
-      let ran = false;
+
+      // Pass 1 — parse + validate everything; any failure aborts the stage.
+      const prepared: { store: StoreName; ls: string; rows: unknown[] }[] = [];
+      let aborted = false;
       for (const job of stage.jobs) {
         const raw = window.localStorage.getItem(job.ls);
         if (!raw) continue;
         let parsed: unknown = JSON.parse(raw);
         if (job.extract) parsed = job.extract(parsed);
-        if (!Array.isArray(parsed)) continue;
-        const valid = parsed.filter((row) => job.validate(row));
-        if (valid.length !== parsed.length) continue; // all-or-nothing per stage
-        await putMany(job.store, valid as never[]);
-        migrated[job.store] = (migrated[job.store] ?? 0) + valid.length;
-        window.localStorage.removeItem(job.ls);
-        ran = true;
+        if (!Array.isArray(parsed)) { aborted = true; break; }
+        const rows = parsed.filter((row) => job.validate(row));
+        if (rows.length !== parsed.length) { aborted = true; break; }
+        prepared.push({ store: job.store, ls: job.ls, rows });
       }
-      // A stage with no legacy data present is complete immediately.
+      if (aborted) {
+        console.warn(`localStorage → IndexedDB migration v${stage.v} skipped: invalid rows — will retry next launch`);
+        continue;
+      }
+
+      // Pass 2 — atomic commit across the stage's stores.
+      const names = [...new Set(prepared.map((p) => p.store))];
+      if (names.length > 0) {
+        const db = await openDatabase();
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(names, "readwrite");
+          for (const p of prepared) {
+            const s = tx.objectStore(p.store);
+            for (const row of p.rows) s.put(row as unknown as Record<string, unknown>);
+          }
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error);
+        });
+        for (const p of prepared) migrated[p.store] = (migrated[p.store] ?? 0) + p.rows.length;
+      }
+
+      // Only now: remove legacy keys and mark the stage complete.
+      for (const job of stage.jobs) window.localStorage.removeItem(job.ls);
       window.localStorage.setItem(stage.flag, "1");
-      void ran;
     } catch (error) {
       console.warn(`localStorage → IndexedDB migration v${stage.v} deferred:`, error instanceof Error ? error.message : error);
     }
