@@ -5,7 +5,7 @@
 
 import type { EmbeddingFn } from "./semantic";
 
-type Pipeline = (text: string, opts?: Record<string, unknown>) => Promise<{ data: Float32Array }>;
+type Pipeline = (texts: string | string[], opts?: Record<string, unknown>) => Promise<{ data: Float32Array; dims: number[] }>;
 
 let pipelinePromise: Promise<Pipeline | null> | null = null;
 const cache = new Map<string, Float32Array>();
@@ -40,14 +40,23 @@ export async function getLearnedEmbeddingFn(): Promise<EmbeddingFn | null> {
   return fn;
 }
 
-/** Pre-compute embeddings for the given texts (async, batched one-by-one). */
-export async function warmup(texts: string[]): Promise<void> {
+/** Pre-compute embeddings in BATCHES (transformers.js supports array input —
+ *  far faster than per-string inference). Never blocks the app: callers
+ *  invoke this fire-and-forget; detection uses whatever is cached. */
+export async function warmup(texts: string[], opts: { batchSize?: number } = {}): Promise<void> {
   const pipe = await loadPipeline();
   if (!pipe) return;
-  for (const t of texts) {
-    if (cache.has(t)) continue;
-    const out = await pipe(t, { pooling: "mean", normalize: true });
-    cache.set(t, new Float32Array(out.data));
+  const batch = opts.batchSize ?? 16;
+  const pending = texts.filter((t) => !cache.has(t));
+  for (let i = 0; i < pending.length; i += batch) {
+    const slice = pending.slice(i, i + batch);
+    const out = await pipe(slice, { pooling: "mean", normalize: true });
+    for (let k = 0; k < slice.length; k++) {
+      // transformers.js returns stacked tensor data; each row is dims long
+      const rows = out.data as Float32Array;
+      const dim = rows.length / slice.length;
+      cache.set(slice[k]!, new Float32Array(rows.buffer, k * dim * 4, dim));
+    }
   }
 }
 
