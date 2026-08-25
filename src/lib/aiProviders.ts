@@ -19,6 +19,7 @@
 //   manual reflection mode rather than serving a weak interpretation.
 
 import { selectChain, recordAttempt } from "./modelRouter";
+import { durableConfigured, durableRecordAttempt } from "./durableStorage";
 
 export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 export const NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1";
@@ -228,11 +229,9 @@ async function callChatStep(params: ChatStepParams & { config: ProviderConfig })
 
       if (!response.ok) {
         const body = await response.text().catch(() => "");
-        recordAttempt(params.config.name, model, {
-          ok: false,
-          latencyMs: Date.now() - startedAt,
-          failureClass: response.status === 429 || response.status === 402 ? "http" : "http",
-        });
+        const failureClass = response.status === 429 || response.status === 402 ? "rate_limit" : "http";
+        recordAttempt(params.config.name, model, { ok: false, structuredOk: false, failureClass: "http", latencyMs: Date.now() - startedAt });
+        if (durableConfigured()) void durableRecordAttempt(params.config.name, model, { ok: false, structuredOk: false, failureClass, latencyMs: Date.now() - startedAt }).catch(() => {});
         errors.push(`${model}: HTTP ${response.status}${body ? ` — ${body.slice(0, 140)}` : ""}`);
         continue;
       }
@@ -241,20 +240,25 @@ async function callChatStep(params: ChatStepParams & { config: ProviderConfig })
       const message = data.choices?.[0]?.message;
       if (!message) {
         recordAttempt(params.config.name, model, { ok: false, structuredOk: false, latencyMs: Date.now() - startedAt, failureClass: "empty" });
+        if (durableConfigured()) void durableRecordAttempt(params.config.name, model, { ok: false, structuredOk: false, failureClass: "empty" }).catch(() => {});
         errors.push(`${model}: empty response`);
         continue;
       }
       const step = parseAssistantStep(message);
       if (!step) {
         recordAttempt(params.config.name, model, { ok: false, structuredOk: false, latencyMs: Date.now() - startedAt, failureClass: "parse" });
+        if (durableConfigured()) void durableRecordAttempt(params.config.name, model, { ok: false, structuredOk: false, failureClass: "parse" }).catch(() => {});
         errors.push(`${model}: no structured output in reply`);
         continue;
       }
       recordAttempt(params.config.name, model, { ok: true, structuredOk: true, latencyMs: Date.now() - startedAt });
+      if (durableConfigured()) void durableRecordAttempt(params.config.name, model, { ok: true, structuredOk: true, latencyMs: Date.now() - startedAt }).catch(() => {});
       return { ...step, model, provider: params.config.name as "nvidia" | "openrouter", attempts: errors.length + 1, latencyMs: Date.now() - startedAt };
     } catch (error) {
       const isTimeout = error instanceof Error && (error.name === "TimeoutError" || /abort/i.test(error.message));
-      recordAttempt(params.config.name, model, { ok: false, latencyMs: Date.now() - startedAt, failureClass: isTimeout ? "timeout" : "transport" });
+      const fc = isTimeout ? "timeout" : "transport";
+      recordAttempt(params.config.name, model, { ok: false, structuredOk: false, latencyMs: Date.now() - startedAt, failureClass: fc });
+      if (durableConfigured()) void durableRecordAttempt(params.config.name, model, { ok: false, structuredOk: false, failureClass: fc }).catch(() => {});
       const msg = error instanceof Error ? error.message : String(error);
       errors.push(`${params.config.name}/${model}: ${msg}`);
     }

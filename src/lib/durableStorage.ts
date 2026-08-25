@@ -49,6 +49,68 @@ export function durableConfigured(): boolean {
   return configured();
 }
 
+/** Atomic per-model attempt counters — Redis does the concurrency work, so
+ *  concurrent serverless instances can never lose each other's updates. */
+export async function durableRecordAttempt(provider: string, model: string, attempt: { ok: boolean; structuredOk?: boolean; failureClass?: string; latencyMs?: number }): Promise<void> {
+  if (!configured()) return;
+  const base = `quality:${provider}:${model}`;
+  const cmds: (string | number)[][] = [["SADD", "quality:index", `${provider}/${model}`], ["INCR", `${base}:attempts`]];
+  if (attempt.ok) cmds.push(["INCR", `${base}:successes`]);
+  if (attempt.structuredOk === false && !attempt.failureClass) cmds.push(["INCR", `${base}:parseFailures`]);
+  switch (attempt.failureClass) {
+    case "transport": cmds.push(["INCR", `${base}:transportFailures`]); break;
+    case "http": cmds.push(["INCR", `${base}:httpFailures`]); break;
+    case "timeout": cmds.push(["INCR", `${base}:timeouts`]); break;
+    case "empty": cmds.push(["INCR", `${base}:emptyResponses`]); break;
+    case "parse": cmds.push(["INCR", `${base}:parseFailures`]); break;
+    case "validation": cmds.push(["INCR", `${base}:validationFailures`]); break;
+  }
+  if (typeof attempt.latencyMs === "number" && Number.isFinite(attempt.latencyMs)) {
+    cmds.push(["ZADD", `${base}:lat`, Date.now(), String(attempt.latencyMs)]);
+  }
+  await exec(cmds);
+}
+
+/** Atomic validation-failure counter (post-parse contract rejects). */
+export function durableRecordValidation(provider: string, model: string): Promise<void> {
+  return durableRecordAttempt(provider, model, { ok: false, failureClass: "validation" });
+}
+
+function p50(sorted: number[]): number | null {
+  return sorted.length ? sorted[Math.floor((sorted.length - 1) / 2)] : null;
+}
+
+/** Read every known provider:model with its durable counters + median latency. */
+export async function durableReadAllModels(): Promise<{ model: string; attempts: number; successes: number; failures: Record<string, number>; p50LatencyMs: number | null }[]> {
+  if (!configured()) return [];
+  await ensureHydrated();
+  const index = (await exec([["SMEMBERS", "quality:index"]])) as unknown as string[] | null;
+  const ids = Array.isArray(index) ? index : [];
+  const out: { model: string; attempts: number; successes: number; failures: Record<string, number>; p50LatencyMs: number | null }[] = [];
+  for (const id of ids) {
+    const base = `quality:${id}`;
+    const res = (await exec([
+      ["GET", `${base}:attempts`], ["GET", `${base}:successes`],
+      ["GET", `${base}:transportFailures`], ["GET", `${base}:httpFailures`],
+      ["GET", `${base}:timeouts`], ["GET", `${base}:emptyResponses`],
+      ["GET", `${base}:parseFailures`], ["GET", `${base}:validationFailures`],
+      ["ZRANGE", `${base}:lat`, "0", "-1"],
+    ])) as unknown[] | null;
+    if (!res) continue;
+    const num = (i: number) => Number(res[i] ?? 0) || 0;
+    const latRaw = (res[8] as unknown as string[] | null) ?? [];
+    const lat = latRaw.map(Number).sort((a, b) => a - b);
+    out.push({
+      model: id,
+      attempts: num(0),
+      successes: num(1),
+      failures: { transport: num(2), http: num(3), timeouts: num(4), emptyResponses: num(5), parse: num(6), validation: num(7) },
+      p50LatencyMs: p50(lat),
+    });
+  }
+  return out.sort((a, b) => a.model.localeCompare(b.model));
+}
+
 /** Atomic fixed-window counter in the shared store. */
 export async function durableRateLimit(key: string, limit: number, windowMs: number): Promise<{ ok: boolean; remaining: number; retryAfterSeconds: number }> {
   const bucket = Math.floor(Date.now() / windowMs);
