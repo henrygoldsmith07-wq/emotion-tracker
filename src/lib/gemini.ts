@@ -32,13 +32,13 @@ function normalizeQuestion(question: string): ReflectStep {
 const ASK_TOOL = {
   name: "ask_followup",
   description:
-    "Ask exactly one more probing question to help the user go deeper into the structured reflection pipeline (event → observations → assumptions → emotion → alternatives → outcome → action → predicted outcome), before concluding.",
+    "Ask exactly one more probing question — the single strongest question available. Prefer falsification-oriented questions ('What evidence would make your interpretation less likely?', 'What would you expect to see if you were wrong?') over generic prompts ('How did that make you feel?'). Ground it in what the user just said and advance the structured reflection pipeline (event → observations → assumptions → emotion → alternatives → outcome → action → predicted outcome), before concluding.",
   input_schema: {
     type: "object" as const,
     properties: {
       question: {
         type: "string",
-        description: "A single, specific, non-leading follow-up question, grounded in what the user just said. It should advance the structured pipeline (e.g. separate observations from assumptions, name the emotion, propose an alternative interpretation, clarify intended outcome, next action, or what they expect to happen if they take that action).",
+        description: "A single, specific, non-leading follow-up question — prefer falsification-oriented phrasing ('What evidence would change your mind?', 'What would you expect if your reading were wrong?'). Ground it in what the user just said. It should advance the structured pipeline (e.g. separate observations from assumptions, name the emotion, propose an alternative interpretation, clarify intended outcome, next action, or what they expect to happen if they take that action).",
       },
     },
     required: ["question"],
