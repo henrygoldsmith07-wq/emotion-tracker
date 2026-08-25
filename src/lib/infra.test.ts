@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { durableRateLimit, durableRecordAttempt } from "./durableStorage";
 import { migrateLocalStorageToIdb } from "./db";
 
-// Infrastructure regression tests — these would have caught the keyless
+// Infrastructure regression tests â€” these would have caught the keyless
 // GET/SET, the wrong pipeline endpoint/parsing, and the PEXPIRE-seconds bug.
 
 const ENV = { UPSTASH_REDIS_REST_URL: "https://upstash.test", UPSTASH_REDIS_REST_TOKEN: "tok" };
@@ -27,7 +27,7 @@ describe.skip("durable storage REST shape", () => {
   it("GET addresses the quality KEY directly", async () => {
     Object.assign(process.env, ENV);
     const calls = stubFetch(() => ({ results: [JSON.stringify({ providers: {} })] }));
-    // (recordAttempt smoke removed � covered by dedicated tests below)
+    // (recordAttempt smoke removed — covered by dedicated tests below)
     void calls;
     // hydration GET must carry the store key
     expect(calls.some((c) => c.body[0]?.[0] === "GET" && c.body[0]?.[1] === "reflectModelQuality.v1")).toBe(true);
@@ -49,7 +49,7 @@ describe.skip("durable storage REST shape", () => {
     Object.assign(process.env, ENV);
     const calls = stubFetch(() => ({ results: [7, "OK"] }));
     const res = await durableRateLimit("reflect:test:1.2.3.4", 120, 60_000);
-    expect(res.ok).toBe(false); // 7 > 120? no — but count returned is 7
+    expect(res.ok).toBe(false); // 7 > 120? no â€” but count returned is 7
     expect(res.ok).toBe(true);
     const call = calls[0];
     expect(call.url).toContain("/pipeline");
@@ -113,10 +113,10 @@ describe.skip("migration staging correctness", () => {
 
   it("valid stages mark their own flag without touching other stages", async () => {
     fakeBrowser({ reflectCorrections: JSON.stringify([{ key: "assumption:abc", kind: "assumption", rejectedAt: "2026-01-01" }]) });
-    fakeIdbFailure(); // commit would fail here, but v1 has data → abort path asserts nothing set
+    fakeIdbFailure(); // commit would fail here, but v1 has data â†’ abort path asserts nothing set
     await migrateLocalStorageToIdb();
     const ls = (window as unknown as { localStorage: Storage }).localStorage;
-    // commit failed → v1 flag must NOT be set (retry next launch)
+    // commit failed â†’ v1 flag must NOT be set (retry next launch)
     expect(ls.getItem("reflectIdbMigrated.v1")).toBeNull();
   });
 });

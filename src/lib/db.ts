@@ -1,16 +1,16 @@
-// db.ts — IndexedDB is the canonical store for reflection data.
+// db.ts â€” IndexedDB is the canonical store for reflection data.
 // localStorage remains ONLY for tiny settings (API key, UI flags, pulse opt-in).
 //
 // Features: versioned migrations, atomic bulk transactions, secondary indexes,
 // cursor-based incremental reads, corruption recovery (unopenable DB is reset),
-// lightweight schema validation on read, and a one-shot LS→IDB migration.
+// lightweight schema validation on read, and a one-shot LSâ†’IDB migration.
 
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import type { Correction } from "./corrections";
 import type { Entry } from "./types";
 
-/** React binding: loads a store (running the one-shot LS→IDB migration first),
- *  validates every row on read, and atomically persists on change — the same
+/** React binding: loads a store (running the one-shot LSâ†’IDB migration first),
+ *  validates every row on read, and atomically persists on change â€” the same
  *  [value, setValue] contract as useLocalStorage so callers swap in one line. */
 export function useDbCollection<T>(
   store: StoreName,
@@ -28,7 +28,7 @@ export function useDbCollection<T>(
         if (!alive) return;
         setItems(all.filter((v) => validate(v)));
       } catch {
-        console.warn(`IndexedDB read failed for "${store}" — starting empty.`);
+        console.warn(`IndexedDB read failed for "${store}" â€” starting empty.`);
       }
       if (alive) setReady(true);
     })();
@@ -70,7 +70,7 @@ const STORES: StoreSpec[] = [
 let dbPromise: Promise<IDBDatabase> | null = null;
 
 /** Corruption recovery: an unopenable/upgrade-crashing DB is deleted and
- *  recreated empty — better a clean store than a permanently bricked app. */
+ *  recreated empty â€” better a clean store than a permanently bricked app. */
 function openDatabase(): Promise<IDBDatabase> {
   if (typeof indexedDB === "undefined") return Promise.reject(new Error("IndexedDB unavailable"));
   if (dbPromise) return dbPromise;
@@ -80,7 +80,7 @@ function openDatabase(): Promise<IDBDatabase> {
       const db = request.result;
       const oldVersion = (event as IDBVersionChangeEvent).oldVersion;
       const tx = request.transaction!;
-      // Versioned migrations: v0 (fresh) → vN. Future versions append blocks
+      // Versioned migrations: v0 (fresh) â†’ vN. Future versions append blocks
       // like: if (oldVersion < 2) { ... }
       if (oldVersion < 1) {
         for (const spec of STORES) {
@@ -137,13 +137,13 @@ async function withStore<T>(store: StoreName, mode: IDBTransactionMode, fn: (s: 
   });
 }
 
-// ── public API ─────────────────────────────────────────────────────────
+// â”€â”€ public API â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export async function getAll<T>(store: StoreName): Promise<T[]> {
   return withStore<T[]>(store, "readonly", (s) => s.getAll() as IDBRequest<T[]>);
 }
 
-/** Incremental read via cursor — for large stores without buffering everything
+/** Incremental read via cursor â€” for large stores without buffering everything
  *  into memory at once. */
 export async function getAllPaged<T>(store: StoreName, pageSize = 200, onPage: (page: T[]) => void): Promise<number> {
   const db = await openDatabase();
@@ -183,7 +183,7 @@ export async function remove(store: StoreName, key: IDBValidKey): Promise<void> 
   await withStore(store, "readwrite", (s) => s.delete(key));
 }
 
-/** Atomic multi-row write — all rows commit or none do. */
+/** Atomic multi-row write â€” all rows commit or none do. */
 export async function putMany<T>(store: StoreName, values: T[]): Promise<void> {
   if (values.length === 0) return;
   await withStore(store, "readwrite", (s) => {
@@ -192,7 +192,7 @@ export async function putMany<T>(store: StoreName, values: T[]): Promise<void> {
 }
 
 /** Atomic REPLACEMENT: clears the store then writes exactly `values`, inside
- *  one transaction. This is what collection-style state sync must use —
+ *  one transaction. This is what collection-style state sync must use â€”
  *  putMany alone cannot remove records that disappeared from React state,
  *  which made deleted reflections resurrect on reload. An empty array clears
  *  the store rather than being a no-op. */
@@ -207,7 +207,7 @@ export async function clearStore(store: StoreName): Promise<void> {
   await withStore(store, "readwrite", (s) => s.clear());
 }
 
-// ── schema validation on read ──────────────────────────────────────────
+// â”€â”€ schema validation on read â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export function isValidEntry(v: unknown): v is Entry {
   if (typeof v !== "object" || v === null) return false;
@@ -221,7 +221,7 @@ export function isValidCorrection(v: unknown): v is Correction {
   return typeof c.key === "string" && typeof c.kind === "string" && typeof c.rejectedAt === "string";
 }
 
-// ── one-shot localStorage → IndexedDB migration (versioned stages) ─────
+// â”€â”€ one-shot localStorage â†’ IndexedDB migration (versioned stages) â”€â”€â”€â”€â”€
 
 interface StageJob { store: StoreName; ls: string; extract?: (p: unknown) => unknown[]; validate: (v: unknown) => boolean; }
 interface MigrationStage { v: number; flag: string; jobs: StageJob[] }
@@ -250,7 +250,7 @@ export const MIGRATION_STAGES: MigrationStage[] = [
   },
 ];
 
-/** Pure stage planner — parse + validate every source, decide without
+/** Pure stage planner â€” parse + validate every source, decide without
  *  touching IDB or LS. Returns rows-per-store to write, or aborted=true when
  *  any source/row fails (stage must retry next launch). */
 export function planMigrationStage(
@@ -278,7 +278,7 @@ export function planMigrationStage(
 
 /** Versioned one-shot migration. TRUE all-or-nothing per stage: parse and
  *  validate every source first; if ANY row is invalid the whole stage writes
- *  nothing, removes nothing, and does NOT set its flag — so it retries cleanly
+ *  nothing, removes nothing, and does NOT set its flag â€” so it retries cleanly
  *  next launch. Valid stages commit atomically across their stores. */
 export async function migrateLocalStorageToIdb(): Promise<{ migrated: Partial<Record<StoreName, number>> }> {
   if (typeof window === "undefined" || typeof indexedDB === "undefined") return { migrated: {} };
@@ -290,7 +290,7 @@ export async function migrateLocalStorageToIdb(): Promise<{ migrated: Partial<Re
 
       const { plan, aborted } = planMigrationStage(stage, (k) => window.localStorage.getItem(k));
       if (aborted) {
-        console.warn(`localStorage ? IndexedDB migration v${stage.v} skipped: invalid rows � will retry next launch`);
+        console.warn(`localStorage ? IndexedDB migration v${stage.v} skipped: invalid rows — will retry next launch`);
         continue;
       }
 
