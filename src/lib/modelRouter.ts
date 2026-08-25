@@ -200,6 +200,49 @@ export function rankModels(models: string[], statsFor: (model: string) => ModelS
 }
 
 // ---------------------------------------------------------------------------
+// Dimension provenance — priors must never masquerade as measurements.
+// ---------------------------------------------------------------------------
+
+/** Minimum live sample before a dimension's source flips from PRIOR to LIVE. */
+export const DIMENSION_MIN_N = 20;
+
+export type DimensionSourceKind = "prior" | "live";
+
+export interface DimensionProvenance {
+  dimension: keyof QualityDimensions;
+  /** The value currently feeding compositeScore (blended or prior). */
+  value: number;
+  /** Where this number came from for THIS readout. */
+  source: DimensionSourceKind;
+  /** Live observations behind it (0 while prior-only). */
+  n: number;
+}
+
+export function dimensionProvenance(
+  providerName: string,
+  model: string,
+  storage: StorageLike = activeStorage(),
+): DimensionProvenance[] {
+  const store = loadQualityStore(storage);
+  const s = statsFor(store, providerName, model);
+  const dims = dimensionsFor(model, s);
+  const rows: Array<Omit<DimensionProvenance, "source"> & { liveN: number }> = [
+    { dimension: "structuredOutputReliability", value: dims.structuredOutputReliability, n: s.attempts, liveN: s.attempts },
+    { dimension: "availability", value: dims.availability, n: s.attempts, liveN: s.attempts },
+    { dimension: "latency", value: dims.latency, n: s.latenciesMs.length, liveN: s.latenciesMs.length },
+    { dimension: "groundingAccuracy", value: dims.groundingAccuracy, n: s.grounding?.total ?? 0, liveN: s.grounding?.total ?? 0 },
+    { dimension: "calibration", value: dims.calibration, n: s.calibration?.n ?? 0, liveN: s.calibration?.n ?? 0 },
+    { dimension: "correctionCompliance", value: dims.correctionCompliance, n: s.correctionCompliance?.n ?? 0, liveN: s.correctionCompliance?.n ?? 0 },
+  ];
+  return rows.map((r) => ({
+    dimension: r.dimension,
+    value: round3(r.value),
+    n: r.liveN,
+    source: r.n >= DIMENSION_MIN_N ? "live" : "prior",
+  }));
+}
+
+// ---------------------------------------------------------------------------
 // Persistence — per-provider:model records, injectable storage for tests.
 // ---------------------------------------------------------------------------
 

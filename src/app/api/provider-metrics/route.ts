@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { loadQualityStore } from "@/lib/modelRouter";
+import { loadQualityStore, dimensionProvenance } from "@/lib/modelRouter";
 import { ensureServerStoreReady } from "@/lib/durableStorage";
 
 export const dynamic = "force-dynamic";
@@ -43,7 +43,13 @@ export async function GET() {
       }
     }
     models.sort((a, b) => (b.successRate ?? 0) - (a.successRate ?? 0));
-    return NextResponse.json({ generatedAt: new Date().toISOString(), models });
+    const withSources = models.map((m) => {
+      const slash = m.model.indexOf("/");
+      const providerName = slash > 0 ? m.model.slice(0, slash) : m.model;
+      const modelName = slash > 0 ? m.model.slice(slash + 1) : m.model;
+      return { ...m, dimensionSources: dimensionProvenance(providerName, modelName) };
+    });
+    return NextResponse.json({ generatedAt: new Date().toISOString(), models: withSources });
   } catch {
     return NextResponse.json({ error: "metrics unavailable" }, { status: 500 });
   }
