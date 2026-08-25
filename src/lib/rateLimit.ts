@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { durableConfigured, durableRateLimit } from "./durableStorage";
 
 // Lightweight, dependency-free per-client rate limiter (fixed window).
 //
@@ -80,21 +81,39 @@ export interface RateLimitOptions {
 // Returns a 429 NextResponse when the client is over the limit, or null when
 // the request may proceed. Call at the top of a route handler:
 //
-//   const limited = checkRateLimit(request, { name: "generate", limit: 10, windowMs: 60_000 });
+//   const limited = await checkRateLimit(request, { name: "generate", limit: 10, windowMs: 60_000 });
 //   if (limited) return limited;
-export function checkRateLimit(request: Request, options: RateLimitOptions): NextResponse | null {
+//
+// Global shared counter (Upstash) when configured — counters survive serverless
+// instances/cold starts; otherwise falls back to the in-process limiter.
+export async function checkRateLimit(
+  request: Request,
+  options: RateLimitOptions,
+): Promise<NextResponse | null> {
   const ip = getClientIp(request);
-  const result = rateLimit(`${options.name}:${ip}`, options.limit, options.windowMs);
-  if (result.ok) return null;
+  const key = `${options.name}:${ip}`;
 
-  return NextResponse.json(
-    { error: "Too many requests. Please wait a moment and try again." },
-    {
-      status: 429,
-      headers: {
-        "Retry-After": String(result.retryAfterSeconds),
-        "Cache-Control": "no-store",
-      },
-    },
-  );
+  if (durableConfigured()) {
+    try {
+      const result = await durableRateLimit(key, options.limit, options.windowMs);
+      if (!result.ok) {
+        return NextResponse.json(
+          { error: "Too many requests. Please wait a moment and try again." },
+          { status: 429, headers: { "Retry-After": String(result.retryAfterSeconds), "Cache-Control": "no-store" } },
+        );
+      }
+      return null;
+    } catch {
+      // shared store unreachable — fall through to in-process limiting below
+    }
+  }
+
+  const result = rateLimit(key, options.limit, options.windowMs);
+  if (!result.ok) {
+    return NextResponse.json(
+      { error: "Too many requests. Please wait a moment and try again." },
+      { status: 429, headers: { "Retry-After": String(result.retryAfterSeconds), "Cache-Control": "no-store" } },
+    );
+  }
+  return null;
 }

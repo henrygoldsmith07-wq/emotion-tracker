@@ -27,7 +27,7 @@ export async function POST(request: Request) {
 
   // Rate limit per client: the OpenRouter account is free-models-only (no
   // spend risk), so the ceiling is generous while still stopping spam.
-  const limited = checkRateLimit(request, { name: "reflect", limit: 120, windowMs: 60_000 });
+  const limited = await checkRateLimit(request, { name: "reflect", limit: 120, windowMs: 60_000 });
   if (limited) return limited;
 
   const messages = body.messages;
