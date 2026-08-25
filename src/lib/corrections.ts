@@ -3,6 +3,12 @@
 // never resurface (in summaries, insights, or reviews). A correction stores
 // the rejected interpretation + context so future outputs respect it.
 
+import { embeddingSimilarity } from "./semantic";
+
+/** Semantic blocking bar — deliberately MUCH stricter than pattern grouping
+ *  (≈0.62): a correction must not veto loosely-related new ideas. */
+export const CORRECTION_SEMANTIC_THRESHOLD = 0.8;
+
 export type CorrectionKind =
   | "pattern" // detectRecurringPatterns
   | "assumption" // detectRecurringAssumptions group
@@ -120,10 +126,13 @@ export function correctionPromptHint(corrections: Correction[], max = 6): string
  *  shorter strings match too broadly and would veto unrelated assumptions. */
 const MIN_CONTAINMENT_LENGTH = 12;
 
-/** Check if a candidate assumption would violate a stored correction. */
+/** Check if a candidate assumption would violate a stored correction.
+ *  Lexical checks first; then a STRICT semantic check against the rejected
+ *  interpretation so differently-worded resurfacing is still caught. */
 export function violatesCorrection(candidate: string, corrections: Correction[]): Correction | null {
   const n = norm(candidate);
   for (const c of corrections || []) {
+    const rejected = c.rejectedInterpretation ?? (c.key.startsWith("assumption:") ? c.key.slice("assumption:".length) : "");
     const keys = [c.key, c.rejectedInterpretation ?? "", ...(c.affectedPatterns ?? []), ...(c.affectedFacts ?? [])]
       .map((s) => norm(s))
       .filter(Boolean);
@@ -134,6 +143,8 @@ export function violatesCorrection(candidate: string, corrections: Correction[])
     const normCand = `assumption:${n.slice(0, 80)}`;
     if (c.key === normCand) return c;
     if (n.length >= 20 && c.key.includes(n.slice(0, 20))) return c;
+    // strict semantic check: same core meaning at a much higher bar than grouping
+    if (rejected && n && embeddingSimilarity(candidate, rejected) >= CORRECTION_SEMANTIC_THRESHOLD) return c;
   }
   return null;
 }

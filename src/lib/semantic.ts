@@ -118,8 +118,7 @@ export function semanticAssumptionSimilarity(a: string, b: string, opts: Semanti
   const embed = opts.embed ?? active;
   const thresholdUsed = opts.threshold ?? 0.62;
 
-  const sem = cosine(embed(a), embed(b)); // −1..1 → 0..1
-  const sem01 = (sem + 1) / 2;
+  const sem = (cosine(embed(a), embed(b)) + 1) / 2; // −1..1 → 0..1
   const lex = lexicalSim(a, b);
   const ent = entityCompat(a, b);
 
@@ -129,13 +128,18 @@ export function semanticAssumptionSimilarity(a: string, b: string, opts: Semanti
   const classesB = new Set(norm(b).split(" ").map((t) => CLASS_OF.get(t)).filter(Boolean));
   let sameConcept = false;
   for (const c of classesA) if (classesB.has(c)) sameConcept = true;
-  const combined = sem01 * 0.45 + lex * 0.25 + ent * 0.2 + 0.1 + (sameConcept ? 0.05 : 0);
+  const combined = sem * 0.45 + lex * 0.25 + ent * 0.2 + 0.1 + (sameConcept ? 0.05 : 0);
   // Concept-grounded relaxation: two phrasings hitting the SAME core concept
   // class get a slightly easier bar (×0.85) than raw pairs — this is exactly
   // the paraphrase case lexical matching misses.
   if (sameConcept && combined >= thresholdUsed * 0.85) return Math.max(combined, thresholdUsed);
-  void thresholdUsed;
   return Math.max(0, Math.min(1, combined));
+}
+
+/** Raw learned/hash cosine mapped to 0..1 — used by the correction engine's
+ *  strict blocking check (much higher bar than pattern grouping). */
+export function embeddingSimilarity(a: string, b: string): number {
+  return Math.max(0, Math.min(1, (cosine(active(a), active(b)) + 1) / 2));
 }
 
 /** Temporal evidence multiplier: pairs that also co-occur inside the window
