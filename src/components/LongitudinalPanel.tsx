@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useEffect } from "react";
 import type { Entry } from "@/lib/types";
 import type { Correction } from "@/lib/corrections";
 import { annotateAssumptionGroups, annotatePatterns, contradictionKey, withoutDismissed } from "@/lib/corrections";
@@ -17,6 +17,8 @@ import {
   unresolvedEntries,
 } from "@/lib/longitudinal";
 import { allTopics, entryRelationships } from "@/lib/search";
+import { getLearnedEmbeddingFn, warmup } from "@/lib/localEmbedder";
+import { setSemanticEmbedder } from "@/lib/semantic";
 
 function Badge({ children, tone = "default" }: { children: React.ReactNode; tone?: "default" | "amber" | "emerald" | "sky" }) {
   const cls =
@@ -40,6 +42,23 @@ export default function LongitudinalPanel({
   onDismissPattern?: (correction: Correction) => void;
   embedded?: boolean;
 }) {
+  // Warm the local learned embedder (MiniLM, in-browser) and activate it for
+  // semantic grouping; hash fallback stays active until/if it loads.
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      try {
+        const texts = [...new Set(entries.flatMap((e) => e.summary?.trace.assumptions ?? []))];
+        await warmup(texts);
+        const fn = await getLearnedEmbeddingFn();
+        if (alive && fn) setSemanticEmbedder(fn);
+      } catch {
+        /* hash embedder continues to serve */
+      }
+    })();
+    return () => { alive = false; };
+  }, [entries]);
+
   // All hooks run unconditionally, before any early return.
   const completed = useMemo(() => entries.filter((e) => e.summary), [entries]);
   const emptySummary = useMemo(() => longitudinalSummary(entries, corrections), [entries, corrections]);
@@ -48,7 +67,7 @@ export default function LongitudinalPanel({
   const analytics = useMemo(
     () => ({
       cal: calibrationFor(entries),
-      recurring: withoutDismissed(annotateAssumptionGroups(detectRecurringAssumptions(entries)), corrections),
+      recurring: withoutDismissed(annotateAssumptionGroups(detectRecurringAssumptions(entries, 0.4, { semantic: true })), corrections),
       patterns: withoutDismissed(annotatePatterns(detectRecurringPatterns(entries)), corrections),
       contras: detectContradictions(entries).filter((item) => !corrections.some((correction) => correction.key === contradictionKey(item.entryA, item.entryB))),
       unresolved: unresolvedEntries(entries),

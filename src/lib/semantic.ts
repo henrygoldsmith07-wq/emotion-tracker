@@ -38,6 +38,17 @@ export type EmbeddingFn = (text: string) => Float32Array;
 
 const DIM = 128;
 
+/** Active embedder: defaults to the deterministic hash fallback; a learned
+ *  browser-side model (localEmbedder.setLearnedEmbedder) replaces it once
+ *  warmed. Same interface either way — the pipeline is agnostic. */
+let activeEmbedder: EmbeddingFn = (text) => localEmbed(text);
+export function setSemanticEmbedder(fn: EmbeddingFn | null): void {
+  activeEmbedder = fn ?? ((text) => localEmbed(text));
+}
+function active(text: string): Float32Array {
+  return activeEmbedder(text);
+}
+
 /** Deterministic local embedding: stems + concept classes hashed into a fixed
  *  vector, L2-normalised. Pluggable — swap in a real on-device model later by
  *  passing a custom EmbeddingFn; the pipeline below is agnostic. */
@@ -104,7 +115,7 @@ export interface SemanticOptions {
 }
 
 export function semanticAssumptionSimilarity(a: string, b: string, opts: SemanticOptions = {}): number {
-  const embed = opts.embed ?? localEmbed;
+  const embed = opts.embed ?? active;
   const thresholdUsed = opts.threshold ?? 0.62;
 
   const sem = cosine(embed(a), embed(b)); // −1..1 → 0..1
