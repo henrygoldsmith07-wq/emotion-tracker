@@ -114,6 +114,52 @@ export function buildEvalDataset(entries: Entry[], opts: { max?: number; minConf
   return typeof opts.max === "number" ? items.slice(0, Math.max(0, opts.max)) : items;
 }
 
+// -- reviewer-facing evidence?claim packets -----------------------------
+// Counts-only anonymisation cannot support grounding judgments. Reviewers need
+// the OBSERVATIONS and the CLAIM with identifying details pseudonymised:
+// names ? PERSON_A/B�, emails/numbers/dates stripped. Confidence, model,
+// timestamps stay hidden (blinding).
+
+const PSEUDONYMS = ["PERSON_A", "PERSON_B", "PERSON_C", "PERSON_D"];
+
+function pseudonymize(text: string, names: Map<string, string>): string {
+  let out = text;
+  const words = out.split(/\b/);
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i]!;
+    if (/^[A-Z][a-z]{2,}$/.test(w) && !["They","She","He","It","The","This","That","When","After","Before"].includes(w)) {
+      if (!names.has(w)) names.set(w, PSEUDONYMS[names.size % PSEUDONYMS.length]);
+      words[i] = names.get(w)!;
+    }
+  }
+  out = words.join("");
+  out = out.replace(/[\w.+-]+@[\w-]+\.[\w.]{2,}/g, "[contact]");
+  out = out.replace(/\b(?:\d[ -]?){9,16}\d\b/g, "[number]");
+  out = out.replace(/\b\d{3}-\d{2}-\d{4}\b/g, "[id]");
+  out = out.replace(/\b(19|20)\d{2}-\d{2}-\d{2}\b/g, "[date]");
+  return out;
+}
+
+export interface ReviewerItem {
+  itemId: string;
+  evidence: string[];
+  claims: string[];
+  question: string;
+}
+
+export function buildReviewerItems(entries: Entry[], now: Date = new Date()): ReviewerItem[] {
+  const names = new Map<string, string>();
+  void now;
+  return entries.map((e) => {
+    const t = e.summary!.trace;
+    return {
+      itemId: `ev-${hash(e.id).toString(36)}`,
+      evidence: t.observations.map((o) => pseudonymize(o, names)),
+      claims: [...t.assumptions, ...t.alternativeInterpretations].map((c) => pseudonymize(c, names)),
+      question: "How well is each claim supported by the evidence?",
+    };
+  });
+}
 export type ReviewerId = string;
 
 /** Blinded double-review assignment: every item goes to two distinct
