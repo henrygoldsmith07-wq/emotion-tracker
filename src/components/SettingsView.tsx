@@ -6,7 +6,6 @@ import ApiKeyBar from "./ApiKeyBar";
 import PrivacyBar from "./PrivacyBar";
 import {
   clearOutcomeStudyEvents,
-  getStudyEvents,
   getOutcomeStudyEvents,
   isOutcomeStudyOptIn,
   outcomeStudySummary,
