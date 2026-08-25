@@ -188,7 +188,7 @@ async function postChat(config: ProviderConfig, apiKey: string, body: Record<str
 }
 
 /** Core: run one reflection step across a quality-ranked model chain. */
-async function callChatStep(params: ChatStepParams & { config: ProviderConfig }): Promise<{ question?: string; summary?: unknown; model: string }> {
+async function callChatStep(params: ChatStepParams & { config: ProviderConfig }): Promise<{ question?: string; summary?: unknown; model: string; provider: "nvidia" | "openrouter"; attempts: number; latencyMs: number }> {
   const errors: string[] = [];
   const rawChain = params.modelChain ?? [];
 
@@ -250,7 +250,7 @@ async function callChatStep(params: ChatStepParams & { config: ProviderConfig })
         continue;
       }
       recordAttempt(params.config.name, model, { ok: true, structuredOk: true, latencyMs: Date.now() - startedAt });
-      return { ...step, model };
+      return { ...step, model, provider: params.config.name as "nvidia" | "openrouter", attempts: errors.length + 1, latencyMs: Date.now() - startedAt };
     } catch (error) {
       recordAttempt(params.config.name, model, { ok: false, latencyMs: Date.now() - startedAt });
       const msg = error instanceof Error ? error.message : String(error);

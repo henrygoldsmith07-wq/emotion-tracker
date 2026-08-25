@@ -23,7 +23,7 @@ const STEPS: { key: string; prompt: string; hint: string; multiline?: boolean; k
 export default function LocalReflection({ entry, onAppendMessage, onComplete }: {
   entry: Entry;
   onAppendMessage: (id: string, message: Message) => void;
-  onComplete: (id: string, summary: ReflectionSummary) => void;
+  onComplete: (id: string, summary: ReflectionSummary, generation?: import("@/lib/types").GenerationMetadata) => void;
 }) {
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -39,6 +39,7 @@ export default function LocalReflection({ entry, onAppendMessage, onComplete }: 
   }
 
   function complete(): void {
+    const now = new Date().toISOString();
     const lines = (k: string) => (answers[k] ?? "").split("\n").map((s) => s.trim()).filter(Boolean);
     const assumptions = lines("assumptions").filter((a) => !/^none$/i.test(a));
     const checks: AssumptionCheck[] = assumptions.map((a) => ({
@@ -69,7 +70,11 @@ export default function LocalReflection({ entry, onAppendMessage, onComplete }: 
       hedgedDisclaimer: null,
       overallConfidence: null,
     };
-    onComplete(entry.id, summary);
+    onComplete(
+      entry.id,
+      summary,
+      { engine: "local", provider: null, model: null, promptVersion: null, schemaVersion: 1, startedAt: entry.createdAt, completedAt: now, attempts: 1, latencyMs: null },
+    );
   }
 
   return (

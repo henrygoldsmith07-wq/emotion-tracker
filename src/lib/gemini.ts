@@ -280,11 +280,14 @@ function resolveProviderKey(explicitKey?: string): { key: string; provider: Prov
   fail("No AI provider key provided. Set NVIDIA_API_KEY or OPENROUTER_API_KEY on the server, or paste an nvapi-… / sk-or-… key in Settings.");
 }
 
+export const PROMPT_VERSION = "2026-03-pipeline-calibration-1";
+
 export async function getNextReflectionStep(
   messages: Message[],
   apiKey?: string,
   opts?: { entries?: Entry[]; mode?: ReflectionMode; corrections?: Correction[] },
-): Promise<ReflectStep> {
+): Promise<ReflectStep & { generation?: import("./types").GenerationMetadata }> {
+  const startedAt = new Date().toISOString();
   const questionsAskedSoFar = messages.filter((m) => m.role === "assistant").length;
   const systemPrompt = buildSystemPrompt(questionsAskedSoFar, { history: messages, entries: opts?.entries, mode: opts?.mode, corrections: opts?.corrections });
   const { key, provider } = resolveProviderKey(apiKey);
@@ -299,8 +302,22 @@ export async function getNextReflectionStep(
       { name: CONCLUDE_TOOL.name, description: CONCLUDE_TOOL.description, parameters: CONCLUDE_TOOL.input_schema as unknown as Record<string, unknown> },
     ],
   });
-  if (typeof step.question === "string") return normalizeQuestion(step.question);
-  if (step.summary && typeof step.summary === "object") return finalizeSummary(step.summary as ReflectionSummary, opts);
+  const generation: import("./types").GenerationMetadata = {
+    engine: "ai",
+    provider: provider.name as "nvidia" | "openrouter",
+    model: step.model,
+    promptVersion: PROMPT_VERSION,
+    schemaVersion: 1,
+    startedAt,
+    completedAt: new Date().toISOString(),
+    attempts: step.attempts ?? 1,
+    latencyMs: step.latencyMs ?? null,
+  };
+  if (typeof step.question === "string") { const r = normalizeQuestion(step.question); return { ...r, generation }; }
+  if (step.summary && typeof step.summary === "object") {
+    const out = finalizeSummary(step.summary as ReflectionSummary, opts) as ReflectStep & { generation?: import("./types").GenerationMetadata };
+    return { ...out, generation };
+  }
   fail(`${provider.name} model returned neither a question nor a structured summary`);
 }
 

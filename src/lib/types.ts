@@ -1,5 +1,19 @@
 export type Role = "user" | "assistant";
 
+/** Provenance of how this reflection's interpretation was produced —
+ *  the join key for model-segmented evaluation. */
+export interface GenerationMetadata {
+  engine: "ai" | "local";
+  provider: "nvidia" | "openrouter" | null;
+  model: string | null;
+  promptVersion: string | null;
+  schemaVersion: number;
+  startedAt: string;
+  completedAt: string;
+  attempts: number;
+  latencyMs: number | null;
+}
+
 export type ReflectionMode = "quick" | "full";
 
 export interface Message {
@@ -103,6 +117,8 @@ export interface Entry {
   durationMs?: number;
   // Full longitudinal loop — filled after followUpAt, separate from the original trace
   longitudinalReview?: LongitudinalReview | null;
+  /** How the interpretation was produced (absent on legacy entries). */
+  generation?: GenerationMetadata;
 }
 
 export interface ToastState {

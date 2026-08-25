@@ -98,7 +98,9 @@ export function buildEvalDataset(entries: Entry[], opts: { max?: number; minConf
         confidence,
       }),
       provenance: {
-        model: null, // entries don't record the producing model yet; fill via manifest when available
+        model: e.generation?.model
+          ? `${e.generation.provider ?? e.generation.engine}/${e.generation.model}`
+          : null,
         reflectionMode: e.mode ?? "full",
         questionCount: assistantTurns,
         situationType: situationBucket(e),

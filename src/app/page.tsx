@@ -78,8 +78,8 @@ export default function Home() {
     if (selectedId === id) setSelectedId(null);
   }
 
-  function handleCompleteEntry(id: string, summary: ReflectionSummary): void {
-    completeEntry(id, summary);
+  function handleCompleteEntry(id: string, summary: ReflectionSummary, generation?: import("@/lib/types").GenerationMetadata): void {
+    completeEntry(id, summary, generation);
     if (isOutcomeStudyOptIn()) logOutcomeStudyEvent({ type: "reflection_completed", mode: entries.find((entry) => entry.id === id)?.mode ?? "full" });
   }
 

@@ -32,7 +32,7 @@ export function useEntries(entries: Entry[], setEntries: SetEntries) {
     );
   }
 
-  function completeEntry(id: string, summary: ReflectionSummary) {
+  function completeEntry(id: string, summary: ReflectionSummary, generation?: import("./types").GenerationMetadata) {
     setEntries((current) =>
       current.map((e) => {
         if (e.id !== id) return e;
@@ -43,6 +43,7 @@ export function useEntries(entries: Entry[], setEntries: SetEntries) {
           summary,
           status: "complete" as const,
           durationMs: Number.isFinite(durationMs) && durationMs >= 0 ? durationMs : undefined,
+          generation: generation ?? e.generation,
         };
       }),
     );

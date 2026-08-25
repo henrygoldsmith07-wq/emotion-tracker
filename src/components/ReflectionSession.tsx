@@ -14,7 +14,7 @@ interface Props {
   corrections?: Correction[];
   apiKey: string;
   onAppendMessage: (id: string, message: Message) => void;
-  onCompleteEntry: (id: string, summary: ReflectionSummary) => void;
+  onCompleteEntry: (id: string, summary: ReflectionSummary, generation?: import("@/lib/types").GenerationMetadata) => void;
   onUpdateFollowUp?: (id: string, at: string | null, note: string | null) => void;
   onSaveReview?: (id: string, patch: Partial<LongitudinalReview>) => void;
   onClearReview?: (id: string) => void;
@@ -114,7 +114,7 @@ export default function ReflectionSession({
             content: data.question,
           });
         } else {
-          onCompleteEntry(entry.id, data.summary);
+          onCompleteEntry(entry.id, data.summary, data.generation);
         }
       })
       .catch((err) => {
