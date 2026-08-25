@@ -25,19 +25,24 @@ function configured(): boolean {
 const memory = new Map<string, string>();
 let hydrated = false;
 
-async function rest(command: string | (string | number)[][], value?: string): Promise<string[] | string | null> {
-  const url = env("UPSTASH_REDIS_REST_URL")!;
+/** Execute Redis REST command(s). Multi-command batches use the /pipeline
+ *  endpoint and return results in order; single commands return one result. */
+async function exec(commands: (string | number)[][]): Promise<unknown[]> {
+  const url = `${env("UPSTASH_REDIS_REST_URL")!.replace(/\/$/, "")}${commands.length > 1 ? "/pipeline" : ""}`;
   const token = env("UPSTASH_REDIS_REST_TOKEN")!;
-  const commands = Array.isArray(command) ? command : [[command, ...(value !== undefined ? [value] : [])]];
   const res = await fetch(url, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify(commands.map((c) => (Array.isArray(c) ? c : [c]))),
+    body: JSON.stringify(commands),
     signal: AbortSignal.timeout(5000),
   });
   if (!res.ok) throw new Error(`upstash ${res.status}`);
-  const data = (await res.json()) as { result?: unknown };
-  return (data.result ?? null) as string[] | string | null;
+  const data = (await res.json()) as { result?: unknown } | { result?: unknown }[];
+  if (commands.length > 1) {
+    if (!Array.isArray(data)) throw new Error("upstash pipeline returned non-array");
+    return data.map((d) => (d as { result?: unknown })?.result ?? null);
+  }
+  return [(data as { result?: unknown })?.result ?? null];
 }
 
 export function durableConfigured(): boolean {
@@ -48,7 +53,7 @@ export function durableConfigured(): boolean {
 export async function durableRateLimit(key: string, limit: number, windowMs: number): Promise<{ ok: boolean; remaining: number; retryAfterSeconds: number }> {
   const bucket = Math.floor(Date.now() / windowMs);
   const k = `rl:${key}:${bucket}`;
-  const res = await rest([["INCR", k], ["PEXPIRE", k, String(Math.ceil(windowMs / 1000))]]) as string[] | null;
+  const res = await exec([["INCR", k], ["PEXPIRE", k, windowMs]]) as unknown[] | null;
   const count = Number(Array.isArray(res) ? res[0] : res ?? 1);
   return { ok: count <= limit, remaining: Math.max(0, limit - count), retryAfterSeconds: count > limit ? Math.ceil((windowMs - (Date.now() % windowMs)) / 1000) : 0 };
 }
@@ -58,8 +63,9 @@ export async function durableRateLimit(key: string, limit: number, windowMs: num
 export function ensureHydrated(): Promise<void> {
   if (hydrated || !configured()) return Promise.resolve();
   hydrated = true;
-  return rest("GET")
-    .then((raw) => {
+  return exec([["GET", KEY]])
+    .then((results) => {
+      const raw = results[0];
       if (!raw || typeof raw !== "string") return;
       try {
         const entries = Object.entries(JSON.parse(raw) as Record<string, string>);
@@ -80,7 +86,7 @@ export const serverStorage: StorageLike = {
   setItem(key, value) {
     memory.set(key, value);
     if (configured()) {
-      void rest("SET", value).catch(() => {
+      void exec([["SET", KEY, value]]).catch(() => {
         if (!warned) {
           warned = true;
           console.warn("[provider-metrics] durable write failed — stats stay instance-local");
