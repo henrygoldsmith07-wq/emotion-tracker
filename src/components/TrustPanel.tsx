@@ -162,6 +162,18 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
         <div className="flex items-center justify-between py-2"><dt className="text-sm">Evidence available</dt><dd className="text-sm font-semibold tabular-nums">{reviewedCases} reviewed case{reviewedCases === 1 ? "" : "s"}</dd></div>
       </dl>
       <p className="mt-2 text-[11px] leading-relaxed text-muted">Measured on this device against your own follow-ups. Not clinical evidence.</p>
+      {(() => {
+        const high = self.bands.find((b) => b.band === "high");
+        if (!high || high.n < 3 || high.supportedRate == null) return null;
+        return (
+          <p className="mt-2 rounded-lg border border-accent/20 bg-accent/5 px-3 py-2 text-xs leading-relaxed">
+            When you were <span className="font-medium">very certain</span>, your predictions were confirmed{" "}
+            <span className="font-semibold tabular-nums">{Math.round(high.supportedRate * 100)}%</span> of the time
+            <span className="text-muted"> ({high.n} case{high.n === 1 ? "" : "s"})</span>.
+            <span className="block mt-0.5 text-[11px] text-muted">This teaches more careful interpretation — it is not a judgment of you.</span>
+          </p>
+        );
+      })()}
 
       <button type="button" onClick={() => setExpanded((v) => !v)} aria-expanded={expanded} className="mt-3 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium hover:bg-card-hover">
         {expanded ? "Hide research details" : "See research details"}
