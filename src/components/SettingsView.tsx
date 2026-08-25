@@ -6,6 +6,7 @@ import ApiKeyBar from "./ApiKeyBar";
 import PrivacyBar from "./PrivacyBar";
 import {
   clearOutcomeStudyEvents,
+  getStudyEvents,
   getOutcomeStudyEvents,
   isOutcomeStudyOptIn,
   outcomeStudySummary,
@@ -14,10 +15,10 @@ import {
 import { applyRetention, getRetentionDays, RETENTION_CHOICES, setRetentionDays } from "@/lib/retention";
 import { downloadText } from "@/lib/download";
 
-function downloadStudyData(): void {
+async function downloadStudyData(events: import("@/lib/outcomeStudy").OutcomeStudyEvent[]): Promise<void> {
   downloadText(
     `reflect-outcome-study-${new Date().toISOString().slice(0, 10)}.json`,
-    JSON.stringify(getOutcomeStudyEvents(), null, 2),
+    JSON.stringify(events, null, 2),
   );
 }
 
@@ -25,15 +26,17 @@ export default function SettingsView({ entries, setEntries, apiKey, setApiKey }:
   const [studyOn, setStudyOn] = useState(false);
   const [, refreshMetrics] = useState(0);
   const [retentionDays, setRetentionDaysState] = useState(0);
+  const [studyEvents, setStudyEvents] = useState<import("@/lib/outcomeStudy").OutcomeStudyEvent[]>([]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setStudyOn(isOutcomeStudyOptIn());
       setRetentionDaysState(getRetentionDays());
+      void getOutcomeStudyEvents().then((e) => setStudyEvents(e));
     }, 0);
     return () => window.clearTimeout(timer);
   }, []);
-  const metrics = outcomeStudySummary(getOutcomeStudyEvents());
+  const metrics = outcomeStudySummary(studyEvents);
 
   function toggleStudy(value: boolean): void {
     setOutcomeStudyOptIn(value);
@@ -118,8 +121,8 @@ export default function SettingsView({ entries, setEntries, apiKey, setApiKey }:
               ))}
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" onClick={downloadStudyData} className="rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium hover:bg-card-hover">Export study events</button>
-              <button type="button" onClick={() => { clearOutcomeStudyEvents(); refreshMetrics((current) => current + 1); }} className="rounded-lg border border-danger/30 bg-dangersoft px-3 py-1.5 text-xs font-medium text-danger hover:brightness-95">Clear study events</button>
+              <button type="button" onClick={() => void downloadStudyData(studyEvents)} className="rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium hover:bg-card-hover">Export study events</button>
+              <button type="button" onClick={() => { void clearOutcomeStudyEvents().then(() => setStudyEvents([])); refreshMetrics((current) => current + 1); }} className="rounded-lg border border-danger/30 bg-dangersoft px-3 py-1.5 text-xs font-medium text-danger hover:brightness-95">Clear study events</button>
             </div>
           </>}
         </section>

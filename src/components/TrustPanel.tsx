@@ -51,7 +51,7 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setCorpusRecords(loadCorpus().records), 0);
+    const timer = window.setTimeout(() => { void loadCorpus().then((c) => setCorpusRecords(c.records)); }, 0);
     return () => window.clearTimeout(timer);
   }, []);
 
@@ -74,8 +74,8 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
     .map((id) => ({ id, reviews: (corpusGroups.get(id) ?? []).filter((r) => r.role !== "adjudicator") }))
     .filter((g) => g.reviews.length >= 2);
 
-  function adjudicateAs(interpretationId: string, source: HumanReviewRecord): void {
-    const saved = upsertRecord(
+  async function adjudicateAs(interpretationId: string, source: HumanReviewRecord): Promise<void> {
+    const saved = await upsertRecord(
       createReviewRecord({
         interpretationId,
         anonymizedInterpretation: source.anonymizedInterpretation,
@@ -91,16 +91,17 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
       alert("Could not save the adjudication — storage is unavailable.");
       return;
     }
-    setCorpusRecords(loadCorpus().records);
+    setCorpusRecords((await loadCorpus()).records);
   }
 
   function exportCorpus(): void {
-    const corpus = loadCorpus();
+    void loadCorpus().then((corpus) => {
     if (corpus.records.length === 0) {
       alert("The review corpus is empty. Records appear here once interpretations are submitted for external review.");
       return;
     }
     downloadText(`reflect-review-corpus-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ ...corpus, version: HUMAN_REVIEW_CORPUS_VERSION }, null, 2));
+    });
   }
 
   async function importReviewed(file: File): Promise<void> {
@@ -117,7 +118,7 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
       return;
     }
     const incoming = (parsed as { records: HumanReviewRecord[] }).records;
-    const current = loadCorpus();
+    const current = await loadCorpus();
     const byId = new Map(current.records.map((r) => [r.id, r]));
     let updated = 0;
     let added = 0;
@@ -126,7 +127,7 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
       else added++;
       byId.set(record.id, record);
     }
-    const saved = saveCorpus({
+    const saved = await saveCorpus({
       version: HUMAN_REVIEW_CORPUS_VERSION,
       createdAt: current.createdAt || new Date().toISOString(),
       records: [...byId.values()],
@@ -135,7 +136,7 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
       alert("Could not save the imported reviews locally — storage unavailable.");
       return;
     }
-    setCorpusRecords(loadCorpus().records);
+    setCorpusRecords((await loadCorpus()).records);
     alert(`Review corpus merged: ${added} new, ${updated} updated.`);
   }
 

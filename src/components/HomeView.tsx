@@ -31,14 +31,18 @@ export default function HomeView({ entries, onNew, onSelect }: {
   const queue = resurfacingQueue(entries).slice(0, 3);
   // Capture "now" in an effect (purity-safe); labels fill in after mount.
   const [nowMs, setNowMs] = useState<number | null>(null);
-  useEffect(() => setNowMs(Date.now()), []); // eslint-disable-line react-hooks/purity, react-hooks/set-state-in-effect -- display clock snapshot; no cascading render risk
+  useEffect(() => {
+    const timer = window.setTimeout(() => setNowMs(Date.now()), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
   const followUps: FollowUpRow[] = queue.map(({ entry }) => ({
     id: entry.id,
     whenLabel: daysAgoLabel(entry.summary?.trace.followUpAt ?? null, nowMs),
     assumption: entry.summary?.trace.assumptions[0] ?? entry.title,
   }));
 
-  const weekAgo = Date.now() - 7 * 86400000;
+  // "This week" reuses the effect-captured clock snapshot (purity-safe).
+  const weekAgo = nowMs == null ? Number.POSITIVE_INFINITY : nowMs - 7 * 86400000;
   const reviewedThisWeek = entries.filter((e) => {
     const t = e.longitudinalReview?.reviewedAt ? new Date(e.longitudinalReview.reviewedAt).getTime() : NaN;
     return Number.isFinite(t) && t >= weekAgo;

@@ -330,32 +330,25 @@ export function emptyCorpus(): HumanReviewCorpus {
   return createCorpus([]);
 }
 
-/** Load the stored corpus. Corrupt or invalid data degrades to an empty
- *  corpus — a broken file must not crash the app. */
-export function loadCorpus(): HumanReviewCorpus {
-  if (typeof window === "undefined") return emptyCorpus();
+/** Load the stored corpus from IndexedDB. Corrupt or invalid rows are
+ *  dropped — a broken record must not crash the app. */
+export async function loadCorpus(): Promise<HumanReviewCorpus> {
+  if (typeof indexedDB === "undefined") return emptyCorpus();
   try {
-    const raw = window.localStorage.getItem(HUMAN_REVIEW_CORPUS_KEY);
-    if (!raw) return emptyCorpus();
-    const parsed: unknown = JSON.parse(raw);
-    if (validateCorpus(parsed).length > 0) return emptyCorpus();
-    const r = parsed as Record<string, unknown>;
-    const records = Array.isArray(r.records) ? (r.records as HumanReviewRecord[]) : [];
-    // normalise version up so saves always write current
-    return { version: HUMAN_REVIEW_CORPUS_VERSION, createdAt: String(r.createdAt ?? ""), records };
+    const { getAll } = await import("./db");
+    const records = await getAll<HumanReviewRecord>("reviewRecords");
+    const valid = records.filter((r) => r && typeof r.id === "string" && typeof r.interpretationId === "string" && Array.isArray(r.labels));
+    return { version: HUMAN_REVIEW_CORPUS_VERSION, createdAt: "", records: valid };
   } catch {
     return emptyCorpus();
   }
 }
 
 /** Persist the corpus. Returns false when storage is unavailable/quota hit. */
-export function saveCorpus(corpus: HumanReviewCorpus): boolean {
-  if (typeof window === "undefined") return false;
+export async function saveCorpus(corpus: HumanReviewCorpus): Promise<boolean> {
   try {
-    window.localStorage.setItem(
-      HUMAN_REVIEW_CORPUS_KEY,
-      JSON.stringify({ ...corpus, version: HUMAN_REVIEW_CORPUS_VERSION }),
-    );
+    const { putMany } = await import("./db");
+    await putMany("reviewRecords", corpus.records);
     return true;
   } catch {
     console.warn("Could not save human-review corpus locally.");
@@ -364,8 +357,8 @@ export function saveCorpus(corpus: HumanReviewCorpus): boolean {
 }
 
 /** Append or replace a record (by id) and persist. Returns success. */
-export function upsertRecord(record: HumanReviewRecord): boolean {
-  const corpus = loadCorpus();
+export async function upsertRecord(record: HumanReviewRecord): Promise<boolean> {
+  const corpus = await loadCorpus();
   const idx = corpus.records.findIndex((r) => r.id === record.id);
   if (idx >= 0) corpus.records[idx] = record;
   else corpus.records.push(record);
