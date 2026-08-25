@@ -306,6 +306,23 @@ export default function SummaryView({
         </ul>
       </Section>
 
+      {/* Prediction commitment — the loop is only closed when tested */}
+      {predicted && (
+        <div className="rounded-xl border-2 border-accent/30 bg-accent/5 px-4 py-3" role="region" aria-label="Your testable prediction">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-accent">Prediction locked</p>
+          <p className="mt-1 text-sm font-medium leading-relaxed">{predicted}</p>
+          {typeof summary.overallConfidence === "number" && (
+            <p className="mt-0.5 text-xs text-muted">
+              Confidence: {Math.round(summary.overallConfidence * 100)}% ·{" "}
+              {trace?.assumptionChecks?.length
+                ? `falsifier: ${trace.assumptionChecks[0].falsifier.slice(0, 80)}`
+                : "follow-up will test this"}
+            </p>
+          )}
+          {trace.followUpAt && <p className="mt-0.5 text-[11px] text-muted">Check back on {trace.followUpAt} to compare with reality.</p>}
+        </div>
+      )}
+
       {trace && (
         <div className="rounded-xl border border-border bg-card p-4">
           <div className="flex items-start justify-between gap-3">
