@@ -221,62 +221,70 @@ export function isValidCorrection(v: unknown): v is Correction {
   return typeof c.key === "string" && typeof c.kind === "string" && typeof c.rejectedAt === "string";
 }
 
-// ── one-shot localStorage → IndexedDB migration ────────────────────────
+// ── one-shot localStorage → IndexedDB migration (versioned stages) ─────
 
-const MIGRATION_FLAG = "reflectIdbMigrated";
-export const LEGACY_MIGRATION_FLAG = MIGRATION_FLAG;
-const LEGACY_KEYS: Record<StoreName, string | null> = {
-  entries: "reflectEntries",
-  corrections: "reflectCorrections",
-  reviewRecords: "reflectHumanReviewCorpus",
-  studyEvents: "reflectOutcomeStudyEvents",
-  settings: null,
-};
+interface StageJob { store: StoreName; ls: string; extract?: (p: unknown) => unknown[]; validate: (v: unknown) => boolean; }
+interface MigrationStage { v: number; flag: string; jobs: StageJob[] }
 
-/** Moves legacy localStorage payloads into IndexedDB exactly once. Original
- *  keys for BIG collections are removed afterwards; failures leave LS intact
- *  (retry next launch). Tiny settings stay in localStorage by design. */
+const isRecord = (v: unknown): boolean =>
+  typeof v === "object" && v !== null && typeof (v as Record<string, unknown>).id === "string" &&
+  typeof (v as Record<string, unknown>).interpretationId === "string";
+const isEvent = (v: unknown): boolean =>
+  typeof v === "object" && v !== null && typeof (v as Record<string, unknown>).id === "string" &&
+  typeof (v as Record<string, unknown>).type === "string" && typeof (v as Record<string, unknown>).at === "string";
+
+export const MIGRATION_STAGES: MigrationStage[] = [
+  {
+    v: 1, flag: "reflectIdbMigrated.v1",
+    jobs: [
+      { store: "entries", ls: "reflectEntries", validate: isValidEntry },
+      { store: "corrections", ls: "reflectCorrections", validate: isValidCorrection },
+    ],
+  },
+  {
+    v: 2, flag: "reflectIdbMigrated.v2",
+    jobs: [
+      { store: "reviewRecords", ls: "reflectHumanReviewCorpus", extract: (p) => (typeof p === "object" && p !== null && Array.isArray((p as { records?: unknown[] }).records) ? (p as { records: unknown[] }).records : []), validate: isRecord },
+      { store: "studyEvents", ls: "reflectOutcomeStudyEvents", validate: isEvent },
+    ],
+  },
+];
+
+/** Versioned one-shot migration. Each stage runs independently: a stage is
+ *  marked complete only after every row validated AND committed to IDB, and
+ *  its legacy LS keys are removed at that point. Failed stages retry next
+ *  launch without re-running earlier ones. */
 export async function migrateLocalStorageToIdb(): Promise<{ migrated: Partial<Record<StoreName, number>> }> {
   if (typeof window === "undefined" || typeof indexedDB === "undefined") return { migrated: {} };
-  if (window.localStorage.getItem(MIGRATION_FLAG) === "1") return { migrated: {} };
   const migrated: Partial<Record<StoreName, number>> = {};
 
-  try {
-    const rawEntries = window.localStorage.getItem(LEGACY_KEYS.entries!);
-    if (rawEntries) {
-      const parsed: unknown = JSON.parse(rawEntries);
-      if (Array.isArray(parsed)) {
-        const valid = parsed.filter(isValidEntry);
-        if (valid.length === parsed.length) {
-          await putMany("entries", valid);
-          migrated.entries = valid.length;
-          window.localStorage.removeItem(LEGACY_ENTRIES_KEY);
-        }
+  for (const stage of MIGRATION_STAGES) {
+    try {
+      if (window.localStorage.getItem(stage.flag) === "1") continue;
+      let ran = false;
+      for (const job of stage.jobs) {
+        const raw = window.localStorage.getItem(job.ls);
+        if (!raw) continue;
+        let parsed: unknown = JSON.parse(raw);
+        if (job.extract) parsed = job.extract(parsed);
+        if (!Array.isArray(parsed)) continue;
+        const valid = parsed.filter((row) => job.validate(row));
+        if (valid.length !== parsed.length) continue; // all-or-nothing per stage
+        await putMany(job.store, valid as never[]);
+        migrated[job.store] = (migrated[job.store] ?? 0) + valid.length;
+        window.localStorage.removeItem(job.ls);
+        ran = true;
       }
+      // A stage with no legacy data present is complete immediately.
+      window.localStorage.setItem(stage.flag, "1");
+      void ran;
+    } catch (error) {
+      console.warn(`localStorage → IndexedDB migration v${stage.v} deferred:`, error instanceof Error ? error.message : error);
     }
-
-    const rawCorrections = window.localStorage.getItem(LEGACY_KEYS.corrections!);
-    if (rawCorrections) {
-      const parsed: unknown = JSON.parse(rawCorrections);
-      if (Array.isArray(parsed)) {
-        const valid = parsed.filter(isValidCorrection);
-        if (valid.length === parsed.length) {
-          await putMany("corrections", valid);
-          migrated.corrections = valid.length;
-          window.localStorage.removeItem(LEGACY_CORRECTIONS_KEY);
-        }
-      }
-    }
-
-    window.localStorage.setItem(MIGRATION_FLAG, "1");
-  } catch (error) {
-    console.warn("localStorage → IndexedDB migration deferred:", error instanceof Error ? error.message : error);
   }
   return { migrated };
 }
-
-const LEGACY_ENTRIES_KEY = "reflectEntries";
-const LEGACY_CORRECTIONS_KEY = "reflectCorrections";
+// (legacy key names live in MIGRATION_STAGES above)
 
 /** Clear the big stores (used by delete-all). Settings are untouched. */
 export async function clearContentStores(): Promise<void> {

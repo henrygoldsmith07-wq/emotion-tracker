@@ -6,7 +6,7 @@ import { encryptJson, decryptJson, passphraseStrength, type EncryptedBlob } from
 import { isPulseOptIn, setPulseOptIn, emitPulse } from "@/lib/pulse";
 import { parseImport } from "@/lib/importExport";
 import { verifyDeletion, verifyExport } from "@/lib/privacy";
-import { clearContentStores, LEGACY_MIGRATION_FLAG } from "@/lib/db";
+import { clearContentStores } from "@/lib/db";
 import { downloadJson } from "@/lib/download";
 
 const VAULT_KEY = "reflectVault";
@@ -114,7 +114,10 @@ export default function PrivacyBar({
     try {
       window.localStorage.removeItem(ENTRIES_KEY);
       window.localStorage.removeItem(VAULT_KEY);
-      window.localStorage.removeItem(LEGACY_MIGRATION_FLAG);
+      // Clear versioned migration flags so a future schema re-runs cleanly.
+      for (const flag of ["reflectIdbMigrated.v1", "reflectIdbMigrated.v2"]) {
+        try { window.localStorage.removeItem(flag); } catch {}
+      }
       setHasVault(false);
     } catch {}
     // Verify the wipe actually took — a failed removal must not pass silently.
