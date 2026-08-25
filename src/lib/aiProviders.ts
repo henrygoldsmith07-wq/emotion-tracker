@@ -231,6 +231,7 @@ async function callChatStep(params: ChatStepParams & { config: ProviderConfig })
         recordAttempt(params.config.name, model, {
           ok: false,
           latencyMs: Date.now() - startedAt,
+          failureClass: response.status === 429 || response.status === 402 ? "http" : "http",
         });
         errors.push(`${model}: HTTP ${response.status}${body ? ` — ${body.slice(0, 140)}` : ""}`);
         continue;
@@ -239,20 +240,21 @@ async function callChatStep(params: ChatStepParams & { config: ProviderConfig })
       const data = (await response.json()) as { choices?: { message?: ChatChoiceMessage }[] };
       const message = data.choices?.[0]?.message;
       if (!message) {
-        recordAttempt(params.config.name, model, { ok: false, structuredOk: false, latencyMs: Date.now() - startedAt });
+        recordAttempt(params.config.name, model, { ok: false, structuredOk: false, latencyMs: Date.now() - startedAt, failureClass: "empty" });
         errors.push(`${model}: empty response`);
         continue;
       }
       const step = parseAssistantStep(message);
       if (!step) {
-        recordAttempt(params.config.name, model, { ok: false, structuredOk: false, latencyMs: Date.now() - startedAt });
+        recordAttempt(params.config.name, model, { ok: false, structuredOk: false, latencyMs: Date.now() - startedAt, failureClass: "parse" });
         errors.push(`${model}: no structured output in reply`);
         continue;
       }
       recordAttempt(params.config.name, model, { ok: true, structuredOk: true, latencyMs: Date.now() - startedAt });
       return { ...step, model, provider: params.config.name as "nvidia" | "openrouter", attempts: errors.length + 1, latencyMs: Date.now() - startedAt };
     } catch (error) {
-      recordAttempt(params.config.name, model, { ok: false, latencyMs: Date.now() - startedAt });
+      const isTimeout = error instanceof Error && (error.name === "TimeoutError" || /abort/i.test(error.message));
+      recordAttempt(params.config.name, model, { ok: false, latencyMs: Date.now() - startedAt, failureClass: isTimeout ? "timeout" : "transport" });
       const msg = error instanceof Error ? error.message : String(error);
       errors.push(`${params.config.name}/${model}: ${msg}`);
     }

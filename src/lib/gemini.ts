@@ -4,6 +4,7 @@ import { diverseQuestionHint, personalAdaptationHint } from "./promptDiversity";
 import { correctionPromptHint, violatesCorrection } from "./corrections";
 import { detectAdversarial } from "./adversarial";
 import { validateProviderOutput, formatValidationErrors } from "./outputValidation";
+import { recordValidationFailure } from "./modelRouter";
 import { callNvidiaStep, callOpenRouterStep, NVIDIA_PROVIDER, OPENROUTER_PROVIDER, type ProviderConfig } from "./aiProviders";
 import type { Correction } from "./corrections";
 
@@ -315,8 +316,14 @@ export async function getNextReflectionStep(
   };
   if (typeof step.question === "string") { const r = normalizeQuestion(step.question); return { ...r, generation }; }
   if (step.summary && typeof step.summary === "object") {
-    const out = finalizeSummary(step.summary as ReflectionSummary, opts) as ReflectStep & { generation?: import("./types").GenerationMetadata };
-    return { ...out, generation };
+    try {
+      const out = finalizeSummary(step.summary as ReflectionSummary, opts) as ReflectStep & { generation?: import("./types").GenerationMetadata };
+      return { ...out, generation };
+    } catch (error) {
+      // Contract rejections are per-model evidence — count them distinctly.
+      if (error instanceof ProviderContractError) recordValidationFailure(provider.name, step.model);
+      throw error;
+    }
   }
   fail(`${provider.name} model returned neither a question nor a structured summary`);
 }

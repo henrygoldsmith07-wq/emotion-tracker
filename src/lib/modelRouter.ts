@@ -53,6 +53,13 @@ export interface ModelStats {
   correctionCompliance?: { ok: number; n: number };
   latenciesMs: number[];
   consecutiveFailures: number;
+  /** Distinct failure counters — sum need not equal attempts−successes. */
+  transportFailures?: number;
+  httpFailures?: number;
+  timeouts?: number;
+  emptyResponses?: number;
+  parseFailures?: number;
+  validationFailures?: number;
 }
 
 export function emptyStats(): ModelStats {
@@ -254,10 +261,26 @@ function statsFor(store: QualityStore, providerName: string, model: string): Mod
   return (bucket[model] ??= emptyStats());
 }
 
+export type FailureClass = "transport" | "http" | "timeout" | "empty" | "parse";
+
 export interface AttemptRecord {
   ok: boolean;
   structuredOk?: boolean;
   latencyMs?: number;
+  /** Distinct failure classification for non-ok attempts. */
+  failureClass?: FailureClass;
+}
+
+/** Standalone validation-failure counter (post-parse hedging/schema rejects). */
+export function recordValidationFailure(providerName: string, model: string, storage: StorageLike = activeStorage()): void {
+  try {
+    const store = loadQualityStore(storage);
+    const stats = statsFor(store, providerName, model);
+    stats.validationFailures = (stats.validationFailures ?? 0) + 1;
+    saveQualityStore(store, storage);
+  } catch {
+    /* telemetry must never break the reflection */
+  }
 }
 
 import { serverStorage, ensureServerStoreReady } from "./durableStorage";
@@ -283,6 +306,11 @@ export function recordAttempt(
       stats.consecutiveFailures += 1;
     }
     if (attempt.structuredOk) stats.structuredOk += 1;
+    if (attempt.failureClass) {
+      const key = (attempt.failureClass + "Failures") as
+        | "transportFailures" | "httpFailures" | "timeouts" | "emptyResponses" | "parseFailures";
+      stats[key] = (stats[key] ?? 0) + 1;
+    }
     if (typeof attempt.latencyMs === "number" && Number.isFinite(attempt.latencyMs)) {
       stats.latenciesMs.push(Math.round(attempt.latencyMs));
       if (stats.latenciesMs.length > MAX_LATENCY_SAMPLES) stats.latenciesMs.shift();
