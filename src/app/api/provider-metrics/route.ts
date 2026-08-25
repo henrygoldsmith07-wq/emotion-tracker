@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { loadQualityStore } from "@/lib/modelRouter";
+import { ensureServerStoreReady } from "@/lib/durableStorage";
 
 export const dynamic = "force-dynamic";
 
@@ -9,6 +10,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
+    await ensureServerStoreReady(); // read the shared durable view, not just this instance
     const store = loadQualityStore();
     const models: { model: string; attempts: number; successRate: number | null; p50LatencyMs: number | null; contractFailures: number }[] = [];
     for (const [providerName, bucket] of Object.entries(store.providers)) {

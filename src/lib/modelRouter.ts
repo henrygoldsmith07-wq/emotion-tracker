@@ -224,7 +224,9 @@ function activeStorage(): StorageLike {
       /* private-mode storage can throw on access; fall through */
     }
   }
-  return testStorage;
+  // Server-side routing must not lose quality data per serverless instance:
+  // durable metadata store (Upstash REST) with in-process fallback.
+  return serverStorage;
 }
 
 export function loadQualityStore(storage: StorageLike = activeStorage()): QualityStore {
@@ -258,7 +260,11 @@ export interface AttemptRecord {
   latencyMs?: number;
 }
 
-/** Fold one live attempt back into the store. Never throws. */
+import { serverStorage, ensureServerStoreReady } from "./durableStorage";
+
+/** Fold one live attempt back into the store. Never throws.
+ *  Hydrates the shared durable store first (fire-and-forget) so serverless
+ *  instances converge on cross-instance stats within a few calls. */
 export function recordAttempt(
   providerName: string,
   model: string,
@@ -266,6 +272,7 @@ export function recordAttempt(
   storage: StorageLike = activeStorage(),
 ): void {
   try {
+    if (storage === serverStorage) void ensureServerStoreReady(); // converge cross-instance (async; later folds benefit)
     const store = loadQualityStore(storage);
     const stats = statsFor(store, providerName, model);
     stats.attempts += 1;
