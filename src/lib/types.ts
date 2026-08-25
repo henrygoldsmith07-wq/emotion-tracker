@@ -119,6 +119,9 @@ export interface Entry {
   longitudinalReview?: LongitudinalReview | null;
   /** How the interpretation was produced (absent on legacy entries). */
   generation?: GenerationMetadata;
+  /** Which guided flow this entry belongs to — persisted so reloads and
+   *  selection switches can't cross wires between AI and offline sessions. */
+  reflectionEngine?: "local" | "ai";
 }
 
 export interface ToastState {

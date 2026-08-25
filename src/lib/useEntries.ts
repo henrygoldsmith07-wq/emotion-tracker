@@ -12,7 +12,7 @@ function deriveTitle(situation: string): string {
 }
 
 export function useEntries(entries: Entry[], setEntries: SetEntries) {
-  function startEntry(situation: string, mode: ReflectionMode = "full"): Entry {
+  function startEntry(situation: string, mode: ReflectionMode = "full", reflectionEngine: "local" | "ai" = "ai"): Entry {
     const entry: Entry = {
       id: newId(),
       createdAt: new Date().toISOString(),
@@ -21,6 +21,7 @@ export function useEntries(entries: Entry[], setEntries: SetEntries) {
       summary: null,
       status: "in_progress",
       mode,
+      reflectionEngine,
     };
     setEntries((current) => [entry, ...current]);
     return entry;

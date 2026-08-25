@@ -32,7 +32,6 @@ export default function Home() {
   const [view, setView] = useState<MainView>("reflect");
   const [toast, setToast] = useState<ToastState | null>(null);
   const [query, setQuery] = useState("");
-  const [offlineGuided, setOfflineGuided] = useState(false);
 
   const { startEntry, appendMessage, completeEntry, updateFollowUp, updateLongitudinalReview, clearLongitudinalReview, deleteEntry } = useEntries(entries, setEntries);
   const selectedEntry = entries.find((entry) => entry.id === selectedId) ?? null;
@@ -59,11 +58,10 @@ export default function Home() {
   }
 
   function handleStart(situation: string, mode: ReflectionMode, offline = false): void {
-    const entry = startEntry(situation, mode);
+    const entry = startEntry(situation, mode, offline ? "local" : "ai");
     if (isOutcomeStudyOptIn()) logOutcomeStudyEvent({ type: "reflection_started", mode });
     setSelectedId(entry.id);
     setCreatingNew(false);
-    setOfflineGuided(offline);
     setView("reflect");
   }
 
@@ -128,7 +126,7 @@ export default function Home() {
 
       <main id="main-content" className="flex-1 overflow-y-auto">
         {selectedEntry ? (
-          offlineGuided ? (
+          selectedEntry.reflectionEngine === "local" ? (
             <LocalReflection entry={selectedEntry} onAppendMessage={appendMessage} onComplete={(id, summary) => { handleCompleteEntry(id, summary); setOfflineGuided(false); }} />
           ) : (
           <ReflectionSession key={selectedEntry.id} entry={selectedEntry} entries={entries} corrections={corrections} apiKey={apiKey} onAppendMessage={appendMessage} onCompleteEntry={handleCompleteEntry} onUpdateFollowUp={handleUpdateFollowUp} onSaveReview={handleSaveReview} onClearReview={clearLongitudinalReview} onDismissPattern={handleDismissBias} onError={(message) => setToast({ message })} />
