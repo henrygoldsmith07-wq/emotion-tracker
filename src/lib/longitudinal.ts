@@ -215,7 +215,13 @@ export function detectContradictions(entries: Entry[]): Contradiction[] {
   return out;
 }
 
-// ── calibration & prediction accuracy ──────────────────────────────────
+// ── calibration & interpretation outcomes ─────────────────────────────
+//
+// NAMING (deliberate): everything in THIS file scores INTERPRETATIONS —
+// "was my reading of the situation later supported?" A user verdict about an
+// assumption is NOT a scored future prediction. Real predictions (precommitted
+// forecasts with a confidence and a resolution) live in the prediction record
+// and are scored by lib/predictionScoring.ts. Never blur the two.
 
 export interface Calibration {
   totalReviewed: number;
@@ -246,14 +252,16 @@ export function calibrationFor(entries: Entry[]): Calibration {
   return { totalReviewed, supported, unsupported, partial, unclear, accuracy, calibrationScore };
 }
 
-export interface PredictionPoint {
+/** One reviewed reading: the predicted-outcome text shown next to it is
+ *  context for the ASSUMPTION verdict that was actually scored. */
+export interface VerdictPoint {
   date: string;
   verdict: NonNullable<LongitudinalReview["assumptionVerdict"]>;
   predicted: string;
   actual: string;
 }
 
-export function predictionAccuracySeries(entries: Entry[]): PredictionPoint[] {
+export function verdictOutcomeSeries(entries: Entry[]): VerdictPoint[] {
   return entries
     .filter((e) => e.longitudinalReview?.assumptionVerdict && e.summary?.trace.predictedOutcome)
     .map((e) => ({
@@ -413,9 +421,11 @@ function enrichPeriodReview(period: string, list: Entry[]): PeriodReview {
 const NEGATIVE_EMOTIONS = new Set(["anger","frustration","shame","anxiety","fear","sadness","guilt","jealousy","hurt","embarrassment","disappointment","overwhelmed","insecure","resentment"]);
 const POSITIVE_EMOTIONS = new Set(["joy","calm","pride","gratitude","hope","relief","contentment","satisfaction","excitement","peace","confidence"]);
 
-// ── quantified prediction accuracy ────────────────────────────────────
+// ── quantified interpretation-outcome summary ─────────────────────────
+// Scores assumptionVerdicts — interpretation calibration, NOT prediction
+// accuracy. See predictionScoring.ts for real forecast scoring.
 
-export interface PredictionAccuracy {
+export interface AssumptionVerdictSummary {
   n: number;
   supportedPct: number | null;
   unsupportedPct: number | null;
@@ -424,10 +434,10 @@ export interface PredictionAccuracy {
   note: string;
 }
 
-export function predictionAccuracy(entries: Entry[]): PredictionAccuracy {
+export function assumptionVerdictSummary(entries: Entry[]): AssumptionVerdictSummary {
   const c = calibrationFor(entries);
   if (c.totalReviewed === 0) {
-    return { n: 0, supportedPct: null, unsupportedPct: null, partialPct: null, unclearPct: null, note: "No reviewed predictions yet — complete a few follow-ups to quantify accuracy." };
+    return { n: 0, supportedPct: null, unsupportedPct: null, partialPct: null, unclearPct: null, note: "No reviewed interpretations yet — complete a few follow-ups to quantify how readings held up." };
   }
   const pct = (n: number) => Math.round((n / c.totalReviewed) * 100);
   return {
@@ -436,7 +446,7 @@ export function predictionAccuracy(entries: Entry[]): PredictionAccuracy {
     unsupportedPct: pct(c.unsupported),
     partialPct: pct(c.partial),
     unclearPct: pct(c.unclear),
-    note: `Supported ${pct(c.supported)}% of reviewed predictions (unsupported ${pct(c.unsupported)}%, partial ${pct(c.partial)}%).`,
+    note: `Later follow-ups supported ${pct(c.supported)}% of reviewed interpretations (unsupported ${pct(c.unsupported)}%, partial ${pct(c.partial)}%).`,
   };
 }
 

@@ -1,7 +1,7 @@
 // validation.ts — pure validators shared by the API route and the UI — and exercised directly by regression tests.
 // They enforce the structured pipeline and the hedged-language contract.
 
-import type { BiasFlag, LongitudinalReview, ReflectionSummary, StructuredTrace } from "./types";
+import type { BiasFlag, LongitudinalReview, PredictionRecord, PredictionRating, ReflectionSummary, StructuredTrace } from "./types";
 
 const FORBIDDEN_CERTAINTY_RE = /\b(you have|you are suffering from|diagnosis|you suffer from)\b/i;
 const MIN_CONFIDENCE_THRESHOLD = 0.45;
@@ -156,3 +156,69 @@ export function validateLongitudinalReview(r: LongitudinalReview | null | undefi
 }
 
 export const VALIDATION = { MIN_CONFIDENCE_THRESHOLD, HIGH_CONFIDENCE, HIGH_CONFIDENCE_MIN_EVIDENCE, VALID_VERDICTS } as const;
+
+const VALID_PREDICTION_DIRECTIONS = ["improve", "worsen", "no_change"] as const;
+const VALID_PREDICTION_RATINGS = ["accurate", "partial", "inaccurate", "not_testable"] as const;
+const VALID_PREDICTION_OUTCOMES = ["happened", "partial", "not_happened"] as const;
+export const PREDICTION_ENUMS = { directions: VALID_PREDICTION_DIRECTIONS, ratings: VALID_PREDICTION_RATINGS, outcomes: VALID_PREDICTION_OUTCOMES } as const;
+
+/** Structural validation for the frozen PredictionRecord (v2). Soft on
+ *  optionality (probability/window are progressive disclosure) but strict on
+ *  shape — a malformed record must never enter forecast-scoring math. */
+export function validatePrediction(p: PredictionRecord | null | undefined): string[] {
+  if (!p) return [];
+  const errors: string[] = [];
+  if (p.schemaVersion !== 2) errors.push("prediction.schemaVersion must be 2");
+  if (!p.id || typeof p.id !== "string") errors.push("prediction.id is required");
+  if (!p.entryId || typeof p.entryId !== "string") errors.push("prediction.entryId is required");
+  if (!p.createdAt || typeof p.createdAt !== "string" || Number.isNaN(new Date(p.createdAt).getTime())) {
+    errors.push("prediction.createdAt must be a valid ISO timestamp");
+  }
+  if (!p.statement || !String(p.statement).trim()) errors.push("prediction.statement is required");
+  else if (String(p.statement).length > 2000) errors.push("prediction.statement too long (max 2000)");
+  if (p.confidence != null && (typeof p.confidence !== "number" || !Number.isFinite(p.confidence) || p.confidence < 0 || p.confidence > 1)) {
+    errors.push("prediction.confidence must be a number in [0,1] or null");
+  }
+  if (p.direction != null && !VALID_PREDICTION_DIRECTIONS.includes(p.direction)) {
+    errors.push(`prediction.direction must be one of ${VALID_PREDICTION_DIRECTIONS.join("|")}`);
+  }
+  if (p.windowEndsAt != null && typeof p.windowEndsAt !== "string") errors.push("prediction.windowEndsAt must be a string or null");
+  if (p.outcome != null && !VALID_PREDICTION_OUTCOMES.includes(p.outcome)) {
+    errors.push(`prediction.outcome must be one of ${VALID_PREDICTION_OUTCOMES.join("|")} or null`);
+  }
+  // A resolved outcome must carry its resolution timestamp — an outcome
+  // without resolvedAt would let scores appear without a real follow-up.
+  if (p.outcome != null && (!p.resolvedAt || typeof p.resolvedAt !== "string" || Number.isNaN(new Date(p.resolvedAt).getTime()))) {
+    errors.push("prediction.resolvedAt must be a valid ISO timestamp when outcome is set");
+  }
+  return errors;
+}
+
+/**
+ * Returns WHY a prediction text is too vague to test, or null when it names
+ * something checkable. Deliberately conservative: this guards against the two
+ * failure modes that make calibration fake — predictions so vague they can be
+ * declared correct afterwards ("things will be fine"), and the legacy
+ * no-prediction backfill. It is a soft warning, not a hard reject: the user
+ * always decides what their prediction means.
+ */
+export function vaguePredictionReason(text: string): string | null {
+  const t = String(text ?? "").trim();
+  if (!t) return null; // absence is handled elsewhere; vagueness needs content
+  if (/^no specific prediction/i.test(t)) {
+    return "This is a placeholder, not a prediction — it can't be right or wrong later.";
+  }
+  if (t.length < 12) {
+    return "Too short to test — name what you expect to observe.";
+  }
+  // Generic single-clause optimism/pessimism with no concrete subject or event:
+  // "it'll be fine" is compatible with almost any outcome.
+  if (/^(i (think|reckon|bet) )?(it'?ll|it will|it should|things will|everything will|they'?ll|he'?ll|she'?ll|i'?ll) (be |go |work out |end up |turn out )?(fine|ok|okay|good|great|well|bad|badly|terrible|terribly|awful|awfully|better|worse|different)\.?$/i.test(t)) {
+    return "This could fit almost any outcome — name who does what, and what you'd see if it went differently.";
+  }
+  return null;
+}
+
+export function validatePredictionRating(r: PredictionRating | null | undefined): boolean {
+  return r == null || VALID_PREDICTION_RATINGS.includes(r);
+}

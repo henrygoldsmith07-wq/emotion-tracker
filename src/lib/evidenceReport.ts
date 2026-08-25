@@ -2,17 +2,17 @@ import type { Correction } from "./corrections";
 import type { Entry, LongitudinalReview } from "./types";
 import {
   actionFollowThrough,
+  assumptionVerdictSummary,
   calibrationFor,
   decisionImprovement,
   evidenceLinksFor,
   monthKey,
-  predictionAccuracy,
   summaryInsights,
   unresolvedEntries,
   type ActionFollowThrough,
+  type AssumptionVerdictSummary,
   type Calibration,
   type EvidenceLink,
-  type PredictionAccuracy,
 } from "./longitudinal";
 
 export const LONGITUDINAL_EVIDENCE_REPORT_FORMAT = "reflect.longitudinal-evidence-report" as const;
@@ -97,7 +97,7 @@ export interface LongitudinalEvidenceReport {
   summary: EvidenceReportSummary;
   evidence: EvidenceReportTotals & { records: EvidenceReportRecord[] };
   calibration: Calibration;
-  predictionAccuracy: PredictionAccuracy;
+  assumptionVerdictSummary: AssumptionVerdictSummary;
   actionFollowThrough: ActionFollowThrough;
   decisionImprovement: ReturnType<typeof decisionImprovement>;
   timeline: EvidenceReportPeriod[];
@@ -275,7 +275,7 @@ export function buildLongitudinalEvidenceReport(
     },
     evidence,
     calibration,
-    predictionAccuracy: predictionAccuracy(completed),
+    assumptionVerdictSummary: assumptionVerdictSummary(completed),
     actionFollowThrough: actionFollowThrough(completed),
     decisionImprovement: decisionImprovement(completed),
     timeline,

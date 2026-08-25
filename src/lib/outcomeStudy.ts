@@ -1,16 +1,21 @@
-import type { AssumptionVerdict, ReflectionMode } from "./types";
+import type { AssumptionVerdict, PredictionOutcome, ReflectionMode } from "./types";
 import { getAll, putMany } from "./db";
 
 export const OUTCOME_STUDY_OPT_IN_KEY = "reflectOutcomeStudyOptIn";
 const MAX_STUDY_EVENTS = 5000;
 
+// prediction_locked / prediction_resolved are the P3 experiment's groundwork:
+// they let a future A/B compare calibration feedback vs no feedback on
+// prospective forecast calibration. Counts only — never statement text.
 export type OutcomeStudyEventType =
   | "reflection_started"
   | "reflection_completed"
   | "follow_up_scheduled"
   | "outcome_reviewed"
   | "pattern_corrected"
-  | "focus_mode_used";
+  | "focus_mode_used"
+  | "prediction_locked"
+  | "prediction_resolved";
 
 export interface OutcomeStudyEvent {
   id: string;
@@ -18,6 +23,8 @@ export interface OutcomeStudyEvent {
   at: string;
   mode?: ReflectionMode;
   verdict?: AssumptionVerdict;
+  withProbability?: boolean;
+  predictionOutcome?: PredictionOutcome;
 }
 
 function canUseStorage(): boolean {
@@ -69,6 +76,8 @@ export function outcomeStudySummary(events: OutcomeStudyEvent[]) {
     completed: events.filter((event) => event.type === "reflection_completed").length,
     followUpsScheduled: events.filter((event) => event.type === "follow_up_scheduled").length,
     outcomesReviewed: events.filter((event) => event.type === "outcome_reviewed").length,
+    predictionsLocked: events.filter((event) => event.type === "prediction_locked").length,
+    predictionsResolved: events.filter((event) => event.type === "prediction_resolved").length,
   };
 }
 

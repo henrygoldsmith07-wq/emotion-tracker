@@ -23,7 +23,7 @@ export function localOnlyAudit(): PrivacyAudit {
       "reflection pipeline completion (client-side)",
       "pattern detection (recurring assumptions, emotions, triggers)",
       "contradiction detection",
-      "calibration & prediction accuracy",
+      "calibration & interpretation-outcome measurement",
       "decision-improvement measurement",
       "longitudinal evidence report generation and export (summary fields only)",
       "automatic local relevance search",

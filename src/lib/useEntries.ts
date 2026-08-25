@@ -1,4 +1,4 @@
-import type { Entry, LongitudinalReview, Message, ReflectionMode, ReflectionSummary } from "./types";
+import type { Entry, LongitudinalReview, Message, PredictionDirection, PredictionOutcome, PredictionRecord, ReflectionMode, ReflectionSummary } from "./types";
 
 type SetEntries = (value: Entry[] | ((current: Entry[]) => Entry[])) => void;
 
@@ -65,6 +65,66 @@ export function useEntries(entries: Entry[], setEntries: SetEntries) {
     );
   }
 
+  /**
+   * Lock or revise the prediction record. The FIRST save freezes the record:
+   * id, createdAt, statement and confidence are written once. A later save
+   * BEFORE resolution archives the previous version into predictionHistory
+   * (append-only) — the original is never rewritten in place. After
+   * resolution the record is immutable; edits are refused outright.
+   */
+  function savePrediction(
+    id: string,
+    patch: Partial<Pick<PredictionRecord, "statement" | "confidence" | "direction" | "contextTag" | "targetOutcome" | "windowEndsAt" | "resolutionRule">>,
+  ) {
+    setEntries((current) =>
+      current.map((e) => {
+        if (e.id !== id) return e;
+        // Frozen means frozen: no post-resolution edits, not even revisions.
+        if (e.prediction?.resolvedAt) return e;
+        const next: PredictionRecord = {
+          schemaVersion: 2,
+          id: e.prediction?.id ?? newId(),
+          entryId: e.id,
+          createdAt: e.prediction?.createdAt ?? new Date().toISOString(),
+          statement: (patch.statement ?? e.prediction?.statement ?? e.summary?.trace.predictedOutcome ?? "").trim(),
+          targetOutcome: (patch.targetOutcome ?? e.prediction?.targetOutcome ?? "").trim() || (patch.statement ?? e.summary?.trace.predictedOutcome ?? "").trim(),
+          windowEndsAt: patch.windowEndsAt !== undefined ? patch.windowEndsAt : (e.prediction?.windowEndsAt ?? e.summary?.trace.followUpAt ?? null),
+          confidence: patch.confidence !== undefined ? patch.confidence : (e.prediction?.confidence ?? null),
+          resolutionRule: patch.resolutionRule !== undefined ? patch.resolutionRule : (e.prediction?.resolutionRule ?? null),
+          direction: (patch.direction ?? e.prediction?.direction ?? null) as PredictionDirection | null,
+          contextTag: patch.contextTag !== undefined ? patch.contextTag : (e.prediction?.contextTag ?? null),
+          outcome: null,
+          resolvedAt: null,
+          notes: null,
+        };
+        const history = e.prediction ? [...(e.predictionHistory ?? []), e.prediction] : (e.predictionHistory ?? []);
+        return { ...e, prediction: next, predictionHistory: history };
+      }),
+    );
+  }
+
+  /**
+   * Resolve a prediction ONCE the window has passed. Write-once by design:
+   * a second call cannot overwrite the recorded outcome, so scoring always
+   * compares the frozen at-prediction-time probability with what happened.
+   */
+  function resolvePrediction(id: string, result: { outcome: PredictionOutcome; notes?: string | null }) {
+    setEntries((current) =>
+      current.map((e) => {
+        if (e.id !== id || !e.prediction || e.prediction.resolvedAt) return e;
+        return {
+          ...e,
+          prediction: {
+            ...e.prediction,
+            outcome: result.outcome,
+            resolvedAt: new Date().toISOString(),
+            notes: result.notes ?? null,
+          },
+        };
+      }),
+    );
+  }
+
   function updateLongitudinalReview(id: string, patch: Partial<LongitudinalReview>) {
     setEntries((current) =>
       current.map((e) => {
@@ -75,6 +135,8 @@ export function useEntries(entries: Entry[], setEntries: SetEntries) {
           assumptionVerdict: null,
           calibrationNote: null,
           reviewedAt: null,
+          predictionRating: null,
+          nextTimePrediction: null,
         };
         const next: LongitudinalReview = {
           ...prev,
@@ -94,5 +156,5 @@ export function useEntries(entries: Entry[], setEntries: SetEntries) {
     setEntries((current) => current.filter((e) => e.id !== id));
   }
 
-  return { startEntry, appendMessage, completeEntry, updateFollowUp, updateLongitudinalReview, clearLongitudinalReview, deleteEntry };
+  return { startEntry, appendMessage, completeEntry, updateFollowUp, savePrediction, resolvePrediction, updateLongitudinalReview, clearLongitudinalReview, deleteEntry };
 }

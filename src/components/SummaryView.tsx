@@ -1,9 +1,38 @@
 import { useMemo, useState } from "react";
-import type { BiasFlag, LongitudinalReview, ReflectionSummary } from "@/lib/types";
+import type { BiasFlag, Entry, LongitudinalReview, PredictionDirection, PredictionOutcome, PredictionRating, PredictionRecord, ReflectionSummary } from "@/lib/types";
 import { evidenceLinksFor } from "@/lib/longitudinal";
 import { patternKey, type Correction } from "@/lib/corrections";
 import { confidenceLanguage } from "@/lib/confidence";
-import { dateAfterDays, FOLLOW_UP_DELAYS } from "@/lib/followUp";
+import { dateAfterDays, localIsoDate, FOLLOW_UP_DELAYS } from "@/lib/followUp";
+import { vaguePredictionReason } from "@/lib/validation";
+import { predictionFeedback } from "@/lib/predictionCalibration";
+
+/** Follow-up closeness wording → write-once outcome resolution. */
+export const RATING_TO_OUTCOME: Record<Exclude<PredictionRating, "not_testable">, PredictionOutcome> = {
+  accurate: "happened",
+  partial: "partial",
+  inaccurate: "not_happened",
+};
+
+const RATING_LABELS: Record<PredictionRating, string> = {
+  accurate: "Landed",
+  partial: "Partly",
+  inaccurate: "Missed",
+  not_testable: "Couldn't test",
+};
+
+function ratingTone(r: PredictionRating): string {
+  if (r === "accurate") return "bg-emerald-500/15 text-emerald-700 border-emerald-500/30";
+  if (r === "partial") return "bg-sky-500/15 text-sky-700 border-sky-500/30";
+  if (r === "inaccurate") return "bg-amber-500/15 text-amber-700 border-amber-500/30";
+  return "bg-zinc-500/15 text-zinc-600 border-zinc-500/30";
+}
+
+const DIRECTION_LABELS: Record<PredictionDirection, string> = {
+  improve: "Expected better",
+  worsen: "Expected worse",
+  no_change: "Expected no change",
+};
 
 function Section({
   title,
@@ -50,18 +79,28 @@ function isDue(dateStr: string | null): boolean {
 export default function SummaryView({
   summary,
   longitudinalReview,
+  prediction = null,
   corrections = [],
+  allEntries = [],
   onFollowUp,
   onSaveReview,
+  onSavePrediction,
+  onResolvePrediction,
   onClearReview,
   onDismissPattern,
 }: {
   summary: ReflectionSummary;
   longitudinalReview?: LongitudinalReview | null;
+  /** Frozen prediction record — absent on legacy entries. */
+  prediction?: PredictionRecord | null;
   // persisted dismissals — hidden patterns must survive remounts
   corrections?: Correction[];
+  /** All entries — powers aggregate band feedback after resolution. */
+  allEntries?: Entry[];
   onFollowUp?: (at: string | null, note: string | null) => void;
   onSaveReview?: (patch: Partial<LongitudinalReview>) => void;
+  onSavePrediction?: (patch: Partial<Pick<PredictionRecord, "statement" | "confidence" | "direction" | "contextTag" | "targetOutcome" | "windowEndsAt" | "resolutionRule">>) => void;
+  onResolvePrediction?: (outcome: PredictionOutcome, notes?: string | null) => void;
   onClearReview?: () => void;
   onDismissPattern?: (bias: BiasFlag) => void;
 }) {
@@ -75,12 +114,21 @@ export default function SummaryView({
   const [draftAction, setDraftAction] = useState(review?.actualActionTaken ?? "");
   const [draftOutcome, setDraftOutcome] = useState(review?.actualOutcome ?? "");
   const [draftVerdict, setDraftVerdict] = useState<LongitudinalReview["assumptionVerdict"]>(review?.assumptionVerdict ?? null);
+  const [draftRating, setDraftRating] = useState<PredictionRating | null>(review?.predictionRating ?? null);
+  const [draftNextTime, setDraftNextTime] = useState(review?.nextTimePrediction ?? "");
   const [draftNote, setDraftNote] = useState(review?.calibrationNote ?? "");
   const [editingReview, setEditingReview] = useState(false);
   const [showReviewForm, setShowReviewForm] = useState(Boolean(review));
   const [showFollowUpOptions, setShowFollowUpOptions] = useState(false);
   const [customFollowUpDate, setCustomFollowUpDate] = useState("");
   const [dismissedPatterns, setDismissedPatterns] = useState<string[]>([]);
+  // progressive disclosure: confidence/timing capture stays collapsed until asked for
+  const [showPredictionForm, setShowPredictionForm] = useState(false);
+  const [draftConfidence, setDraftConfidence] = useState<number>(prediction?.confidence != null ? Math.round(prediction.confidence * 100) : 70);
+  const [draftDirection, setDraftDirection] = useState<PredictionDirection | null>(prediction?.direction ?? null);
+  const [draftContextTag, setDraftContextTag] = useState(prediction?.contextTag ?? "");
+  const [draftTargetOutcome, setDraftTargetOutcome] = useState(prediction?.targetOutcome ?? "");
+  const [draftResolutionRule, setDraftResolutionRule] = useState(prediction?.resolutionRule ?? "");
 
   // keep drafts in sync when the review changes externally (saved or cleared)
   // — no remount-key hack, so local UI state survives the update. Adjusting
@@ -93,6 +141,8 @@ export default function SummaryView({
     setDraftAction(review?.actualActionTaken ?? "");
     setDraftOutcome(review?.actualOutcome ?? "");
     setDraftVerdict(review?.assumptionVerdict ?? null);
+    setDraftRating(review?.predictionRating ?? null);
+    setDraftNextTime(review?.nextTimePrediction ?? "");
     setDraftNote(review?.calibrationNote ?? "");
     setShowFollowUpOptions(false);
   }
@@ -306,20 +356,136 @@ export default function SummaryView({
         </ul>
       </Section>
 
-      {/* Prediction commitment — the loop is only closed when tested */}
+      {/* Prediction commitment — a precommitted forecast, frozen before the outcome */}
       {predicted && (
         <div className="rounded-xl border-2 border-accent/30 bg-accent/5 px-4 py-3" role="region" aria-label="Your testable prediction">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-accent">Prediction locked</p>
-          <p className="mt-1 text-sm font-medium leading-relaxed">{predicted}</p>
-          {typeof summary.overallConfidence === "number" && (
-            <p className="mt-0.5 text-xs text-muted">
-              Confidence: {Math.round(summary.overallConfidence * 100)}% ·{" "}
-              {trace?.assumptionChecks?.length
-                ? `falsifier: ${trace.assumptionChecks[0].falsifier.slice(0, 80)}`
-                : "follow-up will test this"}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-accent">
+              {prediction?.resolvedAt ? "Prediction — resolved" : "Prediction locked"}
+            </p>
+            {prediction?.outcome && (
+              <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[10px] font-medium text-muted">
+                outcome: {prediction.outcome.replace("_", " ")}
+              </span>
+            )}
+          </div>
+          <p className="mt-1 text-sm font-medium leading-relaxed">{prediction?.statement ?? predicted}</p>
+          {!prediction && vaguePredictionReason(predicted) && (
+            <p className="mt-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-800">
+              Heads-up: {vaguePredictionReason(predicted)}
             </p>
           )}
+          {prediction ? (
+            <>
+              <p className="mt-1 text-xs text-muted">
+                {typeof prediction.confidence === "number"
+                  ? `You predicted this with ${Math.round(prediction.confidence * 100)}% confidence`
+                  : "No probability was recorded"}
+                {prediction.direction ? ` · ${DIRECTION_LABELS[prediction.direction].toLowerCase()}` : ""}
+                {prediction.contextTag ? ` · ${prediction.contextTag}` : ""}
+              </p>
+              {(prediction.targetOutcome || prediction.resolutionRule) && (
+                <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
+                  {prediction.targetOutcome !== prediction.statement && <>Counts as landed: {prediction.targetOutcome}. </>}
+                  {prediction.resolutionRule && <>Rule: {prediction.resolutionRule}</>}
+                </p>
+              )}
+              <p className="mt-0.5 text-[11px] text-muted">Frozen on {new Date(prediction.createdAt).toLocaleDateString()} — scoring uses this exact probability.</p>
+            </>
+          ) : (
+            typeof summary.overallConfidence === "number" && (
+              <p className="mt-0.5 text-xs text-muted">
+                Reflect&apos;s reading: {confidenceLanguage(summary.overallConfidence).label.toLowerCase()} ({Math.round(summary.overallConfidence * 100)}%) — add your own probability below.
+              </p>
+            )
+          )}
+          {prediction?.windowEndsAt && !trace.followUpAt && <p className="mt-0.5 text-[11px] text-muted">Check back by {prediction.windowEndsAt}.</p>}
           {trace.followUpAt && <p className="mt-0.5 text-[11px] text-muted">Check back on {trace.followUpAt} to compare with reality.</p>}
+
+          {/* Post-resolution product feedback — informative, never judgmental */}
+          {prediction?.resolvedAt && typeof prediction.confidence === "number" && (() => {
+            const fb = predictionFeedback(allEntries.length ? allEntries : [], prediction.confidence);
+            return (
+              <div className="mt-2 rounded-lg border border-accent/20 bg-background px-3 py-2 text-sm">
+                <p>{fb.personal}{prediction.outcome === "happened" ? " It happened." : prediction.outcome === "not_happened" ? " It did not happen." : " It partly happened."}</p>
+                {fb.aggregate && <p className="mt-1 text-xs text-muted">{fb.aggregate}</p>}
+              </div>
+            );
+          })()}
+
+          {onSavePrediction && !prediction?.resolvedAt && showPredictionForm && (
+            <div className="mt-3 rounded-lg border border-border bg-background p-3">
+              {!prediction && (
+                <label className="mb-2 flex flex-col gap-1.5">
+                  <span className="text-xs font-medium text-muted">What would count as it happening? (so &ldquo;landed&rdquo; means the same thing later)</span>
+                  <textarea value={draftTargetOutcome} onChange={(e) => setDraftTargetOutcome(e.target.value)} rows={2} placeholder="e.g. A reply about the deadline arrives by Friday evening." className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20" />
+                </label>
+              )}
+              <label className="flex flex-col gap-1.5">
+                <span className="text-xs font-medium text-muted">Your probability that it happens: <span className="tabular-nums text-foreground">{draftConfidence}%</span></span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={draftConfidence}
+                  onChange={(e) => setDraftConfidence(Number(e.target.value))}
+                  className="accent-[var(--accent,#6366f1)]"
+                  aria-valuetext={`${draftConfidence} percent`}
+                />
+              </label>
+              <fieldset className="mt-2">
+                <legend className="text-xs font-medium text-muted">Which way do you expect it to go?</legend>
+                <div className="mt-1.5 flex flex-wrap gap-2">
+                  {(Object.keys(DIRECTION_LABELS) as PredictionDirection[]).map((d) => (
+                    <button key={d} type="button" aria-pressed={draftDirection === d} onClick={() => setDraftDirection(draftDirection === d ? null : d)} className={`rounded-full border px-3 py-1 text-xs font-medium ${draftDirection === d ? "border-accent bg-accent/10 text-accent" : "border-border bg-card text-muted hover:bg-card-hover"}`}>
+                      {DIRECTION_LABELS[d]}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+              <label className="mt-2 flex flex-col gap-1.5">
+                <span className="text-xs font-medium text-muted">Area of life (optional)</span>
+                <input type="text" value={draftContextTag} onChange={(e) => setDraftContextTag(e.target.value)} placeholder="work, family…" maxLength={60} className="rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20" />
+              </label>
+              {!prediction && (
+                <label className="mt-2 flex flex-col gap-1.5">
+                  <span className="text-xs font-medium text-muted">Edge-case rule (optional)</span>
+                  <input type="text" value={draftResolutionRule} onChange={(e) => setDraftResolutionRule(e.target.value)} placeholder="A late reply still counts · silence counts as no" maxLength={200} className="rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20" />
+                </label>
+              )}
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={!prediction && !draftTargetOutcome.trim()}
+                  title={!prediction && !draftTargetOutcome.trim() ? "Name what would count as it happening" : undefined}
+                  onClick={() => {
+                    onSavePrediction({
+                      statement: prediction?.statement ?? predicted,
+                      confidence: draftConfidence / 100,
+                      direction: draftDirection,
+                      contextTag: draftContextTag.trim() || null,
+                      targetOutcome: draftTargetOutcome.trim() || undefined,
+                      resolutionRule: draftResolutionRule.trim() || null,
+                      windowEndsAt: trace.followUpAt ?? prediction?.windowEndsAt ?? localIsoDate(new Date()),
+                    });
+                    setShowPredictionForm(false);
+                  }}
+                  className="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  {prediction ? "Save revision" : "Freeze this prediction"}
+                </button>
+                <button type="button" onClick={() => setShowPredictionForm(false)} className="rounded-lg border border-border px-3 py-1.5 text-xs text-muted hover:bg-card-hover">Cancel</button>
+                <span className="self-center text-[11px] text-muted">{prediction ? "Revisions keep every earlier version; scoring uses the frozen one." : "Once frozen, the probability can't be quietly changed later."}</span>
+              </div>
+            </div>
+          )}
+
+          {onSavePrediction && !showPredictionForm && !prediction?.resolvedAt && (
+            <button type="button" onClick={() => setShowPredictionForm(true)} aria-expanded={showPredictionForm} className="mt-2 text-xs font-medium text-accent underline decoration-dotted underline-offset-2 hover:text-accent-hover">
+              {prediction ? "Revise before the window closes" : "Add your probability & freeze the prediction"}
+            </button>
+          )}
         </div>
       )}
 
@@ -456,6 +622,38 @@ export default function SummaryView({
                         ))}
                       </div>
                     </div>
+                    {predicted && (
+                      <div>
+                        <p className="text-xs font-medium text-muted">How close was your prediction?</p>
+                        <p className="mt-0.5 text-[11px] text-muted">
+                          You predicted: &ldquo;{(prediction?.statement ?? predicted).slice(0, 120)}&rdquo;
+                          {typeof prediction?.confidence === "number" ? <> at {Math.round(prediction.confidence * 100)}% confidence</> : null} — the original stays as written.
+                        </p>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {(["accurate", "partial", "inaccurate", "not_testable"] as const).map((r) => (
+                            <button
+                              key={r}
+                              type="button"
+                              aria-pressed={draftRating === r}
+                              onClick={() => setDraftRating(draftRating === r ? null : r)}
+                              className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${draftRating === r ? ratingTone(r) + " ring-2 ring-offset-1 ring-accent/20" : "border-border bg-card text-muted hover:bg-card-hover"}`}
+                            >
+                              {RATING_LABELS[r]}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    <label className="flex flex-col gap-1.5">
+                      <span className="text-xs font-medium text-muted">What would you predict next time? (optional)</span>
+                      <textarea
+                        value={draftNextTime}
+                        onChange={(e) => setDraftNextTime(e.target.value)}
+                        placeholder="e.g. Next time I'll predict a smaller win — and give it two weeks, not three days."
+                        rows={2}
+                        className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
+                      />
+                    </label>
                     <label className="flex flex-col gap-1.5">
                       <span className="text-xs font-medium text-muted">What did I learn? (calibration)</span>
                       <textarea
@@ -477,7 +675,14 @@ export default function SummaryView({
                           actualOutcome: draftOutcome.trim(),
                           assumptionVerdict: draftVerdict,
                           calibrationNote: draftNote.trim() || null,
+                          predictionRating: draftRating,
+                          nextTimePrediction: draftNextTime.trim() || null,
                         });
+                        // A closeness rating resolves the frozen prediction
+                        // exactly once; "couldn't test" stays honestly unresolved.
+                        if (draftRating && draftRating !== "not_testable" && onResolvePrediction && prediction && !prediction.resolvedAt) {
+                          onResolvePrediction(RATING_TO_OUTCOME[draftRating]);
+                        }
                         setEditingReview(false);
                       }}
                       className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-40 disabled:cursor-not-allowed"
@@ -485,19 +690,21 @@ export default function SummaryView({
                       Save review
                     </button>
                     {review && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDraftAction(review.actualActionTaken ?? "");
-                          setDraftOutcome(review.actualOutcome ?? "");
-                          setDraftVerdict(review.assumptionVerdict);
-                          setDraftNote(review.calibrationNote ?? "");
-                          setEditingReview(false);
-                        }}
-                        className="rounded-lg border border-border px-4 py-2 text-sm hover:bg-card-hover"
-                      >
-                        Cancel
-                      </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraftAction(review.actualActionTaken ?? "");
+                        setDraftOutcome(review.actualOutcome ?? "");
+                        setDraftVerdict(review.assumptionVerdict);
+                        setDraftRating(review.predictionRating ?? null);
+                        setDraftNextTime(review.nextTimePrediction ?? "");
+                        setDraftNote(review.calibrationNote ?? "");
+                        setEditingReview(false);
+                      }}
+                      className="rounded-lg border border-border px-4 py-2 text-sm hover:bg-card-hover"
+                    >
+                      Cancel
+                    </button>
                     )}
                   </div>
                   {!canSave && <p className="text-xs text-muted">Add what actually happened and pick a verdict to save.</p>}
@@ -506,13 +713,22 @@ export default function SummaryView({
                 <div className="flex flex-col gap-3">
                   <div className="flex items-start justify-between gap-3">
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted">Review — {review.reviewedAt ? new Date(review.reviewedAt).toLocaleDateString() : ""}</p>
-                    <span className={`rounded-full border px-2 py-1 text-xs font-medium ${verdictTone(review.assumptionVerdict)}`}>{verdictLabel(review.assumptionVerdict)}</span>
+                    <span className="flex flex-wrap justify-end gap-1.5">
+                      {review.predictionRating && (
+                        <span className={`rounded-full border px-2 py-1 text-xs font-medium ${ratingTone(review.predictionRating)}`}>
+                          Prediction: {RATING_LABELS[review.predictionRating]}
+                        </span>
+                      )}
+                      <span className={`rounded-full border px-2 py-1 text-xs font-medium ${verdictTone(review.assumptionVerdict)}`}>{verdictLabel(review.assumptionVerdict)}</span>
+                    </span>
                   </div>
-                  {predicted && (
+                  {(predicted || prediction) && (
                     <div className="grid gap-2 sm:grid-cols-2">
                       <div className="rounded-lg border border-border bg-card px-3 py-2">
-                        <p className="text-[11px] font-medium uppercase tracking-wide text-muted">You predicted</p>
-                        <p className="mt-1 text-sm">{predicted}</p>
+                        <p className="text-[11px] font-medium uppercase tracking-wide text-muted">
+                          You predicted{typeof prediction?.confidence === "number" ? ` (${Math.round(prediction.confidence * 100)}%)` : ""}
+                        </p>
+                        <p className="mt-1 text-sm">{prediction?.statement ?? predicted}</p>
                       </div>
                       <div className="rounded-lg border border-border bg-card px-3 py-2">
                         <p className="text-[11px] font-medium uppercase tracking-wide text-muted">What actually happened</p>
@@ -520,7 +736,7 @@ export default function SummaryView({
                       </div>
                     </div>
                   )}
-                  {!predicted && review.actualOutcome && (
+                  {!predicted && !prediction && review.actualOutcome && (
                     <p className="text-sm"><span className="font-medium">Outcome:</span> {review.actualOutcome}</p>
                   )}
                   {review.actualActionTaken && review.actualActionTaken !== trace.intendedAction && (
@@ -530,6 +746,9 @@ export default function SummaryView({
                     <p className="rounded-lg border border-accent/20 bg-accent/5 px-3 py-2 text-sm">
                       <span className="text-xs font-medium text-accent">Calibration:</span> {review.calibrationNote}
                     </p>
+                  )}
+                  {review.nextTimePrediction && (
+                    <p className="text-sm text-muted"><span className="font-medium text-foreground">Next time:</span> {review.nextTimePrediction}</p>
                   )}
                   <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={() => setEditingReview(true)} className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-card-hover">Edit review</button>

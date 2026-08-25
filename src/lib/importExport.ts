@@ -3,7 +3,8 @@
 // file must never silently wipe or corrupt the vault. Every check here is pure
 // and unit-testable, so the UI handler stays a thin wrapper.
 
-import type { Entry, LongitudinalReview, Message, ReflectionMode, ReflectionSummary } from "./types";
+import type { Entry, LongitudinalReview, Message, PredictionDirection, PredictionOutcome, PredictionRating, PredictionRecord, ReflectionMode, ReflectionSummary } from "./types";
+import { PREDICTION_ENUMS, validatePredictionRating } from "./validation";
 
 export const MAX_IMPORT_ENTRIES = 2000;
 export const MAX_MESSAGES_PER_ENTRY = 200;
@@ -66,6 +67,8 @@ export function sanitizeEntry(raw: unknown, index: number): Entry | null {
   const verdict = (lrRaw as Record<string, unknown> | null)?.assumptionVerdict;
   const calNote = (lrRaw as Record<string, unknown> | null)?.calibrationNote;
   const reviewedAt = (lrRaw as Record<string, unknown> | null)?.reviewedAt;
+  const predictionRating = (lrRaw as Record<string, unknown> | null)?.predictionRating;
+  const nextTimePrediction = (lrRaw as Record<string, unknown> | null)?.nextTimePrediction;
   const longitudinalReview: LongitudinalReview | undefined =
     typeof lrRaw === "object" && lrRaw !== null && !Array.isArray(lrRaw)
       ? {
@@ -74,13 +77,76 @@ export function sanitizeEntry(raw: unknown, index: number): Entry | null {
           assumptionVerdict: (["supported", "unsupported", "partial", "unclear"] as const).includes(verdict as never) ? (verdict as LongitudinalReview["assumptionVerdict"]) : null,
           calibrationNote: typeof calNote === "string" ? calNote : null,
           reviewedAt: validDate(reviewedAt) ? reviewedAt : new Date().toISOString(),
+          // v1 calibration fields — preserved when well-formed, nulled otherwise
+          predictionRating: validatePredictionRating(predictionRating as PredictionRating) ? ((predictionRating ?? null) as PredictionRating | null) : null,
+          nextTimePrediction: typeof nextTimePrediction === "string" ? nextTimePrediction.slice(0, MAX_MESSAGE_CHARS) : null,
         }
       : undefined;
+
+  // structured prediction record + append-only history: kept only when
+  // structurally sound, so a hostile or corrupt payload can't poison calibration math
+  const prediction = sanitizePrediction(r.prediction, id, createdAt);
+  const predictionHistory = Array.isArray(r.predictionHistory)
+    ? (r.predictionHistory as unknown[]).slice(0, 20).flatMap((h) => {
+        const clean = sanitizePrediction(h, id, createdAt);
+        return clean ? [clean] : [];
+      })
+    : undefined;
 
   // in_progress entries must have messages to be useful; otherwise mark complete
   const finalStatus: Entry["status"] = status === "in_progress" && messages.length === 0 ? "complete" : status;
 
-  return { id, createdAt, title, messages, status: finalStatus, mode, summary, longitudinalReview };
+  return { id, createdAt, title, messages, status: finalStatus, mode, summary, longitudinalReview, prediction, ...(predictionHistory ? { predictionHistory } : {}) };
+}
+
+/** Normalise an untrusted prediction row into a structurally safe PredictionRecord.
+ *  v1 shapes (statement/confidence/horizonAt/recordedAt) are upgraded in memory;
+ *  resolution fields are kept only when well-formed so a hostile payload can't
+ *  fake a resolved outcome. */
+function sanitizePrediction(raw: unknown, entryId: string, fallbackDate: string): PredictionRecord | null {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const p = raw as Record<string, unknown>;
+  const statement = typeof p.statement === "string" && p.statement.trim() ? p.statement.slice(0, MAX_MESSAGE_CHARS) : null;
+  if (!statement) return null;
+  const createdAt =
+    typeof p.createdAt === "string" && validDate(p.createdAt)
+      ? p.createdAt
+      : typeof p.recordedAt === "string" && validDate(p.recordedAt)
+        ? (p.recordedAt as string)
+        : fallbackDate;
+  const confidence =
+    typeof p.confidence === "number" && Number.isFinite(p.confidence) ? Math.min(Math.max(p.confidence, 0), 1) : null;
+  const direction: PredictionDirection | null = PREDICTION_ENUMS.directions.includes(p.direction as never)
+    ? (p.direction as PredictionDirection)
+    : null;
+  const windowEndsAt =
+    typeof p.windowEndsAt === "string" && validDate(p.windowEndsAt)
+      ? p.windowEndsAt
+      : typeof p.horizonAt === "string" && validDate(p.horizonAt)
+        ? (p.horizonAt as string)
+        : null;
+  const contextTag = typeof p.contextTag === "string" && p.contextTag.trim() ? p.contextTag.slice(0, 60) : null;
+  const rawOutcome: PredictionOutcome | null = PREDICTION_ENUMS.outcomes.includes(p.outcome as never) ? (p.outcome as PredictionOutcome) : null;
+  // A claimed resolution must carry a real timestamp; otherwise the outcome is
+  // dropped entirely — never store an outcome that looks scored but isn't.
+  const resolvedAt = typeof p.resolvedAt === "string" && validDate(p.resolvedAt) ? p.resolvedAt : null;
+  const outcome: PredictionOutcome | null = rawOutcome && resolvedAt ? rawOutcome : null;
+  return {
+    schemaVersion: 2,
+    id: typeof p.id === "string" && p.id.trim() ? p.id.slice(0, 120) : `${entryId}-pred`,
+    entryId,
+    createdAt,
+    statement,
+    targetOutcome: typeof p.targetOutcome === "string" && p.targetOutcome.trim() ? p.targetOutcome.slice(0, MAX_MESSAGE_CHARS) : statement,
+    windowEndsAt,
+    confidence,
+    resolutionRule: typeof p.resolutionRule === "string" && p.resolutionRule.trim() ? p.resolutionRule.slice(0, 200) : null,
+    direction,
+    contextTag,
+    outcome,
+    resolvedAt: outcome ? resolvedAt : null,
+    notes: typeof p.notes === "string" ? p.notes.slice(0, MAX_MESSAGE_CHARS) : null,
+  };
 }
 
 function asStringArray(v: unknown): string[] {

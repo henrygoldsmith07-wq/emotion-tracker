@@ -12,7 +12,7 @@ import {
   detectRecurringPatterns,
   longitudinalSummary,
   monthlyReviews,
-  predictionAccuracySeries,
+  verdictOutcomeSeries,
   weeklyReviews,
   unresolvedEntries,
 } from "@/lib/longitudinal";
@@ -73,7 +73,7 @@ export default function LongitudinalPanel({
       unresolved: unresolvedEntries(entries),
       topics: allTopics(entries),
       links: entryRelationships(entries),
-      series: predictionAccuracySeries(entries),
+      series: verdictOutcomeSeries(entries),
       weeks: weeklyReviews(entries).slice(-6),
       months: monthlyReviews(entries).slice(-6),
     }),
@@ -111,11 +111,11 @@ export default function LongitudinalPanel({
         </div>
       </div>
 
-      {/* Predicted vs actual */}
+      {/* Interpretation vs actual — scores assumption verdicts, not forecasts */}
       {series.length > 0 && (
         <div className="rounded-xl border border-border bg-card p-4">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Predicted vs actual outcomes</h3>
-          <p className="mt-1 text-xs text-muted">Each reviewed reflection — did the prediction match reality?</p>
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Readings vs what actually happened</h3>
+          <p className="mt-1 text-xs text-muted">Each reviewed reflection — was your interpretation later supported? (Interpretation calibration, not forecast scoring.)</p>
           <div className="mt-3 flex flex-col gap-2">
             {series.slice(-8).map((p, i) => (
               <div key={i} className="rounded-lg border border-border bg-background px-3 py-2">
@@ -123,7 +123,7 @@ export default function LongitudinalPanel({
                   <span className="text-xs text-muted">{new Date(p.date).toLocaleDateString()}</span>
                   <Badge tone={p.verdict === "unsupported" ? "emerald" : p.verdict === "supported" ? "amber" : "sky"}>{p.verdict}</Badge>
                 </div>
-                <p className="mt-1 text-xs"><span className="font-medium">Predicted:</span> {p.predicted.slice(0, 120)}</p>
+                <p className="mt-1 text-xs"><span className="font-medium">Reading:</span> {p.predicted.slice(0, 120)}</p>
                 <p className="text-xs"><span className="font-medium">Actual:</span> {p.actual.slice(0, 120) || "—"}</p>
               </div>
             ))}

@@ -78,8 +78,8 @@ export function selfCalibration(entries: Entry[]): CalibrationReport & { pairedE
     report.totalReviewed === 0
       ? skippedNoConfidence > 0
         ? `${skippedNoConfidence} reviewed reflection${skippedNoConfidence === 1 ? "" : "s"} carry no confidence signal (legacy summaries) — complete newer reflections to calibrate.`
-        : "Complete a follow-up review on a recent reflection to start measuring self-calibration."
-      : `Self-calibration over ${report.totalReviewed} user-verdicted reflection${report.totalReviewed === 1 ? "" : "s"} — descriptive only, not clinical evidence.`;
+        : "Complete a follow-up review on a recent reflection to start measuring interpretation calibration."
+      : `Interpretation calibration over ${report.totalReviewed} follow-up-verdicted reading${report.totalReviewed === 1 ? "" : "s"} — how often later follow-ups supported Reflect's readings. Descriptive only, not clinical evidence.`;
   if (report.totalReviewed > 0 && skippedNoConfidence > 0) {
     note += ` ${skippedNoConfidence} further reviewed reflection${skippedNoConfidence === 1 ? "" : "s"} had no confidence signal and were skipped.`;
   }

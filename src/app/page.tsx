@@ -5,7 +5,7 @@ import Image from "next/image";
 import { useLocalStorage } from "@/lib/useLocalStorage";
 import { useDbCollection, isValidEntry, isValidCorrection } from "@/lib/db";
 import { useEntries } from "@/lib/useEntries";
-import type { BiasFlag, Entry, LongitudinalReview, ReflectionMode, ReflectionSummary, ToastState } from "@/lib/types";
+import type { BiasFlag, Entry, LongitudinalReview, PredictionOutcome, PredictionRecord, ReflectionMode, ReflectionSummary, ToastState } from "@/lib/types";
 import { unresolvedEntries } from "@/lib/longitudinal";
 import { automaticSearch } from "@/lib/search";
 import { isPulseOptIn, emitPulse } from "@/lib/pulse";
@@ -33,7 +33,7 @@ export default function Home() {
   const [toast, setToast] = useState<ToastState | null>(null);
   const [query, setQuery] = useState("");
 
-  const { startEntry, appendMessage, completeEntry, updateFollowUp, updateLongitudinalReview, clearLongitudinalReview, deleteEntry } = useEntries(entries, setEntries);
+  const { startEntry, appendMessage, completeEntry, updateFollowUp, savePrediction, resolvePrediction, updateLongitudinalReview, clearLongitudinalReview, deleteEntry } = useEntries(entries, setEntries);
   const selectedEntry = entries.find((entry) => entry.id === selectedId) ?? null;
   const unresolved = useMemo(() => unresolvedEntries(entries), [entries]);
   const filteredEntries = useMemo(() => automaticSearch(entries, query, 50), [entries, query]);
@@ -91,6 +91,18 @@ export default function Home() {
     if (patch.actualOutcome && patch.assumptionVerdict && isOutcomeStudyOptIn()) logOutcomeStudyEvent({ type: "outcome_reviewed", mode: entries.find((entry) => entry.id === id)?.mode ?? "full", verdict: patch.assumptionVerdict });
   }
 
+  function handleSavePrediction(id: string, patch: Partial<Pick<PredictionRecord, "statement" | "confidence" | "direction" | "contextTag" | "targetOutcome" | "windowEndsAt" | "resolutionRule">>): void {
+    const isNew = !entries.find((entry) => entry.id === id)?.prediction;
+    savePrediction(id, patch);
+    // Study instrumentation (opt-in): forecast locked, with a stated probability?
+    if (isNew && isOutcomeStudyOptIn()) logOutcomeStudyEvent({ type: "prediction_locked", withProbability: typeof patch.confidence === "number" });
+  }
+
+  function handleResolvePrediction(id: string, outcome: PredictionOutcome, notes?: string | null): void {
+    resolvePrediction(id, { outcome, notes });
+    if (isOutcomeStudyOptIn()) logOutcomeStudyEvent({ type: "prediction_resolved", predictionOutcome: outcome });
+  }
+
   function handleDismissCorrection(correction: Correction): void {
     setCorrections((current) => current.some((item) => item.key === correction.key) ? current : [...current, correction]);
     if (isOutcomeStudyOptIn()) logOutcomeStudyEvent({ type: "pattern_corrected" });
@@ -129,7 +141,7 @@ export default function Home() {
           selectedEntry.reflectionEngine === "local" ? (
             <LocalReflection entry={selectedEntry} onAppendMessage={appendMessage} onComplete={(id, summary) => { handleCompleteEntry(id, summary); }} />
           ) : (
-          <ReflectionSession key={selectedEntry.id} entry={selectedEntry} entries={entries} corrections={corrections} apiKey={apiKey} onAppendMessage={appendMessage} onCompleteEntry={handleCompleteEntry} onUpdateFollowUp={handleUpdateFollowUp} onSaveReview={handleSaveReview} onClearReview={clearLongitudinalReview} onDismissPattern={handleDismissBias} onError={(message) => setToast({ message })} />
+          <ReflectionSession key={selectedEntry.id} entry={selectedEntry} entries={entries} corrections={corrections} apiKey={apiKey} onAppendMessage={appendMessage} onCompleteEntry={handleCompleteEntry} onUpdateFollowUp={handleUpdateFollowUp} onSaveReview={handleSaveReview} onSavePrediction={handleSavePrediction} onResolvePrediction={handleResolvePrediction} onClearReview={clearLongitudinalReview} onDismissPattern={handleDismissBias} onError={(message) => setToast({ message })} />
           )
         ) : creatingNew ? (
           <NewEntryForm initialMode={newMode} allowOffline onSubmit={handleStart} />

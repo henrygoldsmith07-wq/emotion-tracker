@@ -19,8 +19,12 @@ export interface CalibrationReport {
   bands: BandStats[];
   // ECE-like: weighted mean absolute calibration error across bands
   weightedCalibrationError: number | null;
-  // Ordering check: high > moderate > low when n sufficient
+  // Ordering check: high > moderate > low when n sufficient.
+  // Ordering alone is NOT good calibration — a system can be perfectly
+  // ordered yet systematically wrong at every level. absoluteErrorNote calls
+  // that out; keep error, band reliability and n visible alongside it.
   ordering: "correct" | "inverted" | "insufficient data";
+  absoluteErrorNote?: string | null;
   note: string;
 }
 
@@ -85,7 +89,14 @@ export function buildCalibrationReport(records: HumanReviewRecord[]): Calibratio
   else if (ordering === "inverted") note = "Calibration is inverted: higher confidence did not yield higher confirmation — model is miscalibrated.";
   else note = `Reviewed ${totalReviewed} · weighted calibration error ${weightedCalibrationError != null ? (weightedCalibrationError * 100).toFixed(1) + "%" : "—"}.`;
 
-  return { totalReviewed, bands, weightedCalibrationError, ordering, note };
+  // Ordering ≠ quality: "correct" ordering with a large absolute error means
+  // confidence levels are ranked right but every level is off by a lot.
+  const absoluteErrorNote =
+    ordering === "correct" && weightedCalibrationError != null && totalReviewed >= 10 && weightedCalibrationError > 0.15
+      ? `Ordering is correct, but the average gap between stated confidence and outcomes is ${Math.round(weightedCalibrationError * 100)}% — ordered does not mean well calibrated.`
+      : null;
+
+  return { totalReviewed, bands, weightedCalibrationError, ordering, absoluteErrorNote, note };
 }
 
 export function calibrationSampleSizeWarning(report: CalibrationReport): string | null {

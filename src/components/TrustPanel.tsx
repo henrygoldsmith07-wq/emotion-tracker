@@ -28,6 +28,7 @@ import { interRaterReliability } from "@/lib/reviewAgreement";
 import { buildPatternEvidences } from "@/lib/patternEvidence";
 import { downloadText } from "@/lib/download";
 import { selfCalibration } from "@/lib/selfCalibration";
+import { buildPredictionCalibrationReport } from "@/lib/predictionCalibration";
 
 // TrustPanel — consumer-first: a four-line "How reliable is Reflect?" summary,
 // with every research statistic behind a collapsed Research & validation panel.
@@ -63,22 +64,25 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
   const calibrationWarning = calibrationSampleSizeWarning(calibration);
   const persistence = correctionPersistence(entries, corrections);
   const validation = longitudinalValidation(entries, corrections);
+  // System 1 of 3 — INTERPRETATION CALIBRATION: Reflect's confidence in a
+  // reading vs the user's later follow-up verdict. NOT prediction scoring.
   const self = selfCalibration(entries);
+  // System 2 of 3 — PERSONAL PREDICTION CALIBRATION: the user's own frozen
+  // forecasts vs what actually happened (Brier / bands / coverage).
+  const predictions = buildPredictionCalibrationReport(entries);
   const evidences = buildPatternEvidences(entries);
   const staleCount = evidences.filter((e) => e.status === "expired").length;
   const thinCount = evidences.filter((e) => e.status === "insufficient").length;
   const contradictedCount = evidences.filter((e) => e.contradictoryInstances.length > 0).length;
 
-  // Per-confidence-band calibration insight: "when you were very certain, X%"
+  // Per-confidence-band interpretation insight. Wording matters: this scores
+  // how often follow-ups SUPPORTED a reading — it says nothing about whether
+  // the user's later predictions came true.
   const highBand = self.bands.find((b) => b.band === "high");
   const lowBand = self.bands.find((b) => b.band === "low");
-  const calibrationInsight =
-    highBand && highBand.n >= 3 && highBand.supportedRate != null
-      ? `When you were very certain, your predictions were confirmed ${Math.round(highBand.supportedRate * 100)}% of the time (${highBand.n} case${highBand.n === 1 ? "" : "s"}).`
-      : null;
   const contrastInsight =
     highBand && lowBand && highBand.n >= 3 && lowBand.n >= 3 && highBand.supportedRate != null && lowBand.supportedRate != null
-      ? `Low-confidence readings were confirmed ${Math.round(lowBand.supportedRate * 100)}% — the gap tells you how much certainty actually earns.`
+      ? `Low-confidence readings were supported ${Math.round(lowBand.supportedRate * 100)}% of the time — the gap shows how much certainty actually earns.`
       : null;
 
   const corpusGroups = useMemo(() => groupByInterpretation(corpusRecords), [corpusRecords]);
@@ -154,6 +158,8 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
 
   // ── consumer summary ────────────────────────────────────────────────
   const reviewedCases = Math.max(quality.reviewed, self.totalReviewed);
+  // Interpretation-support rate: of interpretations with a follow-up verdict,
+  // how many were supported. Deliberately NOT called "prediction accuracy".
   const accuracy = self.ordering !== "insufficient data" && self.bands.length
     ? self.bands.reduce((s, b) => s + (b.supportedRate ?? 0) * b.n, 0) / (self.bands.reduce((s, b) => s + b.n, 0) || 1)
     : calibration.bands.reduce((s, b) => s + (b.supportedRate ?? 0) * b.n, 0) / (calibration.bands.reduce((s, b) => s + b.n, 0) || 1);
@@ -169,23 +175,27 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
 
       <dl className="mt-3 divide-y divide-border">
         <div className="flex items-center justify-between py-2"><dt className="text-sm">Evidence quality</dt><dd className={`text-sm font-semibold ${evidenceQuality === "Fair" ? "text-amber-700" : ""}`}>{evidenceQuality}</dd></div>
-        <div className="flex items-center justify-between py-2"><dt className="text-sm">Past prediction accuracy</dt><dd className="text-sm font-semibold tabular-nums">{accuracyLabel}</dd></div>
+        <div className="flex items-center justify-between py-2">
+          <dt className="text-sm">Past interpretation calibration</dt>
+          <dd className="text-sm font-semibold tabular-nums">{accuracyLabel}</dd>
+        </div>
+        <div className="flex items-center justify-between py-2"><dt className="text-sm">Your forecast calibration</dt><dd className="text-sm font-semibold tabular-nums">{predictions.scored >= 5 && predictions.brier != null ? predictions.brier.toFixed(2) + " Brier" : "Not yet"}</dd></div>
         <div className="flex items-center justify-between py-2"><dt className="text-sm">Corrections remembered</dt><dd className="text-sm font-semibold">{correctionsRemembered}</dd></div>
         <div className="flex items-center justify-between py-2"><dt className="text-sm">Evidence available</dt><dd className="text-sm font-semibold tabular-nums">{reviewedCases} reviewed case{reviewedCases === 1 ? "" : "s"}</dd></div>
       </dl>
-      <p className="mt-2 text-[11px] leading-relaxed text-muted">Measured on this device against your own follow-ups. Not clinical evidence.</p>
+      <p className="mt-2 text-[11px] leading-relaxed text-muted">Two separate questions, never merged: how often follow-ups supported Reflect&apos;s interpretations, and how well your own frozen predictions matched outcomes. Measured on this device. Not clinical evidence.</p>
       {(() => {
         const high = self.bands.find((b) => b.band === "high");
         if (!high || high.n < 3 || high.supportedRate == null) return null;
         return (
           <div className="mt-2 rounded-lg border border-accent/20 bg-accent/5 px-3 py-2 text-xs leading-relaxed">
             <p>
-              When you were <span className="font-medium">very certain</span>, your predictions were confirmed{" "}
+              When Reflect was <span className="font-medium">very confident</span> in an interpretation, later follow-ups supported it{" "}
               <span className="font-semibold tabular-nums">{Math.round(high.supportedRate * 100)}%</span> of the time
               <span className="text-muted"> ({high.n} case{high.n === 1 ? "" : "s"})</span>.
             </p>
             {contrastInsight && <p className="mt-1 text-muted">{contrastInsight}</p>}
-            <p className="mt-1 text-[11px] text-muted">This teaches more careful interpretation — it is not a judgment of you.</p>
+            <p className="mt-1 text-[11px] text-muted">About interpretation quality — your own predictions are scored separately below. This teaches more careful reading, not a judgment of you.</p>
           </div>
         );
       })()}
@@ -252,17 +262,51 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
             </div>
           </div>
 
-          {/* Calibration */}
+          {/* System 3 — model/human review calibration (independent corpus) */}
           <div>
-            <p className="text-[11px] font-medium uppercase tracking-wide text-muted">Confidence calibration</p>
+            <p className="text-[11px] font-medium uppercase tracking-wide text-muted">Model–reviewer calibration · independent review corpus</p>
+            <p className="mt-1 text-[11px] leading-relaxed text-muted">Model confidence vs independent human reviewers. Answers a different question than your follow-ups do.</p>
             <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
               <Stat label="Reviewer-calibrated n" value={String(calibration.totalReviewed)} />
-              <Stat label="Ordering check" value={calibration.ordering} tone={calibration.ordering === "inverted" ? "warn" : calibration.ordering === "correct" ? "good" : "default"} hint={calibration.weightedCalibrationError != null ? `weighted error ${Math.round(calibration.weightedCalibrationError * 100)}%` : undefined} />
-              <Stat label="Self-calibration ordering" value={self.ordering} tone={self.ordering === "inverted" ? "warn" : self.ordering === "correct" ? "good" : "default"} hint={`${self.totalReviewed} user-verdicted · error ${self.weightedCalibrationError != null ? Math.round(self.weightedCalibrationError * 100) + "%" : "—"}`} />
+              <Stat label="Ordering check" value={calibration.ordering} tone={calibration.ordering === "inverted" ? "warn" : calibration.ordering === "correct" ? "good" : "default"} hint={calibration.weightedCalibrationError != null ? `absolute error ${Math.round(calibration.weightedCalibrationError * 100)}%` : undefined} />
+              {calibration.absoluteErrorNote && <Stat label="Ordered ≠ calibrated" value="see note" tone="warn" />}
               <Stat label="Pattern contradiction rate" value={pct(validation.contradictionRate)} hint={`${contradictedCount} pattern${contradictedCount === 1 ? "" : "s"} carry contradictory evidence`} />
             </div>
-            {self.note && <p className="mt-2 text-[11px] text-muted">{self.note}</p>}
+            {calibration.absoluteErrorNote && <p className="mt-2 text-[11px] text-amber-700">{calibration.absoluteErrorNote}</p>}
             {calibrationWarning && <p className="mt-2 text-[11px] text-amber-700">{calibrationWarning}</p>}
+          </div>
+
+          {/* System 1 — interpretation calibration (system vs user follow-ups) */}
+          <div>
+            <p className="text-[11px] font-medium uppercase tracking-wide text-muted">Interpretation calibration · system confidence vs your follow-ups</p>
+            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <Stat label="Self-calibration ordering" value={self.ordering} tone={self.ordering === "inverted" ? "warn" : self.ordering === "correct" ? "good" : "default"} hint={`${self.totalReviewed} user-verdicted · absolute error ${self.weightedCalibrationError != null ? Math.round(self.weightedCalibrationError * 100) + "%" : "—"}`} />
+              <Stat label="Skipped (no confidence signal)" value={String(self.skippedNoConfidence)} hint="legacy summaries without overallConfidence" />
+              <Stat label="Independent review" value={quality.reviewed > 0 ? `${quality.reviewed} reviewed` : "none yet"} hint="personal follow-ups never substitute for external review" />
+            </div>
+            {self.note && <p className="mt-2 text-[11px] text-muted">{self.note}</p>}
+          </div>
+
+          {/* System 2 — personal prediction calibration (frozen forecasts vs outcomes) */}
+          <div>
+            <p className="text-[11px] font-medium uppercase tracking-wide text-muted">Your prediction calibration · frozen forecasts vs outcomes</p>
+            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <Stat label="Scored predictions" value={String(predictions.scored)} hint={`${predictions.funnel.made} made · ${predictions.funnel.open} open · ${predictions.funnel.expiredUnresolved} expired unresolved`} />
+              <Stat label="Brier score" value={predictions.brier != null ? predictions.brier.toFixed(2) : "—"} tone={predictions.brier != null && predictions.brier < 0.25 ? "good" : "default"} hint="lower is better · chance = 0.25" />
+              <Stat
+                label="Landed"
+                value={predictions.happenedRate != null ? pct(predictions.happenedRate) : "—"}
+                hint={
+                  predictions.happenedCi && predictions.stage === "descriptive"
+                    ? `95% plausible range ${Math.round(predictions.happenedCi[0] * 100)}–${Math.round(predictions.happenedCi[1] * 100)}%`
+                    : `${predictions.happenedRate != null ? "n=" + predictions.scored : "not enough history yet"}`
+                }
+              />
+              <Stat label="Resolution coverage" value={predictions.funnel.coverage != null ? pct(predictions.funnel.coverage) : "—"} tone={predictions.funnel.coverage != null && predictions.funnel.coverage < 0.5 ? "warn" : "default"} hint="resolved ÷ everything past its window — low coverage means rates lean on what you chose to resolve" />
+            </div>
+            <p className="mt-2 text-[11px] leading-relaxed text-muted">{predictions.headline}</p>
+            {predictions.trajectory.n >= 6 && <p className="mt-1 text-[11px] leading-relaxed text-muted">{predictions.trajectory.note}</p>}
+            {predictions.notes.map((n, i) => <p key={i} className="mt-1 text-[11px] text-muted">{n}</p>)}
           </div>
 
           {/* Longitudinal loop */}

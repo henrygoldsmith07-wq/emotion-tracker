@@ -11,8 +11,8 @@ import {
   evidenceLinksFor,
   longitudinalSummary,
   monthlyReviews,
-  predictionAccuracy,
-  predictionAccuracySeries,
+  assumptionVerdictSummary,
+  verdictOutcomeSeries,
   resurfacingQueue,
   suggestFollowUp,
   summaryInsights,
@@ -155,7 +155,7 @@ describe("due / unresolved", () => {
   });
 });
 
-describe("predictionAccuracy", () => {
+describe("assumptionVerdictSummary", () => {
   it("quantifies verdict percentages", () => {
     const entries = [
       entry({ longitudinalReview: { actualActionTaken: "a", actualOutcome: "o", assumptionVerdict: "supported", calibrationNote: null, reviewedAt: new Date().toISOString() } }),
@@ -163,14 +163,14 @@ describe("predictionAccuracy", () => {
       entry({ longitudinalReview: { actualActionTaken: "a", actualOutcome: "o", assumptionVerdict: "unsupported", calibrationNote: null, reviewedAt: new Date().toISOString() } }),
       entry({ longitudinalReview: { actualActionTaken: "a", actualOutcome: "o", assumptionVerdict: "partial", calibrationNote: null, reviewedAt: new Date().toISOString() } }),
     ];
-    const a = predictionAccuracy(entries);
+    const a = assumptionVerdictSummary(entries);
     expect(a.n).toBe(4);
     expect(a.supportedPct).toBe(25);
     expect(a.unsupportedPct).toBe(50);
     expect(a.partialPct).toBe(25);
   });
   it("is null before any reviews", () => {
-    const a = predictionAccuracy([entry()]);
+    const a = assumptionVerdictSummary([entry()]);
     expect(a.n).toBe(0);
     expect(a.supportedPct).toBeNull();
   });
@@ -279,7 +279,7 @@ describe("longitudinal summary respects corrections", () => {
   });
 });
 
-describe("predictionAccuracySeries", () => {
+describe("verdictOutcomeSeries", () => {
   it("orders by reviewedAt", () => {
     const a = entry({
       summary: summary({}, { predictedOutcome: "p1" }),
@@ -289,7 +289,7 @@ describe("predictionAccuracySeries", () => {
       summary: summary({}, { predictedOutcome: "p2" }),
       longitudinalReview: { actualActionTaken: "a", actualOutcome: "o2", assumptionVerdict: "unsupported", calibrationNote: null, reviewedAt: "2026-01-01T00:00:00.000Z" },
     });
-    const s = predictionAccuracySeries([a, b]);
+    const s = verdictOutcomeSeries([a, b]);
     expect(s[0].predicted).toBe("p2");
   });
 });

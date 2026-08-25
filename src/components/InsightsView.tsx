@@ -3,6 +3,7 @@
 import type { Entry } from "@/lib/types";
 import type { Correction } from "@/lib/corrections";
 import { patternKey } from "@/lib/corrections";
+import { buildPredictionCalibrationReport } from "@/lib/predictionCalibration";
 
 interface Props {
   entries: Entry[];
@@ -232,6 +233,58 @@ export default function InsightsView({ entries, onBack, corrections = [], onDism
                   </div>
                 ) : (
                   <p className="mt-3 rounded-lg border border-accent/20 bg-accent/5 px-3 py-2 text-sm text-muted">Complete the loop at follow-up — record what actually happened and whether your original assumption held. Those verdicts build this calibration over time.</p>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* Personal prediction calibration — frozen forecasts vs outcomes.
+              Stage-gated wording; rates only appear with enough history and
+              carry uncertainty intervals at the descriptive stage. */}
+          {(() => {
+            const report = buildPredictionCalibrationReport(entries);
+            if (report.funnel.made === 0) return null;
+            const pctText = (v: number | null) => (v == null ? "—" : `${Math.round(v * 100)}%`);
+            return (
+              <div className="rounded-xl border border-border bg-card p-4">
+                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted">Your prediction calibration</h3>
+                <p className="mt-1 text-xs text-muted">Your own precommitted forecasts vs what actually happened — scored separately from Reflect&apos;s interpretation quality.</p>
+                <p className="mt-2 text-sm leading-relaxed">{report.headline}</p>
+                {report.stage !== "insufficient" && report.happenedRate != null && (
+                  <p className="mt-1 text-xs text-muted">
+                    {report.scored} scored
+                    {report.stage === "descriptive" && report.happenedCi
+                      ? ` · landed ${pctText(report.happenedRate)} (95% plausible range ${Math.round(report.happenedCi[0] * 100)}–${Math.round(report.happenedCi[1] * 100)}%)`
+                      : ` · landed ${report.happenedRate === 1 ? "every time so far" : `${Math.round(report.happenedRate * 100)}%`} — early counts, small numbers`}
+                  </p>
+                )}
+                {(report.funnel.made > report.scored || report.funnel.expiredUnresolved > 0 || report.funnel.open > 0) && (
+                  <p className="mt-1 text-[11px] text-muted">
+                    {report.funnel.made} made · {report.funnel.open} open · {report.funnel.resolved} resolved{report.funnel.expiredUnresolved ? ` · ${report.funnel.expiredUnresolved} past due, unresolved` : ""}
+                    {report.funnel.coverage != null ? ` · coverage ${pctText(report.funnel.coverage)} of window-expired` : ""}
+                  </p>
+                )}
+                {report.negativeExpectation.note && (
+                  <p className="mt-2 rounded-lg border border-review/30 bg-reviewsoft px-3 py-2 text-sm">{report.negativeExpectation.note}</p>
+                )}
+                {report.stage === "descriptive" && (
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4" role="list" aria-label="Probability bands">
+                    {report.bands.map((b) => (
+                      <div key={b.key} role="listitem" className="rounded-lg border border-border bg-background px-2.5 py-2 text-center">
+                        <p className="text-[10px] font-medium uppercase tracking-wide text-muted">{b.label}</p>
+                        <p className="mt-0.5 text-sm tabular-nums">{b.n > 0 ? pctText(b.happenedRate) : "—"}</p>
+                        <p className="text-[10px] text-muted tabular-nums">n={b.n}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {report.trajectory.n >= 6 && (
+                  <p className="mt-3 rounded-lg border border-accent/20 bg-accent/5 px-3 py-2 text-xs leading-relaxed text-muted">{report.trajectory.note}</p>
+                )}
+                {report.notes.length > 0 && (
+                  <ul className="mt-2 space-y-1">
+                    {report.notes.map((n, i) => <li key={i} className="text-[11px] leading-relaxed text-muted">{n}</li>)}
+                  </ul>
                 )}
               </div>
             );

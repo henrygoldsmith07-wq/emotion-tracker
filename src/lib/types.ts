@@ -63,6 +63,58 @@ export interface StructuredTrace {
 
 export type AssumptionVerdict = "supported" | "unsupported" | "partial" | "unclear";
 
+/** Which way the user expected the outcome to move relative to the situation. */
+export type PredictionDirection = "improve" | "worsen" | "no_change";
+
+/** How close the original prediction landed, recorded at follow-up.
+ *  Deliberately separate from assumptionVerdict: an assumption can hold while
+ *  the concrete prediction misses (and vice versa). */
+export type PredictionRating = "accurate" | "partial" | "inaccurate" | "not_testable";
+
+/** Outcome of resolving a real prediction. Binary core for calibration math:
+ *  "happened" → 1, "not_happened" → 0; "partial" is scored separately. */
+export type PredictionOutcome = "happened" | "partial" | "not_happened";
+
+/**
+ * A precommitted personal forecast — a REAL prediction record.
+ *
+ * Everything above the freeze line is written ONCE when the user locks the
+ * prediction, before the outcome could be known. `confidence` is the
+ * probability the user chose at that moment; it is never edited retroactively
+ * (a change of mind before resolution creates a new version in
+ * Entry.predictionHistory instead). `outcome`/`resolvedAt`/`notes` are written
+ * exactly once by resolvePrediction() and only after the window passes —
+ * scoring always compares the FROZEN confidence against what actually
+ * happened. v1 entries (statement/confidence/horizonAt only) are normalised
+ * by predictionScoring.normalizePredictionRecord().
+ */
+export interface PredictionRecord {
+  schemaVersion: 2;
+  id: string;
+  entryId: string;
+  // Frozen at creation (ISO) — never back-dated or edited.
+  createdAt: string;
+  // What I expect to happen (observable).
+  statement: string;
+  // What would count as this prediction "happening" — the resolution target.
+  targetOutcome: string;
+  // When the window closes and reality should be checked (ISO date).
+  windowEndsAt: string | null;
+  // Probability AT PREDICTION TIME, chosen by the user, 0..1. Null only on
+  // legacy/unstated cases — such records are counted but never scored.
+  confidence: number | null;
+  // Optional free-text rule clarifying edge cases ("reply counts even if late").
+  resolutionRule: string | null;
+  // Which way the outcome was expected to move (supports expectation-drift insight).
+  direction: PredictionDirection | null;
+  // Optional domain tag ("work", "family") for grouped trends.
+  contextTag: string | null;
+  // ── frozen above · resolution below (write-once) ──
+  outcome: PredictionOutcome | null;
+  resolvedAt: string | null;
+  notes: string | null;
+}
+
 export interface LongitudinalReview {
   // What action did I actually take? (may differ from intendedAction)
   actualActionTaken: string | null;
@@ -74,6 +126,10 @@ export interface LongitudinalReview {
   calibrationNote: string | null;
   // When the review was completed (ISO)
   reviewedAt: string | null;
+  // How close the ORIGINAL prediction landed (absent/null on legacy reviews).
+  predictionRating?: PredictionRating | null;
+  // What I would predict next time (optional; absent on legacy reviews).
+  nextTimePrediction?: string | null;
 }
 
 // A concrete, observable check that could prove an assumption wrong —
@@ -122,6 +178,13 @@ export interface Entry {
   /** Which guided flow this entry belongs to — persisted so reloads and
    *  selection switches can't cross wires between AI and offline sessions. */
   reflectionEngine?: "local" | "ai";
+  /** Current prediction record (v2, frozen at lock time). Absent on legacy
+   *  entries, where only trace.predictedOutcome free text exists. */
+  prediction?: PredictionRecord | null;
+  /** Previous versions of the prediction — append-only audit trail (newest
+   *  last). The original is never rewritten; edits archive the prior version
+   *  here first. Absent on legacy entries. */
+  predictionHistory?: PredictionRecord[];
 }
 
 export interface ToastState {
