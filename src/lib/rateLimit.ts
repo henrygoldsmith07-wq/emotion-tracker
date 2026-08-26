@@ -4,13 +4,12 @@ import { durableConfigured, durableRateLimit } from "./durableStorage";
 // Lightweight, dependency-free per-client rate limiter (fixed window).
 //
 // It guards the paid API routes so a single visitor can't spam an endpoint and
-// run up the account owner's Gemini bill. State lives in the server
-// process, so on a single long-lived server this is enforced globally.
+// run up the account owner's bill. State lives in the server process, so on a
+// single long-lived server this is enforced globally.
 //
 // NOTE: on multi-instance or serverless deployments each instance keeps its own
-// counters, so the effective limit is (limit × instances). For strict global
-// limits, swap the in-memory Map for a shared store such as @upstash/ratelimit
-// or Redis — the checkRateLimit() call sites stay the same.
+// counters, so the effective limit is (limit × instances) unless the shared
+// Upstash limiter is configured below.
 
 interface Bucket {
   count: number;
@@ -58,13 +57,14 @@ export function rateLimit(key: string, limit: number, windowMs: number): RateLim
 
 // Best-effort client identifier.
 //
-// Security note: x-forwarded-for's first value is client-controlled unless a
-// trusted proxy overwrites it. Only honour it when TRUST_PROXY=1 is set
-// (i.e. the deployment actually sits behind such a proxy); otherwise callers
-// fall back to x-real-ip / a shared bucket so a spoofed header can't mint
-// unlimited fresh buckets against the paid-API route.
+// Security note: BOTH x-forwarded-for and x-real-ip are client-controlled
+// unless a trusted proxy overwrites them. Honour either only when
+// TRUST_PROXY=1 is set. Otherwise return the "unknown" sentinel — all such
+// callers share one bucket, so rotating spoofed headers cannot mint unlimited
+// fresh quota against the paid-API route.
 export function getClientIp(request: Request): string {
-  const forwarded = process.env.TRUST_PROXY === "1" ? request.headers.get("x-forwarded-for") : null;
+  if (process.env.TRUST_PROXY !== "1") return "unknown";
+  const forwarded = request.headers.get("x-forwarded-for");
   if (forwarded) return forwarded.split(",")[0].trim();
   return request.headers.get("x-real-ip")?.trim() || "unknown";
 }
