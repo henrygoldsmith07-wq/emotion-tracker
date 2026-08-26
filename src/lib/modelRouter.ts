@@ -329,9 +329,19 @@ export function recordValidationFailure(providerName: string, model: string, sto
 
 import { serverStorage, ensureServerStoreReady } from "./durableStorage";
 
-/** FailureClass → ModelStats counter field. Explicit because the enum uses
- *  snake_case ("rate_limit") while the counter is camelCase. */
-const FAILURE_COUNTER: Exclude<FailureClass, never> extends infer F ? Record<F, keyof ModelStats & string> : never = {
+/** Numeric-only counter fields on ModelStats, keyed by FailureClass. Explicit
+ *  because enum members are snake_case ("rate_limit") while counters are
+ *  camelCase, and the old string-concatenation trick could never express the
+ *  mapping ("rate_limitFailures" matches no property). */
+type FailureCounterKey =
+  | "transportFailures"
+  | "httpFailures"
+  | "rateLimitFailures"
+  | "timeouts"
+  | "emptyResponses"
+  | "parseFailures";
+
+const FAILURE_COUNTER: Record<FailureClass, FailureCounterKey> = {
   transport: "transportFailures",
   http: "httpFailures",
   rate_limit: "rateLimitFailures",
