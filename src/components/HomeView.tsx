@@ -66,6 +66,9 @@ export default function HomeView({ entries, onNew, onSelect, onResolve }: {
           <button type="button" onClick={() => onNew("quick")} className="rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-medium hover:bg-card-hover">Quick reflection</button>
           <button type="button" onClick={() => onNew("full")} className="rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-accent-hover">Start full reflection →</button>
         </div>
+        <p className="mt-3 text-[11px] text-muted/70">
+          Tip: press <kbd className="rounded border border-border px-1 py-0.5 font-mono text-[10px]">N</kbd> anywhere to start a new reflection.
+        </p>
       </section>
 
       {/* Needs follow-up */}
