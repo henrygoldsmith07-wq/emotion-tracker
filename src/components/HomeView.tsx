@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { Entry } from "@/lib/types";
+import type { Entry, PredictionOutcome } from "@/lib/types";
 import { resurfacingQueue } from "@/lib/longitudinal";
+import OverduePredictions, { selectOverduePredictions } from "./OverduePredictions";
 
 // HomeView — the opening screen leads with the loop: predict → test → learn.
-// Start-reflection stays primary, but due follow-ups and this week's verdicts
-// are first-class citizens instead of buried behind History/Patterns.
+// Start-reflection stays primary; due follow-ups, overdue predictions, and
+// this week's verdicts are first-class citizens instead of buried behind
+// History/Patterns.
 
 interface FollowUpRow {
   id: string;
@@ -23,10 +25,11 @@ function daysAgoLabel(iso: string | null, nowMs: number | null): string {
   return `${days} days ago`;
 }
 
-export default function HomeView({ entries, onNew, onSelect }: {
+export default function HomeView({ entries, onNew, onSelect, onResolve }: {
   entries: Entry[];
   onNew: (mode: "quick" | "full") => void;
   onSelect: (id: string) => void;
+  onResolve: (id: string, outcome: PredictionOutcome) => void;
 }) {
   const queue = resurfacingQueue(entries).slice(0, 3);
   // Capture "now" in an effect (purity-safe); labels fill in after mount.
@@ -40,6 +43,9 @@ export default function HomeView({ entries, onNew, onSelect }: {
     whenLabel: daysAgoLabel(entry.summary?.trace.followUpAt ?? null, nowMs),
     assumption: entry.summary?.trace.assumptions[0] ?? entry.title,
   }));
+
+  // Overdue forecast windows reuse the same mount-safe clock snapshot.
+  const overdue = selectOverduePredictions(entries, nowMs);
 
   // "This week" reuses the effect-captured clock snapshot (purity-safe).
   const weekAgo = nowMs == null ? Number.POSITIVE_INFINITY : nowMs - 7 * 86400000;
@@ -79,6 +85,9 @@ export default function HomeView({ entries, onNew, onSelect }: {
           </ul>
         </section>
       )}
+
+      {/* Predictions past their window — the test step of the loop */}
+      <OverduePredictions items={overdue} onResolve={onResolve} onOpen={onSelect} />
 
       {/* This week */}
       {reviewedThisWeek.length > 0 && (
