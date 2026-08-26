@@ -66,7 +66,14 @@ export async function durableRecordAttempt(provider: string, model: string, atte
     case "validation": cmds.push(["INCR", `${base}:validationFailures`]); break;
   }
   if (typeof attempt.latencyMs === "number" && Number.isFinite(attempt.latencyMs)) {
-    cmds.push(["ZADD", `${base}:lat`, Date.now(), String(attempt.latencyMs)]);
+    const latKey = `${base}:lat`;
+    cmds.push(["ZADD", latKey, Date.now(), String(attempt.latencyMs)]);
+    // Bound the sample set. Scores are wall-clock timestamps, so drop anything
+    // older than 7 days AND keep only the newest 20 by score — mirroring the
+    // in-process store's MAX_LATENCY_SAMPLES cap. Without this the ZSET grew
+    // unboundedly and every p50 read pulled the entire history.
+    cmds.push(["ZREMRANGEBYSCORE", latKey, "-inf", String(Date.now() - 7 * 24 * 60 * 60 * 1000)]);
+    cmds.push(["ZREMRANGEBYRANK", latKey, "0", "-21"]);
   }
   await exec(cmds);
 }
