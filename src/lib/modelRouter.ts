@@ -56,6 +56,7 @@ export interface ModelStats {
   /** Distinct failure counters — sum need not equal attempts−successes. */
   transportFailures?: number;
   httpFailures?: number;
+  rateLimitFailures?: number;
   timeouts?: number;
   emptyResponses?: number;
   parseFailures?: number;
@@ -304,7 +305,7 @@ function statsFor(store: QualityStore, providerName: string, model: string): Mod
   return (bucket[model] ??= emptyStats());
 }
 
-export type FailureClass = "transport" | "http" | "timeout" | "empty" | "parse";
+export type FailureClass = "transport" | "http" | "rate_limit" | "timeout" | "empty" | "parse";
 
 export interface AttemptRecord {
   ok: boolean;
@@ -328,6 +329,27 @@ export function recordValidationFailure(providerName: string, model: string, sto
 
 import { serverStorage, ensureServerStoreReady } from "./durableStorage";
 
+/** Numeric-only counter fields on ModelStats, keyed by FailureClass. Explicit
+ *  because enum members are snake_case ("rate_limit") while counters are
+ *  camelCase, and the old string-concatenation trick could never express the
+ *  mapping ("rate_limitFailures" matches no property). */
+type FailureCounterKey =
+  | "transportFailures"
+  | "httpFailures"
+  | "rateLimitFailures"
+  | "timeouts"
+  | "emptyResponses"
+  | "parseFailures";
+
+const FAILURE_COUNTER: Record<FailureClass, FailureCounterKey> = {
+  transport: "transportFailures",
+  http: "httpFailures",
+  rate_limit: "rateLimitFailures",
+  timeout: "timeouts",
+  empty: "emptyResponses",
+  parse: "parseFailures",
+};
+
 /** Fold one live attempt back into the store. Never throws.
  *  Hydrates the shared durable store first (fire-and-forget) so serverless
  *  instances converge on cross-instance stats within a few calls. */
@@ -350,8 +372,7 @@ export function recordAttempt(
     }
     if (attempt.structuredOk) stats.structuredOk += 1;
     if (attempt.failureClass) {
-      const key = (attempt.failureClass + "Failures") as
-        | "transportFailures" | "httpFailures" | "timeouts" | "emptyResponses" | "parseFailures";
+      const key = FAILURE_COUNTER[attempt.failureClass];
       stats[key] = (stats[key] ?? 0) + 1;
     }
     if (typeof attempt.latencyMs === "number" && Number.isFinite(attempt.latencyMs)) {

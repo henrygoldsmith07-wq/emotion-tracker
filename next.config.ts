@@ -7,7 +7,17 @@ const nextConfig: NextConfig = {
   // app deploys on its own today, so leaving the variable alone changes nothing.
   basePath: process.env.APP_BASE_PATH || "",
   async headers() {
-    return [{ source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }, { key: "Service-Worker-Allowed", value: "/" }] }];
+    return [
+      {
+        // The service worker script must never be cached by the browser or
+        // intermediaries, so updates are picked up on the next visit.
+        source: "/sw.js",
+        headers: [
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Service-Worker-Allowed", value: "/" },
+        ],
+      },
+    ];
   },
   turbopack: {
     root: path.join(__dirname),

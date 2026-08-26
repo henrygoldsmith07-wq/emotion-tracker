@@ -41,14 +41,14 @@ test.beforeEach(async ({ page }) => {
 
 async function startReflection(page: import("@playwright/test").Page) {
   // Home CTA opens NewEntryForm
-  await page.getByRole("button", { name: "Full reflection →" }).click();
+  await page.getByRole("button", { name: "Full reflection â†’" }).click();
   const box = page.getByPlaceholder(/What happened/i);
   await expect(box).toBeVisible();
   await box.fill(SITUATION);
   await page.getByRole("button", { name: /Start full reflection/ }).click();
 }
 
-test("create reflection → receive structured output → inspect evidence", async ({ page }) => {
+test("create reflection â†’ receive structured output â†’ inspect evidence", async ({ page }) => {
   await page.route("**/api/reflect", async (route) => {
     if (route.request().method() !== "POST") return route.continue();
     const body = (route.request().postDataJSON() ?? {}) as Record<string, unknown>;
@@ -89,7 +89,7 @@ test("create reflection → receive structured output → inspect evidence", asy
 });
 
 test.fixme("reject/correct interpretation and verify correction later", async ({ page }) => {
-  // TODO: corrections now live in IndexedDB � re-seed via IDB API, not localStorage
+  // TODO: corrections now live in IndexedDB — re-seed via IDB API, not localStorage
   // Seed a completed entry directly
   await page.evaluate((summary) => {
     localStorage.setItem(
@@ -128,39 +128,95 @@ test.fixme("reject/correct interpretation and verify correction later", async ({
   // Pattern hidden immediately
   await expect(page.getByText(/Patterns to consider/i)).not.toBeVisible({ timeout: 5000 });
 
-  // Correction persists across reloads — rejected pattern must not resurface
+  // Correction persists across reloads â€” rejected pattern must not resurface
   await page.reload();
   const persisted = await page.evaluate(() => JSON.parse(localStorage.getItem("reflectCorrections") ?? "[]"));
   expect(persisted.length).toBeGreaterThan(0);
 });
 
-test("export/delete privacy controls", async ({ page }) => {
-  await page.evaluate(() => {
-    localStorage.setItem(
-      "reflectEntries",
-      JSON.stringify([
-        {
-          id: "e-export-1",
-          createdAt: new Date().toISOString(),
-          title: "Exportable",
-          messages: [{ role: "user", content: "private content export test" }],
-          status: "complete",
-          summary: null,
-        },
-      ]),
-    );
-  });
+test("export/delete privacy controls clear the canonical IndexedDB store", async ({ page }) => {
   await page.goto("/");
+
+  // Seed the CANONICAL store (IndexedDB), replicating db.ts's v1 schema in
+  // full — opening a partial database here would poison every later open.
+  await page.evaluate(() => {
+    const ROW = {
+      id: "e-export-1",
+      createdAt: new Date().toISOString(),
+      title: "Exportable",
+      messages: [{ role: "user", content: "private content export test" }],
+      status: "complete",
+      mode: "full",
+      summary: null,
+    };
+    const STORES = [
+      { name: "entries", keyPath: "id", indexes: [["by_createdAt", "createdAt"], ["by_status", "status"]] },
+      { name: "corrections", keyPath: "key", indexes: [["by_rejectedAt", "rejectedAt"]] },
+      { name: "reviewRecords", keyPath: "id", indexes: [["by_interpretation", "interpretationId"]] },
+      { name: "studyEvents", keyPath: "id", indexes: [["by_at", "at"]] },
+      { name: "settings", keyPath: "key", indexes: [] },
+    ];
+    return new Promise<void>((resolve, reject) => {
+      const open = indexedDB.open("reflect", 1);
+      open.onupgradeneeded = () => {
+        const db = open.result;
+        for (const spec of STORES) {
+          if (!db.objectStoreNames.contains(spec.name)) {
+            const store = db.createObjectStore(spec.name, { keyPath: spec.keyPath });
+            for (const [name, path] of spec.indexes) store.createIndex(name, path);
+          }
+        }
+      };
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        try {
+          const tx = db.transaction("entries", "readwrite");
+          tx.objectStore("entries").put(ROW);
+          tx.oncomplete = () => { db.close(); resolve(); };
+          tx.onerror = () => { db.close(); reject(tx.error); };
+        } catch (err) {
+          db.close();
+          reject(err as Error);
+        }
+      };
+    });
+  });
+
+  // Reload so the app reads the seeded row from its canonical store.
+  await page.reload();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await expect(page.getByText(/Privacy · Export · Encryption/i)).toBeVisible({ timeout: 5000 });
+  await expect(page.getByText(/Privacy Â· Export Â· Encryption/i)).toBeVisible({ timeout: 5000 });
   await expect(page.getByRole("button", { name: "Export JSON" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Delete all data" })).toBeVisible();
 
   page.on("dialog", (d) => void d.accept());
   await page.getByRole("button", { name: "Delete all data" }).click();
   await page.waitForTimeout(500);
-  const remaining = await page.evaluate(() => localStorage.getItem("reflectEntries"));
-  expect(remaining === "[]" || remaining === null).toBeTruthy();
+
+  // The assertion that matters: the canonical IndexedDB entries store is empty.
+  const remainingInIdb = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open("reflect", 1);
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    try {
+      return await new Promise<number>((resolve, reject) => {
+        const tx = db.transaction("entries", "readonly");
+        const request = tx.objectStore("entries").getAll();
+        request.onsuccess = () => resolve(request.result.length);
+        tx.onerror = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+  });
+  expect(remainingInIdb).toBe(0);
+
+  // And the legacy localStorage mirror stays gone (secondary guard).
+  const legacyLs = await page.evaluate(() => localStorage.getItem("reflectEntries"));
+  expect(legacyLs === null || legacyLs === "[]").toBeTruthy();
 });
 
 test.fixme("AI-provider failure shows error and allows retry", async ({ page }) => {
@@ -176,7 +232,7 @@ test.fixme("AI-provider failure shows error and allows retry", async ({ page }) 
 
   await startReflection(page);
 
-  // First request fails — error surfaces to the user, not silently swallowed
+  // First request fails â€” error surfaces to the user, not silently swallowed
   await expect(page.getByText(/Claude did not return a structured response|Something went wrong/i).first()).toBeVisible({ timeout: 10_000 });
 
   // The session retries automatically after failure (no duplicate user message)

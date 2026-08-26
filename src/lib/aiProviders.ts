@@ -229,8 +229,11 @@ async function callChatStep(params: ChatStepParams & { config: ProviderConfig })
 
       if (!response.ok) {
         const body = await response.text().catch(() => "");
+        // One classification for BOTH stores: 429/402 are quota/credit
+        // exhaustion, distinct from generic HTTP errors, so they get their own
+        // rateLimitFailures bucket everywhere.
         const failureClass = response.status === 429 || response.status === 402 ? "rate_limit" : "http";
-        recordAttempt(params.config.name, model, { ok: false, structuredOk: false, failureClass: "http", latencyMs: Date.now() - startedAt });
+        recordAttempt(params.config.name, model, { ok: false, structuredOk: false, latencyMs: Date.now() - startedAt, failureClass });
         if (durableConfigured()) void durableRecordAttempt(params.config.name, model, { ok: false, structuredOk: false, failureClass, latencyMs: Date.now() - startedAt }).catch(() => {});
         errors.push(`${model}: HTTP ${response.status}${body ? ` — ${body.slice(0, 140)}` : ""}`);
         continue;

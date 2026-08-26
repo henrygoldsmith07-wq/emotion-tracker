@@ -14,14 +14,14 @@ export async function GET() {
     const store = loadQualityStore();
     const models: {
       model: string; attempts: number; successRate: number | null; p50LatencyMs: number | null;
-      failures: { transport: number; http: number; timeouts: number; emptyResponses: number; parse: number; validation: number };
+      failures: { transport: number; http: number; rateLimit: number; timeouts: number; emptyResponses: number; parse: number; validation: number };
     }[] = [];
     for (const [providerName, bucket] of Object.entries(store.providers)) {
       for (const [model, stats] of Object.entries(bucket)) {
         const s = stats as unknown as {
           attempts?: number; successes?: number; structuredOk?: number; latenciesMs?: number[];
-          transportFailures?: number; httpFailures?: number; timeouts?: number;
-          emptyResponses?: number; parseFailures?: number; validationFailures?: number;
+          transportFailures?: number; httpFailures?: number; rateLimitFailures?: number;
+          timeouts?: number; emptyResponses?: number; parseFailures?: number; validationFailures?: number;
         };
         const attempts = Number(s.attempts ?? 0);
         const successes = Number(s.successes ?? 0);
@@ -34,6 +34,7 @@ export async function GET() {
           failures: {
             transport: s.transportFailures ?? 0,
             http: s.httpFailures ?? 0,
+            rateLimit: s.rateLimitFailures ?? 0,
             timeouts: s.timeouts ?? 0,
             emptyResponses: s.emptyResponses ?? 0,
             parse: s.parseFailures ?? 0,

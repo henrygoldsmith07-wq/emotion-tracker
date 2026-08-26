@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReflectionMode } from "@/lib/types";
+import { clearDraft, formatDraftAge, loadDraft, saveDraft } from "@/lib/draft";
 
 interface Props {
   onSubmit: (situation: string, mode: ReflectionMode, offline?: boolean) => void;
@@ -11,12 +12,57 @@ interface Props {
 export default function NewEntryForm({ onSubmit, initialMode = "full", allowOffline = false }: Props & { allowOffline?: boolean }) {
   const [situation, setSituation] = useState("");
   const [mode, setMode] = useState<ReflectionMode>(initialMode);
+  // Draft restore runs after mount (SSR-safe). Until `hydrated` flips true,
+  // the autosave effect is inert — otherwise its first pass would see "" and
+  // erase the stored draft in the same tick that reads it.
+  const [hydrated, setHydrated] = useState(false);
+  const [restoredAt, setRestoredAt] = useState<string | null>(null);
+  const [draftDismissed, setDraftDismissed] = useState(false);
+
+  useEffect(() => {
+    const draft = loadDraft();
+    if (draft) {
+      setSituation(draft.situation);
+      setMode(draft.mode);
+      setRestoredAt(draft.savedAt);
+    }
+    setHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (!situation.trim()) {
+      clearDraft();
+      return;
+    }
+    const timer = window.setTimeout(() => saveDraft({ situation, mode }), 400);
+    return () => window.clearTimeout(timer);
+  }, [situation, mode, hydrated]);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!situation.trim()) return;
     onSubmit(situation.trim(), mode);
+    clearDraft();
     setSituation("");
+    setRestoredAt(null);
+    setDraftDismissed(false);
+  }
+
+  function handleOfflineSubmit() {
+    if (!situation.trim()) return;
+    onSubmit(situation.trim(), mode, true);
+    clearDraft();
+    setSituation("");
+    setRestoredAt(null);
+    setDraftDismissed(false);
+  }
+
+  function handleDiscardDraft() {
+    clearDraft();
+    setSituation("");
+    setRestoredAt(null);
+    setDraftDismissed(true);
   }
 
   return (
@@ -48,6 +94,16 @@ export default function NewEntryForm({ onSubmit, initialMode = "full", allowOffl
       </div>
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        {restoredAt && !draftDismissed && situation.trim() && (
+          <div role="status" className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-3.5 py-2.5 text-xs">
+            <span className="text-emerald-700">
+              Draft restored · saved {formatDraftAge(restoredAt, Date.now())}
+            </span>
+            <button type="button" onClick={handleDiscardDraft} className="rounded-lg border border-border px-2.5 py-1 font-medium hover:bg-card-hover">
+              Discard
+            </button>
+          </div>
+        )}
         <label htmlFor="situation-input" className="sr-only">Describe the situation and your first read on it</label>
         <textarea
           id="situation-input"
@@ -69,7 +125,7 @@ export default function NewEntryForm({ onSubmit, initialMode = "full", allowOffl
           <button
             type="button"
             disabled={!situation.trim()}
-            onClick={() => { if (situation.trim()) { onSubmit(situation.trim(), mode, true); setSituation(""); } }}
+            onClick={handleOfflineSubmit}
             className="self-start rounded-xl border border-border bg-card px-4 py-2.5 text-xs font-medium text-muted hover:bg-card-hover disabled:opacity-40"
           >
             Walk me through it myself — no AI (offline)

@@ -60,13 +60,21 @@ export async function durableRecordAttempt(provider: string, model: string, atte
   switch (attempt.failureClass) {
     case "transport": cmds.push(["INCR", `${base}:transportFailures`]); break;
     case "http": cmds.push(["INCR", `${base}:httpFailures`]); break;
+    case "rate_limit": cmds.push(["INCR", `${base}:rateLimitFailures`]); break;
     case "timeout": cmds.push(["INCR", `${base}:timeouts`]); break;
     case "empty": cmds.push(["INCR", `${base}:emptyResponses`]); break;
     case "parse": cmds.push(["INCR", `${base}:parseFailures`]); break;
     case "validation": cmds.push(["INCR", `${base}:validationFailures`]); break;
   }
   if (typeof attempt.latencyMs === "number" && Number.isFinite(attempt.latencyMs)) {
-    cmds.push(["ZADD", `${base}:lat`, Date.now(), String(attempt.latencyMs)]);
+    const latKey = `${base}:lat`;
+    cmds.push(["ZADD", latKey, Date.now(), String(attempt.latencyMs)]);
+    // Bound the sample set. Scores are wall-clock timestamps, so drop anything
+    // older than 7 days AND keep only the newest 20 by score — mirroring the
+    // in-process store's MAX_LATENCY_SAMPLES cap. Without this the ZSET grew
+    // unboundedly and every p50 read pulled the entire history.
+    cmds.push(["ZREMRANGEBYSCORE", latKey, "-inf", String(Date.now() - 7 * 24 * 60 * 60 * 1000)]);
+    cmds.push(["ZREMRANGEBYRANK", latKey, "0", "-21"]);
   }
   await exec(cmds);
 }
@@ -92,19 +100,20 @@ export async function durableReadAllModels(): Promise<{ model: string; attempts:
     const res = (await exec([
       ["GET", `${base}:attempts`], ["GET", `${base}:successes`],
       ["GET", `${base}:transportFailures`], ["GET", `${base}:httpFailures`],
+      ["GET", `${base}:rateLimitFailures`],
       ["GET", `${base}:timeouts`], ["GET", `${base}:emptyResponses`],
       ["GET", `${base}:parseFailures`], ["GET", `${base}:validationFailures`],
       ["ZRANGE", `${base}:lat`, "0", "-1"],
     ])) as unknown[] | null;
     if (!res) continue;
     const num = (i: number) => Number(res[i] ?? 0) || 0;
-    const latRaw = (res[8] as unknown as string[] | null) ?? [];
+    const latRaw = (res[9] as unknown as string[] | null) ?? [];
     const lat = latRaw.map(Number).sort((a, b) => a - b);
     out.push({
       model: id,
       attempts: num(0),
       successes: num(1),
-      failures: { transport: num(2), http: num(3), timeouts: num(4), emptyResponses: num(5), parse: num(6), validation: num(7) },
+      failures: { transport: num(2), http: num(3), rateLimit: num(4), timeouts: num(5), emptyResponses: num(6), parse: num(7), validation: num(8) },
       p50LatencyMs: p50(lat),
     });
   }

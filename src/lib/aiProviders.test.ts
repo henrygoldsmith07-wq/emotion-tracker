@@ -8,6 +8,8 @@ import {
   resolveOpenRouterChain,
   type OpenRouterToolSpec,
 } from "./aiProviders";
+import { loadQualityStore } from "./modelRouter";
+import { serverStorage } from "./durableStorage";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -146,5 +148,34 @@ describe("callOpenRouterStep", () => {
     await expect(
       callOpenRouterStep({ apiKey: "k", systemPrompt: "s", messages: [], tools: TOOLS, modelChain: ["google/gemma-4-31b-it", "meta/llama-3.3-70b-instruct"] }),
     ).rejects.toThrow(/models exhausted[\s\S]*gemma-4-31b[\s\S]*llama-3\.3-70b/i);
+  });
+});
+
+describe("failure classification", () => {
+  // Each case uses its own model slug, so the shared server-side quality
+  // store needs no cross-test cleanup.
+
+  it("records 429 responses under rateLimitFailures, not httpFailures", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(429, { error: "quota" })));
+    await expect(
+      callOpenRouterStep({ apiKey: "k", systemPrompt: "s", messages: [], tools: TOOLS, modelChain: ["test/rate-limited"] }),
+    ).rejects.toThrow(/models exhausted/);
+
+    const stats = loadQualityStore(serverStorage).providers.openrouter?.["test/rate-limited"];
+    expect(stats?.rateLimitFailures ?? 0).toBe(1);
+    expect(stats?.httpFailures ?? 0).toBe(0);
+    expect(stats?.attempts).toBe(1);
+  });
+
+  it("records generic HTTP failures under httpFailures", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(500, { error: "boom" })));
+    await expect(
+      callOpenRouterStep({ apiKey: "k", systemPrompt: "s", messages: [], tools: TOOLS, modelChain: ["test/http-failed"] }),
+    ).rejects.toThrow(/models exhausted/);
+
+    const stats = loadQualityStore(serverStorage).providers.openrouter?.["test/http-failed"];
+    expect(stats?.httpFailures ?? 0).toBe(1);
+    expect(stats?.rateLimitFailures ?? 0).toBe(0);
+    expect(stats?.attempts).toBe(1);
   });
 });

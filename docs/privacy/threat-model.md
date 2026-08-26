@@ -20,7 +20,7 @@ system as built and tested in `src/lib/privacy.ts`, `crypto.ts`, `pulse.ts`,
 | User | Full local access to their own data | Vault encryption; explicit destructive-action confirms; export/delete verification |
 | Other users of same device / browser profile | Anything in localStorage without OS-level protection | Optional encrypted vault + "encrypt & clear"; no accounts, nothing server-side |
 | Reflect server | Receives only what one request carries | Stateless route: no logging of bodies, generic errors, rate limits; BYOK or operator key |
-| AI provider | The current conversation + ≤8 label-only entry hints per request | Data minimisation by construction (`memory.ts` caps; hints carry id/emotion/trigger labels, never verbatim); local-only mode sends nothing |
+| AI provider | The current conversation + ≤5 label-only entry hints per request | Data minimisation by construction (`memory.ts` caps; hints carry id/emotion/trigger labels, never verbatim); local-only mode sends nothing |
 | Network observer | Traffic in transit | HTTPS everywhere; API key sent per-request over TLS, never persisted server-side |
 | Pulse aggregator (opt-in) | CustomEvent snapshot dispatched on the page only when user opted in | Counts-only summary (`pulseSafeSummary`); verbatim-leak tests guard the contract |
 
@@ -43,6 +43,7 @@ system as built and tested in `src/lib/privacy.ts`, `crypto.ts`, `pulse.ts`,
 | Silent data loss on delete/export | Verified post-action (`verifyExport`, `verifyDeletion`) |
 | Stale data lingering indefinitely | Opt-in retention windows with explicit confirmed purge (`retention.ts`) |
 | Weak passphrase reuse | Strength meter; PBKDF2-SHA-256 120k iterations, per-vault random salt; `verifyPassphrase` before restore |
+| Rate-limit bypass via spoofed client headers | Blocked: `x-forwarded-for` AND `x-real-ip` are honoured only when `TRUST_PROXY=1`; otherwise all callers share one bucket (`rateLimit.ts`) |
 
 ## Accepted limitations
 
