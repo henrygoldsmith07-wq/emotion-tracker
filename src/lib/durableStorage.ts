@@ -108,8 +108,7 @@ export async function durableReadAllModels(): Promise<{ model: string; attempts:
     if (!res) continue;
     const num = (i: number) => Number(res[i] ?? 0) || 0;
     const latRaw = (res[9] as unknown as string[] | null) ?? [];
-    const lat = latRaw.map(Number).sort((a, b) => b - a);
-    void lat.sort((a, b) => a - b); // keep ascending for p50 semantics
+    const lat = latRaw.map(Number).sort((a, b) => a - b);
     out.push({
       model: id,
       attempts: num(0),
