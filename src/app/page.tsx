@@ -155,7 +155,7 @@ export default function Home() {
         ) : view === "settings" ? (
           <SettingsView entries={entries} setEntries={setEntries} apiKey={apiKey} setApiKey={setApiKey} />
         ) : (
-          <HomeView entries={entries} onNew={handleNew} onSelect={handleSelect} />
+          <HomeView entries={entries} onNew={handleNew} onSelect={handleSelect} onResolve={(id, outcome) => handleResolvePrediction(id, outcome)} />
         )}
       </main>
       {toast && <Toast message={toast.message} onDismiss={() => setToast(null)} />}
