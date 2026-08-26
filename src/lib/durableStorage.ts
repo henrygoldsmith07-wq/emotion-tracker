@@ -60,6 +60,7 @@ export async function durableRecordAttempt(provider: string, model: string, atte
   switch (attempt.failureClass) {
     case "transport": cmds.push(["INCR", `${base}:transportFailures`]); break;
     case "http": cmds.push(["INCR", `${base}:httpFailures`]); break;
+    case "rate_limit": cmds.push(["INCR", `${base}:rateLimitFailures`]); break;
     case "timeout": cmds.push(["INCR", `${base}:timeouts`]); break;
     case "empty": cmds.push(["INCR", `${base}:emptyResponses`]); break;
     case "parse": cmds.push(["INCR", `${base}:parseFailures`]); break;
@@ -99,19 +100,21 @@ export async function durableReadAllModels(): Promise<{ model: string; attempts:
     const res = (await exec([
       ["GET", `${base}:attempts`], ["GET", `${base}:successes`],
       ["GET", `${base}:transportFailures`], ["GET", `${base}:httpFailures`],
+      ["GET", `${base}:rateLimitFailures`],
       ["GET", `${base}:timeouts`], ["GET", `${base}:emptyResponses`],
       ["GET", `${base}:parseFailures`], ["GET", `${base}:validationFailures`],
       ["ZRANGE", `${base}:lat`, "0", "-1"],
     ])) as unknown[] | null;
     if (!res) continue;
     const num = (i: number) => Number(res[i] ?? 0) || 0;
-    const latRaw = (res[8] as unknown as string[] | null) ?? [];
-    const lat = latRaw.map(Number).sort((a, b) => a - b);
+    const latRaw = (res[9] as unknown as string[] | null) ?? [];
+    const lat = latRaw.map(Number).sort((a, b) => b - a);
+    void lat.sort((a, b) => a - b); // keep ascending for p50 semantics
     out.push({
       model: id,
       attempts: num(0),
       successes: num(1),
-      failures: { transport: num(2), http: num(3), timeouts: num(4), emptyResponses: num(5), parse: num(6), validation: num(7) },
+      failures: { transport: num(2), http: num(3), rateLimit: num(4), timeouts: num(5), emptyResponses: num(6), parse: num(7), validation: num(8) },
       p50LatencyMs: p50(lat),
     });
   }
