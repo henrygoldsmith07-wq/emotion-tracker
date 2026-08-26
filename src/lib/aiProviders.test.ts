@@ -152,20 +152,8 @@ describe("callOpenRouterStep", () => {
 });
 
 describe("failure classification", () => {
-  function statsForModel(model: string) {
-    const store = loadQualityStore(serverStorage);
-    return store.providers.openrouter?.[model];
-  }
-
-  afterEach(() => {
-    // Keep the shared server-side store isolated between classification cases.
-    const store = loadQualityStore(serverStorage);
-    if (store.providers.openrouter) {
-      delete store.providers.openrouter["test/rate-limited"];
-      delete store.providers.openrouter["test/http-failed"];
-    }
-    loadQualityStore; // no-op reference keeps import used when tree-shaken
-  });
+  // Each case uses its own model slug, so the shared server-side quality
+  // store needs no cross-test cleanup.
 
   it("records 429 responses under rateLimitFailures, not httpFailures", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(429, { error: "quota" })));
@@ -173,7 +161,7 @@ describe("failure classification", () => {
       callOpenRouterStep({ apiKey: "k", systemPrompt: "s", messages: [], tools: TOOLS, modelChain: ["test/rate-limited"] }),
     ).rejects.toThrow(/models exhausted/);
 
-    const stats = statsForModel("test/rate-limited");
+    const stats = loadQualityStore(serverStorage).providers.openrouter?.["test/rate-limited"];
     expect(stats?.rateLimitFailures ?? 0).toBe(1);
     expect(stats?.httpFailures ?? 0).toBe(0);
     expect(stats?.attempts).toBe(1);
@@ -185,7 +173,7 @@ describe("failure classification", () => {
       callOpenRouterStep({ apiKey: "k", systemPrompt: "s", messages: [], tools: TOOLS, modelChain: ["test/http-failed"] }),
     ).rejects.toThrow(/models exhausted/);
 
-    const stats = statsForModel("test/http-failed");
+    const stats = loadQualityStore(serverStorage).providers.openrouter?.["test/http-failed"];
     expect(stats?.httpFailures ?? 0).toBe(1);
     expect(stats?.rateLimitFailures ?? 0).toBe(0);
     expect(stats?.attempts).toBe(1);
