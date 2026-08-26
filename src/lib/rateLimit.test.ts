@@ -28,4 +28,25 @@ describe("rateLimit", () => {
       delete process.env.TRUST_PROXY;
     }
   });
+
+  it("getClientIp ignores a spoofed x-real-ip without TRUST_PROXY", () => {
+    // Regression: x-real-ip is client-controlled too; trusting it unguarded let
+    // attackers rotate header values into unlimited fresh rate-limit buckets.
+    const req = {
+      headers: {
+        get: (k: string) => (k === "x-real-ip" ? `spoof-${Math.random()}` : null),
+      },
+    } as unknown as Request;
+
+    delete process.env.TRUST_PROXY;
+    expect(getClientIp(req)).toBe("unknown");
+
+    process.env.TRUST_PROXY = "1";
+    try {
+      expect(getClientIp(req)).not.toBe("unknown");
+      expect(getClientIp(req)).toMatch(/^spoof-/);
+    } finally {
+      delete process.env.TRUST_PROXY;
+    }
+  });
 });
