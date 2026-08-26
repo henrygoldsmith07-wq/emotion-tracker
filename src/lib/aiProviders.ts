@@ -229,11 +229,10 @@ async function callChatStep(params: ChatStepParams & { config: ProviderConfig })
 
       if (!response.ok) {
         const body = await response.text().catch(() => "");
-        // One classification for BOTH stores. Rate-limit responses (429/402)
-        // count as HTTP failures until modelRouter grows a dedicated bucket —
-        // previously they were counted in memory but silently dropped by the
-        // durable switch, so Upstash observability under-reported them.
-        const failureClass = "http";
+        // One classification for BOTH stores: 429/402 are quota/credit
+        // exhaustion, distinct from generic HTTP errors, so they get their own
+        // rateLimitFailures bucket everywhere.
+        const failureClass = response.status === 429 || response.status === 402 ? "rate_limit" : "http";
         recordAttempt(params.config.name, model, { ok: false, structuredOk: false, latencyMs: Date.now() - startedAt, failureClass });
         if (durableConfigured()) void durableRecordAttempt(params.config.name, model, { ok: false, structuredOk: false, failureClass, latencyMs: Date.now() - startedAt }).catch(() => {});
         errors.push(`${model}: HTTP ${response.status}${body ? ` — ${body.slice(0, 140)}` : ""}`);
