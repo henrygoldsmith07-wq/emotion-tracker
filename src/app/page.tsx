@@ -11,6 +11,7 @@ import { automaticSearch } from "@/lib/search";
 import { isPulseOptIn, emitPulse } from "@/lib/pulse";
 import { patternKey, type Correction } from "@/lib/corrections";
 import { isOutcomeStudyOptIn, logOutcomeStudyEvent } from "@/lib/outcomeStudy";
+import { isTypingTarget, isNewReflectionShortcut } from "@/lib/keyboardShortcuts";
 import MainNav, { type MainView } from "@/components/MainNav";
 import HistoryView from "@/components/HistoryView";
 import PatternsView from "@/components/PatternsView";
@@ -43,6 +44,18 @@ export default function Home() {
     const timer = window.setTimeout(() => emitPulse(entries), 400);
     return () => window.clearTimeout(timer);
   }, [entries]);
+
+  // Plain N starts a new reflection — except while typing. Rebound every
+  // render so the handler always closes over fresh state.
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (isNewReflectionShortcut(event) && !isTypingTarget(event.target)) {
+        handleNew("full");
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
 
   function switchView(next: MainView): void {
     setSelectedId(null);
