@@ -59,6 +59,25 @@ evidence instances, contradictory instances, temporal decay
 (`insufficient | expired | emerging | established`). Corrections block rejected
 interpretations from resurfacing and are counted for persistence.
 
+## Emotional granularity
+
+`namedEmotion` is recorded as free text and, until now, never read again.
+Granularity — whether someone reaches for "bad" or for "let down" — is one of
+the few things in this domain that is both well-evidenced and observable from
+what the user already wrote.
+
+- At naming time, a **more specific word in the same family** is offered — only
+  where one exists, and only if it would be *more accurate*. An already-precise
+  word gets no prompt, because prompting anyway would imply the chosen word was
+  inadequate.
+- Insights describes the vocabulary: distinct words used, how many named a
+  distinct feeling versus a general one, and how many emotion families were
+  reached for. Silent below 12 entries.
+- It measures **words, not feelings**, and says so. A general word can be
+  exactly right; nothing here is a score, has a target, or calls a word wrong.
+
+Entirely local — a static lexicon and string matching, no model call.
+
 ## Storage & privacy
 
 IndexedDB is canonical (`entries`, `corrections`, `reviewRecords`,

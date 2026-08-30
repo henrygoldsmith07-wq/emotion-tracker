@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { AssumptionCheck, Entry, Message, ReflectionSummary } from "@/lib/types";
 import { dateAfterDays } from "@/lib/followUp";
+import { moreSpecificThan } from "@/lib/emotionGranularity";
 
 // LocalReflection — completely AI-free guided reflection.
 // The model is an enhancement, not a dependency: this walks the same
@@ -32,6 +33,10 @@ export default function LocalReflection({ entry, onAppendMessage, onComplete }: 
   const current = STEPS[step];
   const value = answers[current.key] ?? "";
   const canAdvance = current.kind === "date" || value.trim().length > 0;
+  // Offered only where a more specific word exists in the same family. An
+  // already-precise word gets nothing — prompting anyway would imply the word
+  // chosen was inadequate, and the point is accuracy, not vocabulary size.
+  const sharperWords = current.key === "namedEmotion" ? moreSpecificThan(value) : [];
 
   function record(advance: boolean): void {
     onAppendMessage(entry.id, { role: "user", content: `${current.prompt}\n${value.trim()}` });
@@ -95,6 +100,26 @@ export default function LocalReflection({ entry, onAppendMessage, onComplete }: 
             onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && canAdvance) { record(step < STEPS.length - 1); } }}
             className="self-end w-full max-w-[85%] resize-none rounded-2xl border border-border bg-card px-4 py-3 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
           />
+          {sharperWords.length > 0 && (
+            <div className="self-end w-full max-w-[85%] rounded-2xl border border-border bg-card/60 px-4 py-3">
+              <p className="text-xs text-muted">
+                If one of these is <em>more accurate</em>, it will make the follow-up easier to check.
+                If not, keep your own word.
+              </p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {sharperWords.map((word) => (
+                  <button
+                    key={word}
+                    type="button"
+                    onClick={() => setAnswers((a) => ({ ...a, namedEmotion: word }))}
+                    className="rounded-full border border-border px-2.5 py-1 text-xs hover:bg-card-hover"
+                  >
+                    {word}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {step === STEPS.length - 1 && (
             <label className="self-end flex items-center gap-2 text-xs text-muted">
               Ask me again on
