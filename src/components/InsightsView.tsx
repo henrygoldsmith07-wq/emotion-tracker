@@ -4,6 +4,7 @@ import type { Entry } from "@/lib/types";
 import type { Correction } from "@/lib/corrections";
 import { patternKey } from "@/lib/corrections";
 import { buildPredictionCalibrationReport } from "@/lib/predictionCalibration";
+import { describeGranularity, granularityProfile } from "@/lib/emotionGranularity";
 
 interface Props {
   entries: Entry[];
@@ -15,6 +16,11 @@ interface Props {
 
 export default function InsightsView({ entries, onBack, corrections = [], onDismissPattern, embedded = false }: Props) {
   const completed = entries.filter((e) => e.status === "complete" && e.summary);
+
+  // How precisely the words were chosen — a reading of vocabulary, never of
+  // what was felt. Silent until there is enough history to mean anything.
+  const granularity = granularityProfile(completed);
+  const granularityNote = describeGranularity(granularity);
 
   const emotionMap = new Map<string, number>();
   for (const e of completed) {
@@ -189,6 +195,22 @@ export default function InsightsView({ entries, onBack, corrections = [], onDism
               ))}
             </div>
           </div>
+
+          {granularityNote && (
+            <div>
+              <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-muted">
+                How precisely you named them
+              </h3>
+              <p className="text-sm">{granularityNote}</p>
+              <p className="mt-2 text-xs text-muted">
+                {granularity.byPrecision.specific} named a distinct feeling ·{" "}
+                {granularity.byPrecision.broad} named a general one ·{" "}
+                {granularity.byPrecision.vague} said only whether it felt good or bad
+                {granularity.unmatched > 0 ? ` · ${granularity.unmatched} not recognised` : ""}.
+                This describes the words, not the feelings — a general word can be exactly right.
+              </p>
+            </div>
+          )}
 
           {visibleBiases.length > 0 && (
             <div>
