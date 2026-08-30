@@ -4,6 +4,7 @@ import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import type { Entry } from "@/lib/types";
 import ApiKeyBar from "./ApiKeyBar";
 import PrivacyBar from "./PrivacyBar";
+import AccountBar from "./AccountBar";
 import {
   clearOutcomeStudyEvents,
   getOutcomeStudyEvents,
@@ -72,6 +73,8 @@ export default function SettingsView({ entries, setEntries, apiKey, setApiKey }:
         </section>
 
         <PrivacyBar entries={entries} setEntries={setEntries} />
+
+        <AccountBar />
 
         <section className="rounded-2xl border border-border bg-card p-4" aria-labelledby="retention-title">
           <h2 id="retention-title" className="text-sm font-semibold">Data retention</h2>

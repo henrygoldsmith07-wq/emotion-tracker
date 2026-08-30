@@ -69,6 +69,22 @@ iterations) with passphrase verification and re-keying. Exports round-trip
 verified; delete-all verifies removal; opt-in retention windows purge with
 explicit confirmation. See [`docs/privacy/threat-model.md`](docs/privacy/threat-model.md).
 
+### Accounts & sync (optional)
+
+Sign in with Google to carry reflections between devices. This is off unless the
+deployment sets `DATABASE_URL` and Google credentials — without them Reflect has
+no sign-in button, no accounts and nothing server-side, exactly as before.
+
+When it is on, **the server stores ciphertext it cannot read**. A snapshot is
+sealed on the device with your vault passphrase (the same AES-GCM + PBKDF2 vault
+the app already uses) before upload; the passphrase is never transmitted, and
+the sync route refuses any payload that is not a sealed blob. Nothing uploads
+automatically — only when you press *Upload this device*.
+
+The trade is stated plainly because it is real: the server learns your email
+address and when you last uploaded, and **if you lose the passphrase the synced
+copy is unrecoverable by anyone**.
+
 ## Trust infrastructure
 
 Measured on-device and shown consumer-first ("How reliable is Reflect?") with
