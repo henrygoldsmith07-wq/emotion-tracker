@@ -19,8 +19,10 @@ interface Props {
   onCompleteEntry: (id: string, summary: ReflectionSummary, generation?: import("@/lib/types").GenerationMetadata) => void;
   onUpdateFollowUp?: (id: string, at: string | null, note: string | null) => void;
   onSaveReview?: (id: string, patch: Partial<LongitudinalReview>) => void;
-  onSavePrediction?: (id: string, patch: Partial<Pick<PredictionRecord, "statement" | "confidence" | "direction" | "contextTag" | "targetOutcome" | "windowEndsAt" | "resolutionRule">>) => void;
+  onSavePrediction?: (id: string, patch: Partial<Pick<PredictionRecord, "statement" | "confidence" | "direction" | "contextTag" | "targetOutcome" | "windowEndsAt" | "resolutionRule" | "studyArm">>) => void;
   onResolvePrediction?: (id: string, outcome: PredictionOutcome, notes?: string | null) => void;
+  /** Arm-B study participants: outcomes recorded, personal feedback hidden. */
+  calibrationFeedbackDisabled?: boolean;
   onClearReview?: (id: string) => void;
   onDismissPattern?: (bias: BiasFlag) => void;
   onError: (message: string) => void;
@@ -41,6 +43,7 @@ export default function ReflectionSession({
   onSaveReview,
   onSavePrediction,
   onResolvePrediction,
+  calibrationFeedbackDisabled = false,
   onClearReview,
   onDismissPattern,
   onError,
@@ -254,6 +257,8 @@ export default function ReflectionSession({
                 prediction={entry.prediction ?? null}
                 corrections={corrections}
                 allEntries={entries}
+                withdrawnCount={entry.predictionHistory?.length ?? 0}
+                calibrationFeedbackDisabled={calibrationFeedbackDisabled}
                 onFollowUp={
                   onUpdateFollowUp
                     ? (at, note) => onUpdateFollowUp(entry.id, at, note)

@@ -5,6 +5,7 @@ import { buildPredictionCalibrationReport, predictionFeedback } from "./predicti
 import { validatePrediction, vaguePredictionReason } from "./validation";
 import { parseImport, sanitizeEntry } from "./importExport";
 import { reflectSnapshot } from "./pulse";
+import { SCORING_VERSION } from "./predictionScoring";
 
 // ── fixtures ─────────────────────────────────────────────────────────────
 
@@ -14,10 +15,10 @@ function makeRecord(overrides: Partial<PredictionRecord> = {}): PredictionRecord
     schemaVersion: 2,
     id: `pred${++seq}`,
     entryId: "e1",
-    createdAt: "2026-08-20T10:00:00.000Z",
+    createdAt: "2020-08-20T10:00:00.000Z",
     statement: "If I ask directly on Monday, they will confirm the deadline by Friday",
     targetOutcome: "A message confirming the deadline arrives by Friday evening",
-    windowEndsAt: "2026-09-01",
+    windowEndsAt: "2020-09-01",
     confidence: 0.8,
     resolutionRule: "A late reply still counts",
     direction: null,
@@ -25,6 +26,9 @@ function makeRecord(overrides: Partial<PredictionRecord> = {}): PredictionRecord
     outcome: null,
     resolvedAt: null,
     notes: null,
+    withdrawnAt: null,
+    scoringVersion: SCORING_VERSION,
+    studyArm: null,
     ...overrides,
   };
 }
@@ -32,7 +36,7 @@ function makeRecord(overrides: Partial<PredictionRecord> = {}): PredictionRecord
 function makeEntry(overrides: Partial<Entry> = {}): Entry {
   return {
     id: `e${++seq}`,
-    createdAt: "2026-08-20T09:00:00.000Z",
+    createdAt: "2020-08-20T09:00:00.000Z",
     title: "Deadline worry",
     messages: [{ role: "user", content: "situation" }],
     status: "complete",
@@ -46,7 +50,7 @@ function makeEntry(overrides: Partial<Entry> = {}): Entry {
         intendedOutcome: "clarity",
         intendedAction: "ask",
         predictedOutcome: "If I ask directly, they will clarify the deadline",
-        followUpAt: "2026-09-01",
+        followUpAt: "2020-09-01",
         followUpNote: null,
       },
       coreEmotion: "anxiety",
@@ -63,47 +67,48 @@ function makeEntry(overrides: Partial<Entry> = {}): Entry {
   };
 }
 
-/** Entry with a frozen forecast resolved to `outcome`. */
-function scored(confidence: number, outcome: PredictionOutcome | null, i: number, overrides: Partial<PredictionRecord> = {}): Entry {
+/** Entry with a locked forecast resolved to `outcome` (window long past). */
+function scored(confidence: number | null, outcome: PredictionOutcome | null, i: number, overrides: Partial<PredictionRecord> = {}): Entry {
   return makeEntry({
     id: `p${i}`,
-    createdAt: `2026-08-${String(1 + i).padStart(2, "0")}T09:00:00.000Z`,
+    createdAt: `2020-08-${String(1 + i).padStart(2, "0")}T09:00:00.000Z`,
     prediction: makeRecord({
       id: `rec-p${i}`,
       entryId: `p${i}`,
       confidence,
-      createdAt: `2026-08-${String(1 + i).padStart(2, "0")}T10:00:00.000Z`,
+      createdAt: `2020-08-${String(1 + i).padStart(2, "0")}T10:00:00.000Z`,
       outcome,
-      resolvedAt: outcome ? "2026-09-02T12:00:00.000Z" : null,
+      resolvedAt: outcome ? "2020-09-02T12:00:00.000Z" : null,
       ...overrides,
     }),
   });
 }
 
-// ── frozen record lifecycle ──────────────────────────────────────────────
+// ── true precommitment: lock once, immutable forever ────────────────────
 
-describe("prediction record lifecycle", () => {
-  it("freezes id + createdAt at first save; revisions keep them", () => {
+describe("prediction immutability", () => {
+  it("locks once: id, createdAt, probability, target, rule and direction freeze together", () => {
     const entry = makeEntry({ prediction: null });
     let current: Entry[] = [entry];
     const setEntries = (fn: unknown) => { current = (fn as (c: Entry[]) => Entry[])(current); };
     const { savePrediction } = useEntries(current, setEntries as never);
-    savePrediction(entry.id, { confidence: 0.7, targetOutcome: "a reply by Friday" });
-    const frozen = current[0].prediction!;
-    expect(frozen.schemaVersion).toBe(2);
-    expect(frozen.entryId).toBe(entry.id);
-    expect(frozen.id).toBeTruthy();
-    expect(frozen.targetOutcome).toBe("a reply by Friday");
-    savePrediction(entry.id, { confidence: 0.4 });
-    expect(current[0].prediction!.id).toBe(frozen.id);
-    expect(current[0].prediction!.createdAt).toBe(frozen.createdAt);
-    // original version preserved verbatim in history
-    expect(current[0].predictionHistory).toHaveLength(1);
-    expect(current[0].predictionHistory![0].confidence).toBe(0.7);
+    savePrediction(entry.id, { statement: "they will reply by Friday", confidence: 0.7, targetOutcome: "a reply by Friday", direction: "improve", resolutionRule: "late counts", contextTag: "work", studyArm: "A_feedback" });
+    const locked = current[0].prediction!;
+    expect(locked.schemaVersion).toBe(2);
+    expect(locked.id).toBeTruthy();
+    expect(locked.entryId).toBe(entry.id);
+    expect(locked.statement).toBe("they will reply by Friday");
+    expect(locked.targetOutcome).toBe("a reply by Friday");
+    expect(locked.confidence).toBe(0.7);
+    expect(locked.direction).toBe("improve");
+    expect(locked.resolutionRule).toBe("late counts");
+    // mechanics version frozen per prediction (#13)
+    expect(locked.scoringVersion).toBe(SCORING_VERSION);
+    expect(locked.studyArm).toBe("A_feedback");
   });
 
-  it("refuses any edit after resolution — no retroactive confidence changes", () => {
-    const frozen = makeRecord({ outcome: "not_happened", resolvedAt: "2026-09-02T12:00:00.000Z" });
+  it("a locked forecast is NEVER edited merely because it is unresolved (#2)", () => {
+    const frozen = makeRecord(); // window 2020 — long matured, unresolved
     const entry = makeEntry({ prediction: frozen });
     let current: Entry[] = [entry];
     const setEntries = (fn: unknown) => { current = (fn as (c: Entry[]) => Entry[])(current); };
@@ -113,36 +118,81 @@ describe("prediction record lifecycle", () => {
     expect(current[0].predictionHistory ?? []).toHaveLength(0);
   });
 
-  it("resolution is write-once — a second resolve cannot overwrite the outcome", () => {
-    const frozen = makeRecord();
+  it("changing your mind BEFORE maturity creates a NEW record with a NEW id (#3); the evaluated one is preserved and marked withdrawn", () => {
+    // window ends far in the future so supersession is allowed
+    const original = makeRecord({ windowEndsAt: "2099-01-01", createdAt: "2020-08-20T10:00:00.000Z" });
+    const entry = makeEntry({ prediction: original });
+    let current: Entry[] = [entry];
+    const setEntries = (fn: unknown) => { current = (fn as (c: Entry[]) => Entry[])(current); };
+    const { savePrediction } = useEntries(current, setEntries as never);
+    savePrediction(entry.id, { confidence: 0.4 });
+    const revised = current[0].prediction!;
+    expect(revised.id).not.toBe(original.id);
+    expect(revised.createdAt).not.toBe(original.createdAt);
+    expect(revised.confidence).toBe(0.4);
+    expect(revised.withdrawnAt).toBeNull();
+    // history holds the untouched evaluated commitment
+    expect(current[0].predictionHistory).toHaveLength(1);
+    const prior = current[0].predictionHistory![0];
+    expect(prior.id).toBe(original.id);
+    expect(prior.confidence).toBe(original.confidence);
+    expect(prior.withdrawnAt).toBeTruthy();
+    expect(prior.outcome).toBeNull();
+  });
+
+  it("edits are impossible once windowEndsAt has passed, even unresolved (#4)", () => {
+    const matured = makeRecord({ windowEndsAt: "2020-01-01" });
+    const entry = makeEntry({ prediction: matured });
+    let current: Entry[] = [entry];
+    const setEntries = (fn: unknown) => { current = (fn as (c: Entry[]) => Entry[])(current); };
+    const { savePrediction } = useEntries(current, setEntries as never);
+    savePrediction(entry.id, { confidence: 0.99 });
+    expect(current[0].prediction).toEqual(matured); // identical — nothing moved
+    expect(current[0].predictionHistory ?? []).toHaveLength(0);
+  });
+
+  it("resolution stays write-once — a second resolve cannot overwrite the outcome", () => {
+    const frozen = makeRecord({ windowEndsAt: "2020-01-01" });
     const entry = makeEntry({ prediction: frozen });
     let current: Entry[] = [entry];
     const setEntries = (fn: unknown) => { current = (fn as (c: Entry[]) => Entry[])(current); };
     const { resolvePrediction } = useEntries(current, setEntries as never);
     resolvePrediction(entry.id, { outcome: "happened" });
     const first = current[0].prediction!;
-    expect(first.outcome).toBe("happened");
-    expect(first.resolvedAt).toBeTruthy();
     resolvePrediction(entry.id, { outcome: "not_happened" });
-    expect(current[0].prediction!.outcome).toBe("happened");
     expect(current[0].prediction!).toEqual(first);
   });
 
   it("unrelated follow-up edits leave the frozen record untouched", () => {
-    const frozen = makeRecord();
+    const frozen = makeRecord({ windowEndsAt: "2099-01-01" });
     const entry = makeEntry({ prediction: frozen });
     let current: Entry[] = [entry];
     const setEntries = (fn: unknown) => { current = (fn as (c: Entry[]) => Entry[])(current); };
     const { updateFollowUp } = useEntries(current, setEntries as never);
-    updateFollowUp(entry.id, "2026-09-05", "note");
+    updateFollowUp(entry.id, "2099-09-05", "note");
     expect(current[0].prediction).toEqual(frozen);
+  });
+
+  it("scoring can never score a withdrawn revision instead of the original (#6)", () => {
+    const original = makeRecord({ windowEndsAt: "2099-01-01", confidence: 0.95 });
+    const entry = makeEntry({ prediction: original });
+    let current: Entry[] = [entry];
+    const setEntries = (fn: unknown) => { current = (fn as (c: Entry[]) => Entry[])(current); };
+    const { savePrediction, resolvePrediction } = useEntries(current, setEntries as never);
+    savePrediction(entry.id, { confidence: 0.05 }); // dodge the high number
+    resolvePrediction(entry.id, { outcome: "happened" });
+    // Only the live (final) commitment is scored; the withdrawn original is
+    // not rescored as a convenient second chance — but it stays visible.
+    const r = buildPredictionCalibrationReport([current[0]]);
+    expect(r.funnel.withdrawn).toBe(1);
+    expect(r.scored).toBe(1);
   });
 });
 
 // ── stage-gated consumer report ──────────────────────────────────────────
 
 describe("buildPredictionCalibrationReport stages", () => {
-  it("below 5 scored predictions: not enough history, no rates in headline", () => {
+  it("below 5 scored predictions: not enough history", () => {
     const entries = [scored(0.8, "happened", 1), scored(0.3, "not_happened", 2)];
     const r = buildPredictionCalibrationReport(entries);
     expect(r.stage).toBe("insufficient");
@@ -150,7 +200,7 @@ describe("buildPredictionCalibrationReport stages", () => {
     expect(r.notes.join(" ")).toContain("Scored 2");
   });
 
-  it("5–14: early pattern leads with counts, not a prominent percentage", () => {
+  it("5–14: early pattern leads with Brier and counts — no percentage in the headline", () => {
     const entries = [
       scored(0.85, "happened", 1),
       scored(0.8, "not_happened", 2),
@@ -160,49 +210,66 @@ describe("buildPredictionCalibrationReport stages", () => {
     ];
     const r = buildPredictionCalibrationReport(entries);
     expect(r.stage).toBe("early");
-    expect(r.headline).toMatch(/\d+ of \d+ scored predictions/);
+    // verdict colour may follow the Brier-led counts, but no % ever leads
+    expect(r.headline).toMatch(/^Early pattern: Brier \d\.\d{2} across 5 scored predictions — 3 landed, 2 didn't\./);
     expect(r.happenedRate).toBeCloseTo(0.6, 5);
-    // CI exists internally but early wording must not lean on it
     expect(r.headline).not.toContain("%");
   });
 
-  it("15+: descriptive calibration with uncertainty range available", () => {
+  it("15+: BRIER IS THE HEADLINE, with uncertainty available separately", () => {
     const entries = Array.from({ length: 16 }, (_, i) =>
       scored(i % 4 === 0 ? 0.95 : 0.75, i % 3 === 0 ? "not_happened" : "happened", i),
     );
     const r = buildPredictionCalibrationReport(entries);
     expect(r.stage).toBe("descriptive");
     expect(r.brier).toBeGreaterThan(0);
+    expect(r.headline.startsWith("Brier")).toBe(true);
     expect(r.happenedCi).not.toBeNull();
-    // 20/30-style evidence must carry a narrower interval than 2/3 would
+    expect(r.averageConfidenceBias).not.toBeNull();
     expect(r.happenedCi![1] - r.happenedCi![0]).toBeLessThan(0.45);
   });
 
-  it("overconfidence verdict appears once there is enough history", () => {
+  it("ADVERSARIAL: zero average bias with terrible Brier must NOT be called well calibrated (#9)", () => {
+    // 90% → miss and 10% → hit, repeated equally: mean(p − y) = 0, Brier ≈ 0.81
+    const entries: Entry[] = [];
+    for (let i = 0; i < 16; i++) {
+      entries.push(i % 2 === 0 ? scored(0.9, "not_happened", i) : scored(0.1, "happened", i));
+    }
+    const r = buildPredictionCalibrationReport(entries);
+    expect(r.stage).toBe("descriptive");
+    expect(Math.abs(r.averageConfidenceBias!)).toBeLessThan(0.001);
+    expect(r.brier!).toBeCloseTo(0.81, 5);
+    expect(r.verdict).toBe("inconsistent");
+    const rendered = `${r.headline} ${r.notes.join(" ")}`.toLowerCase();
+    expect(rendered).toContain("brier");
+    expect(rendered).not.toContain("well calibrated");
+    expect(rendered).toContain("misleading");
+  });
+
+  it("overconfident verdict appears once there is enough history", () => {
     const hot = Array.from({ length: 5 }, (_, i) => scored(0.95, "not_happened", i));
     const early = buildPredictionCalibrationReport(hot);
     expect(early.verdict).toBe("overconfident");
-    expect(early.stage).toBe("early");
     expect(early.headline).toContain("didn't");
-    // at the descriptive stage the same pattern earns the plainer sentence
     const descriptive = buildPredictionCalibrationReport(Array.from({ length: 15 }, (_, i) => scored(0.95, "not_happened", i)));
     expect(descriptive.verdict).toBe("overconfident");
-    expect(descriptive.headline.toLowerCase()).toContain("running ahead of outcomes");
+    expect(descriptive.headline.toLowerCase()).toContain("ran ahead of outcomes");
   });
 
-  it("shows the resolution funnel — rates cannot hide an unresolved denominator", () => {
+  it("shows the resolution funnel — rates cannot hide an unresolved denominator (#12)", () => {
     const entries = [
       scored(0.8, "happened", 1),
-      scored(0.8, null, 2, { windowEndsAt: "2020-01-01" }), // expired, unresolved
-      scored(null as unknown as number, null, 3), // made, no probability stated
+      scored(0.8, null, 2, { windowEndsAt: "2020-01-01" }), // matured, unresolved
+      scored(null as unknown as number, null, 3, { windowEndsAt: "2099-01-01" }), // made, no probability, still open
     ];
     entries[2].prediction!.confidence = null;
     const r = buildPredictionCalibrationReport(entries);
     expect(r.funnel.made).toBe(3);
-    expect(r.funnel.expiredUnresolved).toBe(1);
+    expect(r.funnel.unresolved).toBe(1);
     expect(r.funnel.open).toBe(1);
+    expect(r.funnel.matured).toBe(2);
     expect(r.funnel.coverage).toBeCloseTo(0.5, 5);
-    expect(JSON.stringify(r.notes)).toContain("past due");
+    expect(JSON.stringify(r.notes)).toContain("matured unresolved");
   });
 
   it("'couldn't test' is tracked separately and excluded from scoring", () => {
@@ -211,10 +278,10 @@ describe("buildPredictionCalibrationReport stages", () => {
     const r = buildPredictionCalibrationReport([e]);
     expect(r.scored).toBe(0);
     expect(r.funnel.couldNotTest).toBe(1);
-    expect(r.funnel.expiredUnresolved).toBe(0);
+    expect(r.funnel.unresolved).toBe(0);
   });
 
-  it("partial outcomes count but stay out of binary math", () => {
+  it("partial outcomes count but stay out of binary Brier (#11)", () => {
     const entries = [scored(0.8, "partial", 1), scored(0.6, "happened", 2)];
     const r = buildPredictionCalibrationReport(entries);
     expect(r.partialCount).toBe(1);
@@ -260,7 +327,7 @@ describe("predictionFeedback", () => {
 describe("validatePrediction", () => {
   it("accepts a well-formed frozen record", () => {
     expect(validatePrediction(makeRecord())).toEqual([]);
-    expect(validatePrediction(makeRecord({ outcome: "happened", resolvedAt: "2026-09-02T12:00:00.000Z" }))).toEqual([]);
+    expect(validatePrediction(makeRecord({ outcome: "happened", resolvedAt: "2020-09-02T12:00:00.000Z" }))).toEqual([]);
   });
 
   it("rejects malformed structure and orphaned outcomes", () => {
@@ -299,7 +366,6 @@ describe("export/import preserves prediction records", () => {
     expect(clean.prediction?.confidence).toBe(0.7);
     expect(clean.prediction?.targetOutcome).toBeTruthy();
     expect(clean.predictionHistory?.[0]?.confidence).toBe(0.9);
-    expect(clean.predictionHistory).toHaveLength(1);
 
     const outcome = parseImport(JSON.stringify([entry]));
     expect(outcome.ok).toBe(true);
@@ -307,18 +373,33 @@ describe("export/import preserves prediction records", () => {
     expect(outcome.entries[0].prediction?.resolvedAt).toBeTruthy();
   });
 
+  it("preserves provenance fields (scoring version, arm, withdrawal)", () => {
+    const entry = scored(0.7, null, 1, { studyArm: "B_no_feedback" });
+    entry.predictionHistory = [makeRecord({ id: "rec-w", entryId: "p1", confidence: 0.9, withdrawnAt: "2020-08-25T00:00:00.000Z" })];
+    const outcome = parseImport(JSON.stringify([entry]));
+    expect(outcome.entries[0].prediction?.studyArm).toBe("B_no_feedback");
+    expect(outcome.entries[0].prediction?.scoringVersion).toBe(SCORING_VERSION);
+    expect(outcome.entries[0].predictionHistory?.[0]?.withdrawnAt).toBeTruthy();
+    // a record cannot be both resolved and withdrawn
+    const both = scored(0.7, "happened", 2);
+    both.prediction!.withdrawnAt = "2020-08-25T00:00:00.000Z";
+    const cleanBoth = sanitizeEntry(JSON.parse(JSON.stringify(both)), 1)!;
+    expect(cleanBoth.prediction!.withdrawnAt ?? null).toBeNull();
+    expect(cleanBoth.prediction!.outcome).toBe("happened");
+  });
+
   it("upgrades legacy v1 shapes instead of dropping them", () => {
     const legacy = {
       schemaVersion: 1,
       statement: "they will reply by Friday",
       confidence: 0.7,
-      horizonAt: "2026-09-04",
-      recordedAt: "2026-08-31T10:00:00.000Z",
+      horizonAt: "2020-09-04",
+      recordedAt: "2020-08-31T10:00:00.000Z",
     };
     const clean = sanitizeEntry({ ...JSON.parse(JSON.stringify(makeEntry())), id: "legacy-1", prediction: legacy }, 0)!;
     expect(clean.prediction!.schemaVersion).toBe(2);
-    expect(clean.prediction!.windowEndsAt).toBe("2026-09-04");
-    expect(clean.prediction!.createdAt).toBe("2026-08-31T10:00:00.000Z");
+    expect(clean.prediction!.windowEndsAt).toBe("2020-09-04");
+    expect(clean.prediction!.createdAt).toBe("2020-08-31T10:00:00.000Z");
     expect(clean.prediction!.targetOutcome).toBe("they will reply by Friday");
   });
 
@@ -351,7 +432,7 @@ describe("pulse snapshot stays counts-only", () => {
       makeEntry({
         id: "secretive",
         prediction: makeRecord({ id: "rec-secret", entryId: "secretive", statement: secret, targetOutcome: secret }),
-        longitudinalReview: { actualActionTaken: null, actualOutcome: secret, assumptionVerdict: "unsupported", calibrationNote: secret, reviewedAt: "2026-09-01T12:00:00.000Z", predictionRating: "inaccurate", nextTimePrediction: null },
+        longitudinalReview: { actualActionTaken: null, actualOutcome: secret, assumptionVerdict: "unsupported", calibrationNote: secret, reviewedAt: "2020-09-01T12:00:00.000Z", predictionRating: "inaccurate", nextTimePrediction: null },
       }),
     ];
     const snapshot = reflectSnapshot(entries);

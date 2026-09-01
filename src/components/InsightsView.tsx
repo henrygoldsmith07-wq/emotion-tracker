@@ -4,6 +4,7 @@ import type { Entry } from "@/lib/types";
 import type { Correction } from "@/lib/corrections";
 import { patternKey } from "@/lib/corrections";
 import { buildPredictionCalibrationReport } from "@/lib/predictionCalibration";
+import { calibrationFeedbackEnabled } from "@/lib/experiment";
 
 interface Props {
   entries: Entry[];
@@ -239,9 +240,10 @@ export default function InsightsView({ entries, onBack, corrections = [], onDism
           })()}
 
           {/* Personal prediction calibration — frozen forecasts vs outcomes.
-              Stage-gated wording; rates only appear with enough history and
-              carry uncertainty intervals at the descriptive stage. */}
-          {(() => {
+              Brier leads; average confidence bias is drift only; no positive
+              "well calibrated" claim exists. Hidden for enrolled arm-B
+              participants (outcomes still recorded and scored). */}
+          {calibrationFeedbackEnabled() && (() => {
             const report = buildPredictionCalibrationReport(entries);
             if (report.funnel.made === 0) return null;
             const pctText = (v: number | null) => (v == null ? "—" : `${Math.round(v * 100)}%`);
@@ -249,19 +251,35 @@ export default function InsightsView({ entries, onBack, corrections = [], onDism
               <div className="rounded-xl border border-border bg-card p-4">
                 <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted">Your prediction calibration</h3>
                 <p className="mt-1 text-xs text-muted">Your own precommitted forecasts vs what actually happened — scored separately from Reflect&apos;s interpretation quality.</p>
+                <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <div className="rounded-lg border border-border bg-background px-2.5 py-2 text-center">
+                    <p className="text-[10px] font-medium uppercase tracking-wide text-muted">Brier</p>
+                    <p className="mt-0.5 text-sm tabular-nums">{report.brier != null ? report.brier.toFixed(2) : "—"}</p>
+                  </div>
+                  <div className="rounded-lg border border-border bg-background px-2.5 py-2 text-center">
+                    <p className="text-[10px] font-medium uppercase tracking-wide text-muted">Confidence bias</p>
+                    <p className="mt-0.5 text-sm tabular-nums">{report.averageConfidenceBias != null ? `${report.averageConfidenceBias > 0 ? "+" : ""}${Math.round(report.averageConfidenceBias * 100)}%` : "—"}</p>
+                  </div>
+                  <div className="rounded-lg border border-border bg-background px-2.5 py-2 text-center">
+                    <p className="text-[10px] font-medium uppercase tracking-wide text-muted">Landed</p>
+                    <p className="mt-0.5 text-sm tabular-nums">{report.happenedRate != null ? pctText(report.happenedRate) : "—"}</p>
+                  </div>
+                  <div className="rounded-lg border border-border bg-background px-2.5 py-2 text-center">
+                    <p className="text-[10px] font-medium uppercase tracking-wide text-muted">Coverage</p>
+                    <p className="mt-0.5 text-sm tabular-nums">{report.funnel.coverage != null ? pctText(report.funnel.coverage) : "—"}</p>
+                  </div>
+                </div>
                 <p className="mt-2 text-sm leading-relaxed">{report.headline}</p>
-                {report.stage !== "insufficient" && report.happenedRate != null && (
+                {report.stage === "descriptive" && report.happenedCi && (
                   <p className="mt-1 text-xs text-muted">
-                    {report.scored} scored
-                    {report.stage === "descriptive" && report.happenedCi
-                      ? ` · landed ${pctText(report.happenedRate)} (95% plausible range ${Math.round(report.happenedCi[0] * 100)}–${Math.round(report.happenedCi[1] * 100)}%)`
-                      : ` · landed ${report.happenedRate === 1 ? "every time so far" : `${Math.round(report.happenedRate * 100)}%`} — early counts, small numbers`}
+                    Landed {pctText(report.happenedRate)} — 95% plausible range {Math.round(report.happenedCi[0] * 100)}–{Math.round(report.happenedCi[1] * 100)}%.
                   </p>
                 )}
-                {(report.funnel.made > report.scored || report.funnel.expiredUnresolved > 0 || report.funnel.open > 0) && (
+                {(report.funnel.made > report.scored || report.funnel.unresolved > 0 || report.funnel.open > 0 || report.funnel.withdrawn > 0) && (
                   <p className="mt-1 text-[11px] text-muted">
-                    {report.funnel.made} made · {report.funnel.open} open · {report.funnel.resolved} resolved{report.funnel.expiredUnresolved ? ` · ${report.funnel.expiredUnresolved} past due, unresolved` : ""}
-                    {report.funnel.coverage != null ? ` · coverage ${pctText(report.funnel.coverage)} of window-expired` : ""}
+                    {report.funnel.made} made · {report.funnel.open} open · {report.funnel.resolved} resolved · {report.funnel.unresolved} matured unresolved
+                    {report.funnel.withdrawn ? ` · ${report.funnel.withdrawn} withdrawn before maturity` : ""}
+                    {report.funnel.couldNotTest ? ` · ${report.funnel.couldNotTest} couldn't be tested` : ""}
                   </p>
                 )}
                 {report.negativeExpectation.note && (

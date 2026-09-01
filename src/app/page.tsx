@@ -11,6 +11,7 @@ import { automaticSearch } from "@/lib/search";
 import { isPulseOptIn, emitPulse } from "@/lib/pulse";
 import { patternKey, type Correction } from "@/lib/corrections";
 import { isOutcomeStudyOptIn, logOutcomeStudyEvent } from "@/lib/outcomeStudy";
+import { assignStudyArmIfEnrolled, calibrationFeedbackEnabled, type StudyArm } from "@/lib/experiment";
 import MainNav, { type MainView } from "@/components/MainNav";
 import HistoryView from "@/components/HistoryView";
 import PatternsView from "@/components/PatternsView";
@@ -91,17 +92,21 @@ export default function Home() {
     if (patch.actualOutcome && patch.assumptionVerdict && isOutcomeStudyOptIn()) logOutcomeStudyEvent({ type: "outcome_reviewed", mode: entries.find((entry) => entry.id === id)?.mode ?? "full", verdict: patch.assumptionVerdict });
   }
 
-  function handleSavePrediction(id: string, patch: Partial<Pick<PredictionRecord, "statement" | "confidence" | "direction" | "contextTag" | "targetOutcome" | "windowEndsAt" | "resolutionRule">>): void {
-    const isNew = !entries.find((entry) => entry.id === id)?.prediction;
-    savePrediction(id, patch);
-    // Study instrumentation (opt-in): forecast locked, with a stated probability?
-    if (isNew && isOutcomeStudyOptIn()) logOutcomeStudyEvent({ type: "prediction_locked", withProbability: typeof patch.confidence === "number" });
+  function handleSavePrediction(id: string, patch: Partial<Pick<PredictionRecord, "statement" | "confidence" | "direction" | "contextTag" | "targetOutcome" | "windowEndsAt" | "resolutionRule" | "studyArm">>): void {
+    const existing = entries.find((entry) => entry.id === id)?.prediction;
+    // Prospective experiment: opt-in participants are assigned once, at their
+    // first lock; the arm travels on every prediction record they lock.
+    const arm: StudyArm | null = existing ? null : assignStudyArmIfEnrolled(isOutcomeStudyOptIn());
+    savePrediction(id, arm ? { ...patch, studyArm: arm } : patch);
+    if (!existing && isOutcomeStudyOptIn()) logOutcomeStudyEvent({ type: "prediction_locked", withProbability: typeof patch.confidence === "number" });
   }
 
   function handleResolvePrediction(id: string, outcome: PredictionOutcome, notes?: string | null): void {
     resolvePrediction(id, { outcome, notes });
     if (isOutcomeStudyOptIn()) logOutcomeStudyEvent({ type: "prediction_resolved", predictionOutcome: outcome });
   }
+
+  const calibrationFeedbackDisabled = !calibrationFeedbackEnabled();
 
   function handleDismissCorrection(correction: Correction): void {
     setCorrections((current) => current.some((item) => item.key === correction.key) ? current : [...current, correction]);
@@ -141,7 +146,7 @@ export default function Home() {
           selectedEntry.reflectionEngine === "local" ? (
             <LocalReflection entry={selectedEntry} onAppendMessage={appendMessage} onComplete={(id, summary) => { handleCompleteEntry(id, summary); }} />
           ) : (
-          <ReflectionSession key={selectedEntry.id} entry={selectedEntry} entries={entries} corrections={corrections} apiKey={apiKey} onAppendMessage={appendMessage} onCompleteEntry={handleCompleteEntry} onUpdateFollowUp={handleUpdateFollowUp} onSaveReview={handleSaveReview} onSavePrediction={handleSavePrediction} onResolvePrediction={handleResolvePrediction} onClearReview={clearLongitudinalReview} onDismissPattern={handleDismissBias} onError={(message) => setToast({ message })} />
+          <ReflectionSession key={selectedEntry.id} entry={selectedEntry} entries={entries} corrections={corrections} apiKey={apiKey} onAppendMessage={appendMessage} onCompleteEntry={handleCompleteEntry} onUpdateFollowUp={handleUpdateFollowUp} onSaveReview={handleSaveReview} onSavePrediction={handleSavePrediction} onResolvePrediction={handleResolvePrediction} calibrationFeedbackDisabled={calibrationFeedbackDisabled} onClearReview={clearLongitudinalReview} onDismissPattern={handleDismissBias} onError={(message) => setToast({ message })} />
           )
         ) : creatingNew ? (
           <NewEntryForm initialMode={newMode} allowOffline onSubmit={handleStart} />

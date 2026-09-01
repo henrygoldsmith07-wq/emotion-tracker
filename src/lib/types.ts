@@ -113,6 +113,19 @@ export interface PredictionRecord {
   outcome: PredictionOutcome | null;
   resolvedAt: string | null;
   notes: string | null;
+  // ── immutability & provenance (additive, v2-compatible) ──
+  // Set when this commitment was REPLACED by a newer forecast before its
+  // window closed. Withdrawn records are never scored and never deleted —
+  // changing your mind cannot erase a commitment, only supersede it, and it
+  // becomes impossible once windowEndsAt has passed.
+  withdrawnAt?: string | null;
+  // Scoring/calibration mechanics version frozen at lock time
+  // (lib/predictionScoring.ts SCORING_VERSION). Later metric changes must
+  // branch on this instead of silently re-scoring old commitments.
+  scoringVersion?: number | null;
+  // Prospective experiment arm at lock time ("A_feedback" | "B_no_feedback"),
+  // assigned only for opt-in participants — see lib/experiment.ts.
+  studyArm?: string | null;
 }
 
 export interface LongitudinalReview {

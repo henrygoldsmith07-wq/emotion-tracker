@@ -1,10 +1,12 @@
 import { describe, it, expect } from "vitest";
-import type { Entry } from "./types";
+import type { Entry, PredictionRecord } from "./types";
 import {
+  averageConfidenceBias,
   binaryPairs,
   brierScore,
   brierTrajectory,
   bandCalibration,
+  collectWithdrawn,
   discrimination,
   normalizePredictionRecord,
   ratingToOutcome,
@@ -41,6 +43,24 @@ describe("brierScore", () => {
 
   it("is null with no scored pairs", () => {
     expect(brierScore([])).toBeNull();
+  });
+});
+
+// ── averageConfidenceBias is drift, not quality (#8/#9) ──────────────────
+
+describe("averageConfidenceBias", () => {
+  it("computes mean(p − outcome)", () => {
+    expect(averageConfidenceBias([{ id: "a", p: 0.7, y: 1 }, { id: "b", p: 0.7, y: 0 }])).toBeCloseTo(0.2, 6);
+    expect(averageConfidenceBias([])).toBeNull();
+  });
+
+  it("the adversarial fixture averages to zero while being terrible", () => {
+    const pairs = [
+      ...Array.from({ length: 8 }, (_, i) => ({ id: `m${i}`, p: 0.9, y: 0 as const })),
+      ...Array.from({ length: 8 }, (_, i) => ({ id: `h${i}`, p: 0.1, y: 1 as const })),
+    ];
+    expect(Math.abs(averageConfidenceBias(pairs)!)).toBeLessThan(0.001);
+    expect(brierScore(pairs)!).toBeCloseTo(0.81, 5); // Brier catches what bias hides
   });
 });
 
@@ -94,28 +114,34 @@ describe("bandCalibration", () => {
 // ── funnel & coverage (self-selection honesty) ───────────────────────────
 
 describe("resolutionFunnel", () => {
-  it("counts made / resolved / expired-unresolved / open and derives coverage", () => {
-    const rec = (over: Record<string, unknown>) => ({
-      schemaVersion: 2, id: "x", entryId: "x", createdAt: "2026-08-01T00:00:00.000Z",
-      statement: "s", targetOutcome: "s", windowEndsAt: "2026-09-01",
+  it("counts made / matured / resolved / unresolved / withdrawn and derives coverage (#12)", () => {
+    const rec = (over: Record<string, unknown>): PredictionRecord => ({
+      schemaVersion: 2, id: "x", entryId: "x", createdAt: "2020-08-01T00:00:00.000Z",
+      statement: "s", targetOutcome: "s", windowEndsAt: "2020-09-01",
       confidence: 0.7, resolutionRule: null, direction: null, contextTag: null,
       outcome: null, resolvedAt: null, notes: null, ...over,
     });
     const entries: Entry[] = [
-      entryWithPrediction("resolved", rec({ outcome: "happened", resolvedAt: "2026-09-02T00:00:00.000Z" })),
-      entryWithPrediction("partial", rec({ outcome: "partial", resolvedAt: "2026-09-02T00:00:00.000Z" })),
+      entryWithPrediction("resolved", rec({ outcome: "happened", resolvedAt: "2020-09-02T00:00:00.000Z" })),
+      entryWithPrediction("partial", rec({ outcome: "partial", resolvedAt: "2020-09-02T00:00:00.000Z" })),
       entryWithPrediction("expired", rec({ windowEndsAt: "2020-01-01" })),
       entryWithPrediction("open", rec({ windowEndsAt: "2099-01-01" })),
       entryWithPrediction("noprob", rec({ confidence: null, windowEndsAt: "2099-01-01" })),
+      // a superseded commitment: live record replaced pre-maturity
+      entryWithPrediction("superseded", rec({ id: "v2-live", confidence: 0.5, windowEndsAt: "2099-01-01" }), {
+        predictionHistory: [rec({ id: "old-1", confidence: 0.95, withdrawnAt: "2020-08-05T00:00:00.000Z" }) as PredictionRecord],
+      }),
     ];
-    const f = resolutionFunnel(entries, new Date("2026-09-10T00:00:00.000Z"));
-    expect(f.made).toBe(5);
-    expect(f.withStatedProbability).toBe(4);
+    const f = resolutionFunnel(entries, new Date("2020-09-10T00:00:00.000Z"));
+    expect(f.made).toBe(7); // 6 live commitments + 1 withdrawn — withdrawal cannot shrink the denominator
+    expect(f.withdrawn).toBe(1);
+    expect(f.withStatedProbability).toBe(5);
     expect(f.resolved).toBe(2);
     expect(f.partial).toBe(1);
-    expect(f.expiredUnresolved).toBe(1);
-    expect(f.open).toBe(2);
-    expect(f.coverage).toBeCloseTo(2 / 3, 5); // 2 resolved ÷ (2 + 1 past-window)
+    expect(f.unresolved).toBe(1);
+    expect(f.open).toBe(3);
+    expect(f.matured).toBe(3);
+    expect(f.coverage).toBeCloseTo(2 / 3, 5); // resolved ÷ matured
   });
 
   it("legacy ratings map onto outcomes; not_testable stays unresolved", () => {
@@ -123,6 +149,37 @@ describe("resolutionFunnel", () => {
     expect(ratingToOutcome("inaccurate")).toBe("not_happened");
     expect(ratingToOutcome("partial")).toBe("partial");
     expect(ratingToOutcome("not_testable")).toBeNull();
+  });
+});
+
+// ── withdrawn records: visible, counted, never scored (#6) ──────────────
+
+describe("collectWithdrawn", () => {
+  const rec = (over: Record<string, unknown>): PredictionRecord => ({
+    schemaVersion: 2, id: "x", entryId: "e", createdAt: "2020-08-01T00:00:00.000Z",
+    statement: "s", targetOutcome: "s", windowEndsAt: "2020-09-01",
+    confidence: 0.7, resolutionRule: null, direction: null, contextTag: null,
+    outcome: null, resolvedAt: null, notes: null, ...over,
+  });
+
+  it("keeps pre-maturity withdrawals and drops forged post-maturity ones", () => {
+    const good = entryWithPrediction("good", rec({}), {
+      predictionHistory: [rec({ id: "w1", withdrawnAt: "2020-08-15T00:00:00.000Z" })],
+    });
+    const forged = entryWithPrediction("forged", rec({}), {
+      predictionHistory: [rec({ id: "w2", withdrawnAt: "2020-10-15T00:00:00.000Z" })], // after window end
+    });
+    const kept = collectWithdrawn([good, forged]);
+    expect(kept.map((k) => k.record.id)).toEqual(["w1"]);
+  });
+
+  it("withdrawn commitments never enter binary scoring", () => {
+    const e = entryWithPrediction("live", rec({ confidence: 0.9, outcome: "not_happened", resolvedAt: "2020-09-02T00:00:00.000Z" }), {
+      predictionHistory: [rec({ id: "w1", confidence: 0.95, withdrawnAt: "2020-08-15T00:00:00.000Z", outcome: "happened", resolvedAt: "2020-09-02T00:00:00.000Z" })],
+    });
+    const pairs = binaryPairs([e]);
+    expect(pairs.map((p) => p.id)).toEqual(["live"]); // only the live record scores
+    expect(pairs[0].p).toBeCloseTo(0.9, 6);
   });
 });
 

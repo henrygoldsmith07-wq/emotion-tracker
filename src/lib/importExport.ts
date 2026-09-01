@@ -131,6 +131,9 @@ function sanitizePrediction(raw: unknown, entryId: string, fallbackDate: string)
   // dropped entirely — never store an outcome that looks scored but isn't.
   const resolvedAt = typeof p.resolvedAt === "string" && validDate(p.resolvedAt) ? p.resolvedAt : null;
   const outcome: PredictionOutcome | null = rawOutcome && resolvedAt ? rawOutcome : null;
+  // Withdrawal must be a real timestamp, and can only be honoured when it is
+  // not obviously forged AFTER maturity (scoring drops such rows anyway).
+  const withdrawnAt = typeof p.withdrawnAt === "string" && validDate(p.withdrawnAt) ? p.withdrawnAt : null;
   return {
     schemaVersion: 2,
     id: typeof p.id === "string" && p.id.trim() ? p.id.slice(0, 120) : `${entryId}-pred`,
@@ -146,6 +149,12 @@ function sanitizePrediction(raw: unknown, entryId: string, fallbackDate: string)
     outcome,
     resolvedAt: outcome ? resolvedAt : null,
     notes: typeof p.notes === "string" ? p.notes.slice(0, MAX_MESSAGE_CHARS) : null,
+    withdrawnAt: outcome && withdrawnAt ? null : withdrawnAt, // a record cannot be both resolved and withdrawn
+    scoringVersion:
+      typeof p.scoringVersion === "number" && Number.isFinite(p.scoringVersion) && p.scoringVersion >= 1
+        ? Math.floor(p.scoringVersion)
+        : null,
+    studyArm: p.studyArm === "A_feedback" || p.studyArm === "B_no_feedback" ? p.studyArm : null,
   };
 }
 

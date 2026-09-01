@@ -1,4 +1,5 @@
 import type { Entry, LongitudinalReview, Message, PredictionDirection, PredictionOutcome, PredictionRecord, ReflectionMode, ReflectionSummary } from "./types";
+import { SCORING_VERSION } from "./predictionScoring";
 
 type SetEntries = (value: Entry[] | ((current: Entry[]) => Entry[])) => void;
 
@@ -65,39 +66,84 @@ export function useEntries(entries: Entry[], setEntries: SetEntries) {
     );
   }
 
+  function parseDay(s: string | null | undefined): number {
+    const t = s ? new Date(s).getTime() : NaN;
+    return Number.isNaN(t) ? Infinity : t; // no window ⇒ treated as far future, never "matured"
+  }
+
   /**
-   * Lock or revise the prediction record. The FIRST save freezes the record:
-   * id, createdAt, statement and confidence are written once. A later save
-   * BEFORE resolution archives the previous version into predictionHistory
-   * (append-only) — the original is never rewritten in place. After
-   * resolution the record is immutable; edits are refused outright.
+   * Lock a forecast, or supersede one. Immutability rules (deliberate):
+   * - The FIRST save is the explicit lock — statement, target outcome,
+   *   probability, window end, resolution rule and direction freeze there.
+   * - A locked record is NEVER edited or overwritten, whether resolved or not.
+   * - Changing your mind BEFORE windowEndsAt creates a NEW PredictionRecord
+   *   with a NEW id; the earlier commitment moves to predictionHistory with
+   *   withdrawnAt set — still counted as made, never scored, never deleted.
+   * - Past the window end (or after resolution) nothing can change at all:
+   *   a maturing forecast cannot be dodged by withdrawing it late.
    */
   function savePrediction(
     id: string,
-    patch: Partial<Pick<PredictionRecord, "statement" | "confidence" | "direction" | "contextTag" | "targetOutcome" | "windowEndsAt" | "resolutionRule">>,
+    patch: Partial<Pick<PredictionRecord, "statement" | "confidence" | "direction" | "contextTag" | "targetOutcome" | "windowEndsAt" | "resolutionRule" | "studyArm">>,
   ) {
     setEntries((current) =>
       current.map((e) => {
         if (e.id !== id) return e;
-        // Frozen means frozen: no post-resolution edits, not even revisions.
-        if (e.prediction?.resolvedAt) return e;
+        const cur = e.prediction;
+        const nowIso = new Date().toISOString();
+
+        if (!cur) {
+          // ── LOCK ──
+          const next: PredictionRecord = {
+            schemaVersion: 2,
+            id: newId(),
+            entryId: e.id,
+            createdAt: nowIso,
+            statement: (patch.statement ?? e.summary?.trace.predictedOutcome ?? "").trim(),
+            targetOutcome: (patch.targetOutcome ?? "").trim() || (patch.statement ?? e.summary?.trace.predictedOutcome ?? "").trim(),
+            windowEndsAt: patch.windowEndsAt !== undefined ? patch.windowEndsAt : (e.summary?.trace.followUpAt ?? null),
+            confidence: patch.confidence !== undefined ? patch.confidence : null,
+            resolutionRule: patch.resolutionRule !== undefined ? patch.resolutionRule : null,
+            direction: (patch.direction ?? null) as PredictionDirection | null,
+            contextTag: patch.contextTag !== undefined ? patch.contextTag : null,
+            outcome: null,
+            resolvedAt: null,
+            notes: null,
+            withdrawnAt: null,
+            scoringVersion: SCORING_VERSION,
+            studyArm: patch.studyArm ?? null,
+          };
+          if (!next.statement || !next.targetOutcome) return e; // a lock without content is not a lock
+          return { ...e, prediction: next };
+        }
+
+        // ── immutability guards ──
+        if (cur.resolvedAt) return e;
+        if (parseDay(cur.windowEndsAt) <= Date.now()) return e;
+
+        // ── CHANGE OF MIND → new record, old one preserved & withdrawn ──
+        const statement = (patch.statement ?? cur.statement).trim();
+        const targetOutcome = (patch.targetOutcome ?? cur.targetOutcome).trim();
+        if (!statement || !targetOutcome) return e;
+        const withdrawn: PredictionRecord = { ...cur, withdrawnAt: nowIso };
         const next: PredictionRecord = {
-          schemaVersion: 2,
-          id: e.prediction?.id ?? newId(),
-          entryId: e.id,
-          createdAt: e.prediction?.createdAt ?? new Date().toISOString(),
-          statement: (patch.statement ?? e.prediction?.statement ?? e.summary?.trace.predictedOutcome ?? "").trim(),
-          targetOutcome: (patch.targetOutcome ?? e.prediction?.targetOutcome ?? "").trim() || (patch.statement ?? e.summary?.trace.predictedOutcome ?? "").trim(),
-          windowEndsAt: patch.windowEndsAt !== undefined ? patch.windowEndsAt : (e.prediction?.windowEndsAt ?? e.summary?.trace.followUpAt ?? null),
-          confidence: patch.confidence !== undefined ? patch.confidence : (e.prediction?.confidence ?? null),
-          resolutionRule: patch.resolutionRule !== undefined ? patch.resolutionRule : (e.prediction?.resolutionRule ?? null),
-          direction: (patch.direction ?? e.prediction?.direction ?? null) as PredictionDirection | null,
-          contextTag: patch.contextTag !== undefined ? patch.contextTag : (e.prediction?.contextTag ?? null),
+          ...cur,
+          id: newId(), // new commitment, new identity — the evaluated record keeps its own
+          createdAt: nowIso,
+          statement,
+          targetOutcome,
+          windowEndsAt: patch.windowEndsAt !== undefined ? patch.windowEndsAt : cur.windowEndsAt,
+          confidence: patch.confidence !== undefined ? patch.confidence : cur.confidence,
+          resolutionRule: patch.resolutionRule !== undefined ? patch.resolutionRule : cur.resolutionRule,
+          direction: (patch.direction ?? cur.direction) as PredictionDirection | null,
+          contextTag: patch.contextTag !== undefined ? patch.contextTag : cur.contextTag,
           outcome: null,
           resolvedAt: null,
           notes: null,
+          withdrawnAt: null,
+          scoringVersion: SCORING_VERSION,
         };
-        const history = e.prediction ? [...(e.predictionHistory ?? []), e.prediction] : (e.predictionHistory ?? []);
+        const history = [...(e.predictionHistory ?? []), withdrawn];
         return { ...e, prediction: next, predictionHistory: history };
       }),
     );

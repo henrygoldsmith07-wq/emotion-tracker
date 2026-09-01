@@ -76,12 +76,22 @@ function isDue(dateStr: string | null): boolean {
   return d.getTime() <= today.getTime();
 }
 
+/** A maturing forecast cannot be changed or withdrawn once its window ends. */
+function isWindowMatured(dateStr: string | null | undefined): boolean {
+  if (!dateStr) return false;
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return false;
+  return d.getTime() <= Date.now();
+}
+
 export default function SummaryView({
   summary,
   longitudinalReview,
   prediction = null,
   corrections = [],
   allEntries = [],
+  withdrawnCount = 0,
+  calibrationFeedbackDisabled = false,
   onFollowUp,
   onSaveReview,
   onSavePrediction,
@@ -97,13 +107,20 @@ export default function SummaryView({
   corrections?: Correction[];
   /** All entries — powers aggregate band feedback after resolution. */
   allEntries?: Entry[];
+  /** Superseded commitments kept in this entry's history — shown, never scored. */
+  withdrawnCount?: number;
+  /** Arm-B study participants see outcomes but not personal calibration feedback. */
+  calibrationFeedbackDisabled?: boolean;
   onFollowUp?: (at: string | null, note: string | null) => void;
   onSaveReview?: (patch: Partial<LongitudinalReview>) => void;
-  onSavePrediction?: (patch: Partial<Pick<PredictionRecord, "statement" | "confidence" | "direction" | "contextTag" | "targetOutcome" | "windowEndsAt" | "resolutionRule">>) => void;
+  onSavePrediction?: (patch: Partial<Pick<PredictionRecord, "statement" | "confidence" | "direction" | "contextTag" | "targetOutcome" | "windowEndsAt" | "resolutionRule" | "studyArm">>) => void;
   onResolvePrediction?: (outcome: PredictionOutcome, notes?: string | null) => void;
   onClearReview?: () => void;
   onDismissPattern?: (bias: BiasFlag) => void;
 }) {
+  // A maturing forecast cannot be changed or withdrawn once its window ends.
+  const windowMatured = isWindowMatured(prediction?.windowEndsAt);
+  const canChangeMind = Boolean(prediction) && !prediction!.resolvedAt && !windowMatured;
   const trace = summary.trace;
   const hasFollowUp = Boolean(trace?.followUpAt || trace?.followUpNote);
   const review = longitudinalReview ?? null;
@@ -390,7 +407,7 @@ export default function SummaryView({
                   {prediction.resolutionRule && <>Rule: {prediction.resolutionRule}</>}
                 </p>
               )}
-              <p className="mt-0.5 text-[11px] text-muted">Frozen on {new Date(prediction.createdAt).toLocaleDateString()} — scoring uses this exact probability.</p>
+              <p className="mt-0.5 text-[11px] text-muted">Frozen on {new Date(prediction.createdAt).toLocaleDateString()} — this exact probability is what gets scored.</p>
             </>
           ) : (
             typeof summary.overallConfidence === "number" && (
@@ -399,11 +416,18 @@ export default function SummaryView({
               </p>
             )
           )}
+          {withdrawnCount > 0 && (
+            <p className="mt-1 rounded-lg border border-border bg-background px-2.5 py-1.5 text-[11px] leading-relaxed text-muted">
+              {withdrawnCount} earlier commitment{withdrawnCount === 1 ? "" : "s"} withdrawn before the window closed — kept in the entry history, counted as made, never scored.
+            </p>
+          )}
           {prediction?.windowEndsAt && !trace.followUpAt && <p className="mt-0.5 text-[11px] text-muted">Check back by {prediction.windowEndsAt}.</p>}
           {trace.followUpAt && <p className="mt-0.5 text-[11px] text-muted">Check back on {trace.followUpAt} to compare with reality.</p>}
 
-          {/* Post-resolution product feedback — informative, never judgmental */}
-          {prediction?.resolvedAt && typeof prediction.confidence === "number" && (() => {
+          {/* Post-resolution product feedback — informative, never judgmental.
+              Suppressed for enrolled no-feedback study participants (arm B);
+              their outcomes are still recorded and scored. */}
+          {!calibrationFeedbackDisabled && prediction?.resolvedAt && typeof prediction.confidence === "number" && (() => {
             const fb = predictionFeedback(allEntries.length ? allEntries : [], prediction.confidence);
             return (
               <div className="mt-2 rounded-lg border border-accent/20 bg-background px-3 py-2 text-sm">
@@ -473,17 +497,17 @@ export default function SummaryView({
                   }}
                   className="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-40 disabled:cursor-not-allowed"
                 >
-                  {prediction ? "Save revision" : "Freeze this prediction"}
+                  {prediction ? "Lock new prediction" : "Lock prediction"}
                 </button>
                 <button type="button" onClick={() => setShowPredictionForm(false)} className="rounded-lg border border-border px-3 py-1.5 text-xs text-muted hover:bg-card-hover">Cancel</button>
-                <span className="self-center text-[11px] text-muted">{prediction ? "Revisions keep every earlier version; scoring uses the frozen one." : "Once frozen, the probability can't be quietly changed later."}</span>
+                <span className="self-center text-[11px] text-muted">{prediction ? "Creates a NEW record — the earlier commitment stays frozen in history (counted, never scored)." : "Once locked, this exact forecast is immutable."}</span>
               </div>
             </div>
           )}
 
-          {onSavePrediction && !showPredictionForm && !prediction?.resolvedAt && (
+          {onSavePrediction && !showPredictionForm && canChangeMind && (
             <button type="button" onClick={() => setShowPredictionForm(true)} aria-expanded={showPredictionForm} className="mt-2 text-xs font-medium text-accent underline decoration-dotted underline-offset-2 hover:text-accent-hover">
-              {prediction ? "Revise before the window closes" : "Add your probability & freeze the prediction"}
+              {prediction ? "Changed your mind? Lock a new prediction" : "Add your probability & lock the prediction"}
             </button>
           )}
         </div>

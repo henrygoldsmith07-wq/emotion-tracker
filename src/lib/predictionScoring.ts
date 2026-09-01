@@ -25,6 +25,19 @@
 
 import type { Entry, PredictionOutcome, PredictionRecord } from "./types";
 
+/**
+ * Frozen mechanics contract for scoring personal forecasts. Bumped ONLY when
+ * the metric definitions below change — records store the version they were
+ * locked under (PredictionRecord.scoringVersion) so a future change can never
+ * silently re-score commitments that were evaluated under different rules.
+ *
+ * v1: Brier = mean (p − y)² over binary-resolved predictions; probability
+ * bands <50 / 50–69 / 70–89 / 90+; Wilson intervals z=1.96; sample-size
+ * stages 5 / 15; "partial" outcomes excluded from binary math; withdrawn
+ * commitments excluded from scoring and reported in the funnel.
+ */
+export const SCORING_VERSION = 1 as const;
+
 /** Deliberate stage thresholds — see module docblock. Do not tweak casually;
  *  consumer wording depends on these exact cut-points. */
 export const STAGE_THRESHOLDS = {
@@ -92,6 +105,9 @@ export function normalizePredictionRecord(raw: unknown, entryId: string, fallbac
       outcome === "happened" || outcome === "partial" || outcome === "not_happened" ? outcome : null,
     resolvedAt: typeof p.resolvedAt === "string" && p.resolvedAt ? p.resolvedAt : null,
     notes: typeof p.notes === "string" ? p.notes : null,
+    withdrawnAt: typeof p.withdrawnAt === "string" && p.withdrawnAt ? p.withdrawnAt : null,
+    scoringVersion: typeof p.scoringVersion === "number" && Number.isFinite(p.scoringVersion) ? p.scoringVersion : null,
+    studyArm: typeof p.studyArm === "string" && (p.studyArm === "A_feedback" || p.studyArm === "B_no_feedback") ? p.studyArm : null,
   };
 }
 
@@ -110,46 +126,78 @@ export function ratingToOutcome(rating: string | null | undefined): PredictionOu
 
 export interface ScoredPrediction {
   entryId: string;
+  /** The LIVE commitment on the entry — never a withdrawn revision. */
   record: PredictionRecord;
   /** Effective outcome: record outcome, else legacy rating mapping. */
   outcome: PredictionOutcome | null;
 }
 
-/** All entries carrying a normalisable prediction record. */
+/** All entries carrying a normalisable LIVE prediction record. */
 export function collectPredictions(entries: Entry[]): ScoredPrediction[] {
   const out: ScoredPrediction[] = [];
   for (const e of entries) {
     const record = normalizePredictionRecord(e.prediction, e.id, e.createdAt);
-    if (!record) continue;
+    if (!record || record.withdrawnAt) continue;
     const legacy = ratingToOutcome(e.longitudinalReview?.predictionRating ?? null);
     out.push({ entryId: e.id, record, outcome: record.outcome ?? legacy });
   }
   return out.sort((a, b) => (parseDay(a.record.createdAt) || 0) - (parseDay(b.record.createdAt) || 0));
 }
 
+/**
+ * Withdrawn commitments — earlier forecasts that were superseded by a new
+ * record BEFORE their window closed. Never scored, never deleted: they are
+ * counted in the funnel so changing your mind cannot quietly shrink the
+ * denominator (selective-revision bias).
+ */
+export function collectWithdrawn(entries: Entry[]): { entryId: string; record: PredictionRecord }[] {
+  const out: { entryId: string; record: PredictionRecord }[] = [];
+  for (const e of entries) {
+    for (const raw of e.predictionHistory ?? []) {
+      const record = normalizePredictionRecord(raw, e.id, e.createdAt);
+      if (!record) continue;
+      // A withdrawn record must have been withdrawn BEFORE maturity; anything
+      // else would be an illegal post-window edit smuggled through history.
+      const end = parseDay(record.windowEndsAt);
+      const wd = parseDay(record.withdrawnAt ?? null);
+      if (!record.withdrawnAt) continue;
+      if (!Number.isNaN(end) && !Number.isNaN(wd) && wd > end) continue;
+      out.push({ entryId: e.id, record });
+    }
+  }
+  return out;
+}
+
 // ── resolution funnel ────────────────────────────────────────────────────
 
 export interface ResolutionFunnel {
+  /** Every commitment ever locked, including withdrawn ones. */
   made: number;
   withStatedProbability: number;
+  /** Window ended (or outcome recorded) — the honest denominator behind any rate. */
+  matured: number;
   resolved: number;
-  /** Window has passed but no outcome was recorded. Self-selection risk lives here. */
-  expiredUnresolved: number;
+  /** Matured but no outcome recorded. Self-selection risk lives here. */
+  unresolved: number;
+  couldNotTest: number;
+  partial: number;
   /** Still inside their window. */
   open: number;
-  partial: number;
-  couldNotTest: number;
-  /** Resolved ÷ everything past its window — the honesty ratio behind any rate. */
+  /** Superseded before maturity — visible, counted, never scored. */
+  withdrawn: number;
+  /** Resolved ÷ matured. Low coverage = rates lean on what got resolved. */
   coverage: number | null;
 }
 
 export function resolutionFunnel(entries: Entry[], now = new Date()): ResolutionFunnel {
   const all = collectPredictions(entries);
+  const withdrawnRecords = collectWithdrawn(entries);
   const t = now.getTime();
-  let expiredUnresolved = 0;
+  let matured = 0;
   let open = 0;
   let resolved = 0;
   let partial = 0;
+  let unresolved = 0;
   let couldNotTest = 0;
   for (const sp of all) {
     const end = parseDay(sp.record.windowEndsAt);
@@ -157,6 +205,7 @@ export function resolutionFunnel(entries: Entry[], now = new Date()): Resolution
     if (sp.outcome) {
       resolved++;
       if (sp.outcome === "partial") partial++;
+      matured++; // an outcome exists either way — it counts toward coverage
     } else {
       const rating = entries.find((x) => x.id === sp.entryId)?.longitudinalReview?.predictionRating ?? null;
       if (rating === "not_testable") {
@@ -164,20 +213,25 @@ export function resolutionFunnel(entries: Entry[], now = new Date()): Resolution
         couldNotTest++;
         continue;
       }
-      if (pastWindow) expiredUnresolved++;
-      else open++;
+      if (pastWindow) {
+        unresolved++;
+        matured++;
+      } else {
+        open++;
+      }
     }
   }
-  const pastWindowTotal = resolved + expiredUnresolved;
   return {
-    made: all.length,
+    made: all.length + withdrawnRecords.length,
     withStatedProbability: all.filter((sp) => sp.record.confidence != null).length,
+    matured,
     resolved,
-    expiredUnresolved,
-    open,
-    partial,
+    unresolved,
     couldNotTest,
-    coverage: pastWindowTotal > 0 ? resolved / pastWindowTotal : null,
+    partial,
+    open,
+    withdrawn: withdrawnRecords.length,
+    coverage: matured > 0 ? resolved / matured : null,
   };
 }
 
@@ -189,7 +243,8 @@ export interface BinaryPair {
   y: 0 | 1; // 1 = happened
 }
 
-/** Binary pairs for Brier/band math. "partial" is deliberately excluded. */
+/** Binary pairs for Brier/band math. "partial" outcomes and withdrawn
+ *  commitments are deliberately excluded — no informal partial credit. */
 export function binaryPairs(entries: Entry[]): BinaryPair[] {
   const out: BinaryPair[] = [];
   for (const sp of collectPredictions(entries)) {
@@ -200,10 +255,21 @@ export function binaryPairs(entries: Entry[]): BinaryPair[] {
   return out;
 }
 
-/** Mean (p − outcome)² — the primary aggregate. Returns null with no pairs. */
+/** Mean (p − outcome)² — the headline quality metric. Returns null with no pairs. */
 export function brierScore(pairs: BinaryPair[]): number | null {
   if (pairs.length === 0) return null;
   return pairs.reduce((s, x) => s + (x.p - x.y) ** 2, 0) / pairs.length;
+}
+
+/**
+ * mean(p − outcome): average OVER/UNDERCONFIDENCE only. A value near zero
+ * says the probabilities were balanced on average — it does NOT say they
+ * were good. 90%→miss and 10%→hit repeated equally also averages to zero
+ * while being terrible; Brier catches what this hides.
+ */
+export function averageConfidenceBias(pairs: BinaryPair[]): number | null {
+  if (pairs.length === 0) return null;
+  return pairs.reduce((s, x) => s + (x.p - x.y), 0) / pairs.length;
 }
 
 /** Secondary: share of binary-resolved predictions where it happened. */

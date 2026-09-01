@@ -179,7 +179,10 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
           <dt className="text-sm">Past interpretation calibration</dt>
           <dd className="text-sm font-semibold tabular-nums">{accuracyLabel}</dd>
         </div>
-        <div className="flex items-center justify-between py-2"><dt className="text-sm">Your forecast calibration</dt><dd className="text-sm font-semibold tabular-nums">{predictions.scored >= 5 && predictions.brier != null ? predictions.brier.toFixed(2) + " Brier" : "Not yet"}</dd></div>
+        <div className="flex items-center justify-between py-2">
+          <dt className="text-sm">Your forecasts · Brier</dt>
+          <dd className="text-sm font-semibold tabular-nums">{predictions.scored >= 5 && predictions.brier != null ? predictions.brier.toFixed(2) : "Not yet"}</dd>
+        </div>
         <div className="flex items-center justify-between py-2"><dt className="text-sm">Corrections remembered</dt><dd className="text-sm font-semibold">{correctionsRemembered}</dd></div>
         <div className="flex items-center justify-between py-2"><dt className="text-sm">Evidence available</dt><dd className="text-sm font-semibold tabular-nums">{reviewedCases} reviewed case{reviewedCases === 1 ? "" : "s"}</dd></div>
       </dl>
@@ -287,12 +290,14 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
             {self.note && <p className="mt-2 text-[11px] text-muted">{self.note}</p>}
           </div>
 
-          {/* System 2 — personal prediction calibration (frozen forecasts vs outcomes) */}
+          {/* System 2 — personal prediction calibration (frozen forecasts vs outcomes).
+              Six metrics reported separately; never collapsed into one verdict. */}
           <div>
             <p className="text-[11px] font-medium uppercase tracking-wide text-muted">Your prediction calibration · frozen forecasts vs outcomes</p>
             <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
-              <Stat label="Scored predictions" value={String(predictions.scored)} hint={`${predictions.funnel.made} made · ${predictions.funnel.open} open · ${predictions.funnel.expiredUnresolved} expired unresolved`} />
-              <Stat label="Brier score" value={predictions.brier != null ? predictions.brier.toFixed(2) : "—"} tone={predictions.brier != null && predictions.brier < 0.25 ? "good" : "default"} hint="lower is better · chance = 0.25" />
+              <Stat label="Brier score (headline)" value={predictions.brier != null ? predictions.brier.toFixed(2) : "—"} tone={predictions.brier != null && predictions.brier < 0.25 ? "good" : predictions.brier != null && predictions.brier > 0.25 ? "warn" : "default"} hint={`lower is better · chance = 0.25 · ${predictions.scored} scored`} />
+              <Stat label="Average confidence bias" value={predictions.averageConfidenceBias != null ? `${predictions.averageConfidenceBias > 0 ? "+" : ""}${Math.round(predictions.averageConfidenceBias * 100)}%` : "—"} hint={predictions.averageConfidenceBias == null ? undefined : predictions.averageConfidenceBias > 0 ? "overconfident on average — drift only, not quality" : predictions.averageConfidenceBias < 0 ? "underconfident on average — drift only, not quality" : "balanced on average — says nothing about quality"} />
+              <Stat label="Discrimination" value={predictions.discriminationValue != null ? `${Math.round(predictions.discriminationValue * 100)}%` : "—"} hint="higher probabilities separating hits from misses · needs ≥5 each side" />
               <Stat
                 label="Landed"
                 value={predictions.happenedRate != null ? pct(predictions.happenedRate) : "—"}
@@ -302,10 +307,25 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
                     : `${predictions.happenedRate != null ? "n=" + predictions.scored : "not enough history yet"}`
                 }
               />
-              <Stat label="Resolution coverage" value={predictions.funnel.coverage != null ? pct(predictions.funnel.coverage) : "—"} tone={predictions.funnel.coverage != null && predictions.funnel.coverage < 0.5 ? "warn" : "default"} hint="resolved ÷ everything past its window — low coverage means rates lean on what you chose to resolve" />
+              <Stat label="Brier trajectory" value={predictions.trajectory.improvement != null ? `${predictions.trajectory.improvement > 0 ? "−" : "+"}${Math.abs(Math.round(predictions.trajectory.improvement * 100))} pts` : "—"} tone={predictions.trajectory.improvement != null && predictions.trajectory.improvement > 0 ? "good" : "default"} hint={predictions.trajectory.n >= 6 ? "early vs later predictions · early sign, not proof" : `needs 6+ scored (${predictions.trajectory.n} so far)`} />
+              <Stat label="Resolution coverage" value={predictions.funnel.coverage != null ? pct(predictions.funnel.coverage) : "—"} tone={predictions.funnel.coverage != null && predictions.funnel.coverage < 0.5 ? "warn" : "default"} hint="resolved ÷ matured — low coverage means rates lean on what got resolved" />
             </div>
+            {/* Probability-band reliability stays visible as its own table */}
+            {predictions.stage === "descriptive" && (
+              <div className="mt-3 grid grid-cols-4 gap-2">
+                {predictions.bands.map((b) => (
+                  <div key={b.key} className="rounded-lg border border-border bg-background px-2 py-1.5 text-center">
+                    <p className="text-[10px] font-medium uppercase tracking-wide text-muted">{b.label}</p>
+                    <p className="mt-0.5 text-xs tabular-nums">{b.n > 0 && b.happenedRate != null ? pct(b.happenedRate) : "—"}</p>
+                    <p className="text-[10px] text-muted tabular-nums">n={b.n}</p>
+                  </div>
+                ))}
+              </div>
+            )}
             <p className="mt-2 text-[11px] leading-relaxed text-muted">{predictions.headline}</p>
-            {predictions.trajectory.n >= 6 && <p className="mt-1 text-[11px] leading-relaxed text-muted">{predictions.trajectory.note}</p>}
+            <p className="mt-1 text-[11px] leading-relaxed text-muted">
+              {predictions.funnel.made} made ({predictions.funnel.withdrawn} withdrawn before maturity, counted never scored) · {predictions.funnel.matured} matured · {predictions.funnel.resolved} resolved{predictions.funnel.partial ? ` · ${predictions.funnel.partial} partial` : ""} · {predictions.funnel.unresolved} unresolved · {predictions.funnel.couldNotTest} could not be tested
+            </p>
             {predictions.notes.map((n, i) => <p key={i} className="mt-1 text-[11px] text-muted">{n}</p>)}
           </div>
 

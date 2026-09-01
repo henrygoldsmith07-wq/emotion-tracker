@@ -5,15 +5,22 @@
 // ("How reliable have Reflect's interpretations been?" lives in
 // selfCalibration.ts / confidenceCalibration.ts. The two are never averaged.)
 //
-// Wording rules enforced here:
+// Reporting contract (deliberate):
+// - BRIER is the headline quality metric. averageConfidenceBias — mean(p − y)
+//   — is reported separately as over/underconfidence only. A zero bias says
+//   nothing about quality: 90%→miss and 10%→hit repeated equally averages to
+//   zero while being terrible, so "well calibrated" is never claimed from bias
+//   alone. There is deliberately NO "well calibrated" verdict; at best we say
+//   no strong miscalibration signal yet.
 // - n < STAGE_THRESHOLDS.INSUFFICIENT_BELOW → "not enough history", no rates.
 // - early stage → counts forward, percentages stay out of the headline.
-// - descriptive stage → rates WITH Wilson intervals, hedged framing.
+// - descriptive stage → Brier first, then rates with Wilson intervals.
 // - Nothing here is clinical evidence or a judgment of the user.
 
 import type { Entry } from "./types";
 import {
   STAGE_THRESHOLDS,
+  averageConfidenceBias,
   bandCalibration,
   brierScore,
   brierTrajectory,
@@ -34,78 +41,85 @@ export interface PredictionCalibrationReport {
   scored: number;
   partialCount: number;
   funnel: ResolutionFunnel;
+  /** Headline metric — mean (p − y)², lower is better, chance = 0.25. */
   brier: number | null;
+  /** mean(p − y): average over/underconfidence, NOT overall calibration. */
+  averageConfidenceBias: number | null;
   happenedRate: number | null;
   happenedCi: [number, number] | null;
   bands: ProbBandStats[];
   discriminationValue: number | null;
   trajectory: BrierTrajectory;
   stage: CalibrationStage;
-  verdict: "overconfident" | "underconfident" | "well_calibrated" | "insufficient";
+  verdict: "overconfident" | "underconfident" | "inconsistent" | "no_signal" | "insufficient";
   headline: string;
   notes: string[];
   negativeExpectation: { n: number; landedRate: number | null; note: string | null };
 }
 
-const GAP_THRESHOLD = 0.15;
+const BIAS_THRESHOLD = 0.15;
+/** Above chance (0.25): stated probabilities track outcomes worse than always
+ *  saying 50% would. Never compatible with any positive calibration claim. */
+const BRIER_WORSE_THAN_CHANCE = 0.25;
 
 export function buildPredictionCalibrationReport(entries: Entry[]): PredictionCalibrationReport {
   const all = collectPredictions(entries);
   const funnel = resolutionFunnel(entries);
   const pairs = binaryPairs(entries);
   const brier = brierScore(pairs);
+  const bias = averageConfidenceBias(pairs);
   const h = happenedRate(pairs);
   const bands = bandCalibration(pairs);
   const disc = discrimination(pairs);
   const stage = calibrationStage(pairs.length);
 
   const partials = all.filter((sp) => sp.outcome === "partial").length;
-  const overallGap =
-    pairs.length === 0 ? null : pairs.reduce((s, x) => s + (x.p - x.y), 0) / pairs.length;
 
   let verdict: PredictionCalibrationReport["verdict"] = "insufficient";
-  if (pairs.length >= STAGE_THRESHOLDS.INSUFFICIENT_BELOW && overallGap != null && overallGap >= GAP_THRESHOLD) verdict = "overconfident";
-  else if (pairs.length >= STAGE_THRESHOLDS.INSUFFICIENT_BELOW && overallGap != null && overallGap <= -GAP_THRESHOLD) verdict = "underconfident";
-  else if (pairs.length >= STAGE_THRESHOLDS.EARLY_BELOW && overallGap != null && Math.abs(overallGap) < GAP_THRESHOLD) verdict = "well_calibrated";
+  if (pairs.length >= STAGE_THRESHOLDS.INSUFFICIENT_BELOW && bias != null) {
+    if (bias >= BIAS_THRESHOLD) verdict = "overconfident";
+    else if (bias <= -BIAS_THRESHOLD) verdict = "underconfident";
+    else if (brier != null && brier > BRIER_WORSE_THAN_CHANCE) verdict = "inconsistent";
+    else verdict = "no_signal"; // includes genuinely decent Brier — still no positive claim
+  }
 
   const landed = pairs.filter((x) => x.y === 1).length;
-  const missed = pairs.filter((x) => x.y === 0).length;
+  const missed = pairs.length - landed;
+  const brierText = brier != null ? brier.toFixed(2) : "—";
   let headline: string;
   switch (stage) {
     case "insufficient":
       headline =
-        pairs.length === 0 && funnel.made === 0
+        funnel.made === 0
           ? "Lock in a probability when you predict — after the window closes, compare it with what happened."
           : "There is not enough history yet — resolve a few more predictions before reading anything into this.";
       break;
-    case "early": {
-      const suffix = verdict === "overconfident" ? " — despite fairly high confidence." : verdict === "underconfident" ? " — more than your confidence predicted." : ".";
-      headline = `Early pattern so far: ${landed} of ${pairs.length} scored predictions happened, ${missed} didn't${suffix}`;
+    case "early":
+      headline = `Early pattern: Brier ${brierText} across ${pairs.length} scored predictions — ${landed} landed, ${missed} didn't.`;
       break;
-    }
-    default: {
-      const pctText = h.rate != null ? `${Math.round(h.rate * 100)}%` : "—";
-      if (verdict === "overconfident") {
-        headline = `Descriptive pattern: your confidence has been running ahead of outcomes — predictions landed about ${pctText} of the time on average.`;
-      } else if (verdict === "underconfident") {
-        headline = `Descriptive pattern: your predictions land more often than your confidence suggests (${pctText}).`;
-      } else {
-        headline = `So far your confidence lines up with outcomes across ${pairs.length} scored predictions (${pctText} landed).`;
-      }
-    }
+    default:
+      headline = `Brier ${brierText} across ${pairs.length} scored predictions (chance = 0.25).`;
   }
+
+  // Verdict colour, kept strictly secondary to the Brier headline.
+  let verdictLine: string | null = null;
+  if (verdict === "overconfident") verdictLine = "On average your probabilities ran ahead of outcomes.";
+  else if (verdict === "underconfident") verdictLine = "On average your probabilities ran behind outcomes.";
+  else if (verdict === "inconsistent") verdictLine = "Outcomes have been wildly out of step with stated probabilities — near-zero average bias would be misleading here, and none of this counts as calibrated.";
+  else if (verdict === "no_signal" && stage === "descriptive") verdictLine = "No strong miscalibration signal yet — this is an absence of evidence, not evidence of good calibration.";
 
   const notes: string[] = [];
   if (pairs.length > 0) {
-    notes.push(`Scored ${pairs.length} prediction${pairs.length === 1 ? "" : "s"} · Brier ${brier != null ? brier.toFixed(2) : "—"} (lower is better, chance = 0.25). Descriptive only, not clinical evidence.`);
+    notes.push(`Scored ${pairs.length} prediction${pairs.length === 1 ? "" : "s"} · Brier ${brierText}. Average confidence bias ${(bias! * 100).toFixed(0)}% (${bias! > 0 ? "overconfident" : bias! < 0 ? "underconfident" : "balanced"} on average) — measures drift, not overall quality.`);
+    notes.push("Descriptive only, not clinical evidence.");
   }
-  if (funnel.made > pairs.length || funnel.expiredUnresolved > 0) {
+  if (funnel.made > pairs.length || funnel.unresolved > 0 || funnel.withdrawn > 0) {
     notes.push(
-      `${funnel.made} made · ${funnel.open} still open · ${funnel.expiredUnresolved} past due and unresolved${funnel.partial ? ` · ${funnel.partial} partially landed` : ""}${funnel.couldNotTest ? ` · ${funnel.couldNotTest} couldn't be tested` : ""}. Rates count only resolved ones.`,
+      `${funnel.made} made · ${funnel.open} open · ${funnel.resolved} resolved${funnel.partial ? ` · ${funnel.partial} partially` : ""}${funnel.unresolved ? ` · ${funnel.unresolved} matured unresolved` : ""}${funnel.couldNotTest ? ` · ${funnel.couldNotTest} couldn't be tested` : ""}${funnel.withdrawn ? ` · ${funnel.withdrawn} withdrawn before maturity (counted, never scored)` : ""}. Rates count only resolved ones.`,
     );
   }
   if (disc.value != null) {
-    notes.push("Higher probabilities have so far separated hits from misses.");
+    notes.push("Higher probabilities have so far separated hits from misses (discrimination).");
   }
 
   // Expectation-drift insight: pessimistic forecasts that didn't come true.
@@ -128,6 +142,7 @@ export function buildPredictionCalibrationReport(entries: Entry[]): PredictionCa
     partialCount: partials,
     funnel,
     brier,
+    averageConfidenceBias: bias,
     happenedRate: h.rate,
     happenedCi: h.ci,
     bands,
@@ -135,7 +150,7 @@ export function buildPredictionCalibrationReport(entries: Entry[]): PredictionCa
     trajectory,
     stage,
     verdict,
-    headline,
+    headline: verdictLine ? `${headline} ${verdictLine}` : headline,
     notes,
     negativeExpectation: { n: doom.length, landedRate: negLandedRate, note: negNote },
   };
