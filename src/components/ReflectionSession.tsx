@@ -6,6 +6,7 @@ import type { Correction } from "@/lib/corrections";
 import { logOutcomeStudyEvent } from "@/lib/outcomeStudy";
 import { buildProviderContext } from "@/lib/memory";
 import { containsSensitiveData } from "@/lib/adversarial";
+import { aiUnlocked } from "@/lib/reflectJob";
 import { warmup, getLearnedEmbeddingFn } from "@/lib/localEmbedder";
 import { setSemanticEmbedder } from "@/lib/semantic";
 import SummaryView from "./SummaryView";
@@ -97,6 +98,14 @@ export default function ReflectionSession({
     if (typeof window !== "undefined" && window.localStorage.getItem("reflectLocalOnly") === "1") {
       requestedForRef.current = null;
       onError("Local-only mode is on — turn it off in Settings to use guided reflection, or complete the trace manually from the summary.");
+      return;
+    }
+    // ReflectJob guardrail: guided AI stays off until 3 hand-written entries.
+    // The entry form routes locked users to the offline flow; this stops a
+    // stale/cached AI session from calling the API before the threshold.
+    if (!aiUnlocked(entries ?? [])) {
+      requestedForRef.current = null;
+      onError("AI unlocks after 3 hand-written entries — finish this one by hand (offline), nothing leaves your device.");
       return;
     }
     // This effect owns the request lifecycle; the loading state mirrors the

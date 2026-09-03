@@ -4,6 +4,29 @@
 what happened from the story your mind added, makes a falsifiable prediction,
 and checks it against reality — **predict → test → learn**.
 
+## ReflectJob
+
+Write what happened, separate facts from guesses, pick one next action.
+Five boxes only:
+
+`event → assumptions → alternatives → action → follow-up`
+
+(The richer internal trace — observations, emotion, outcome, predicted outcome,
+falsification checks — is scaffolding for calibration. The UI presents the
+five boxes; see `src/lib/reflectJob.ts` for the contract and mapping.)
+
+- **AI off until 3 hand-written entries** — the first three reflections are
+  offline and stay on-device; guided AI unlocks after that.
+- **Never diagnose** — tentative readings only, hedged (`may involve…` +
+  evidence for/against + confidence; below 0.45 the flag is omitted, never
+  hedged). If the model hedges, the hedge is shown with its evidence.
+- **Follow-up reminder is the only notification** — no marketing, social,
+  streak or product nudges.
+- **Pulse needs a second, explicit yes. No bulk connect** — checking the box
+  is the first yes, a confirm dialog is the second; enabling emits one
+  counts-only snapshot, never history or verbatim text.
+- **First-run framing:** “this is a notebook, not a clinician.”
+
 - **Multi-provider AI as an enhancement, never a dependency** — NVIDIA
   (`nvapi-…`) or OpenRouter (`sk-or-…`), plus a completely offline guided mode.
 - **Trust measured, not claimed** — hedged-language contract, self-calibration,

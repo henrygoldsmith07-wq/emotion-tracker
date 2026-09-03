@@ -1,0 +1,120 @@
+// reflectJob.ts — the ReflectJob product contract in code, not just prose.
+// Job: write what happened, separate facts from guesses, pick one next action.
+// Five boxes only: event → assumptions → alternatives → action → follow-up.
+// Guardrails: AI off until 3 hand-written entries; never diagnose (hedged
+// language enforced in validation.ts); follow-up reminder is the only
+// notification; Pulse needs a second explicit yes with no bulk connect;
+// first-run copy states this is a notebook, not a clinician.
+
+import type { Entry, StructuredTrace } from "./types";
+
+/** The five boxes — the only top-level sections the reflection UI presents. */
+export const REFLECT_JOB_BOXES = ["event", "assumptions", "alternatives", "action", "follow-up"] as const;
+export type ReflectJobBox = (typeof REFLECT_JOB_BOXES)[number];
+
+/** One-line job description shown on the entry form. */
+export const REFLECT_JOB_TAGLINE =
+  "write what happened, separate facts from guesses, pick one next action.";
+
+/** Compact pipeline label used in UI copy (never the 9-stage internal trace). */
+export const REFLECT_JOB_PIPELINE_LABEL = "event → assumptions → alternatives → action → follow-up";
+
+/** First-run framing — exact copy required on the home/entry screens. */
+export const FIRST_RUN_COPY = "this is a notebook, not a clinician.";
+
+/** Hand-written entries required before guided AI unlocks. */
+export const HANDWRITTEN_THRESHOLD = 3;
+
+/** Entries the user authored by hand: at least one non-empty user message.
+ *  Every entry starts with a hand-typed situation, so this is the count of
+ *  user-written reflections regardless of AI/local completion. */
+export function handwrittenCount(entries: Entry[]): number {
+  return entries.filter((e) =>
+    Array.isArray(e.messages) &&
+    e.messages.some((m) => m.role === "user" && typeof m.content === "string" && m.content.trim().length > 0),
+  ).length;
+}
+
+/** Guided AI is off until the user has written HANDWRITTEN_THRESHOLD entries. */
+export function aiUnlocked(entries: Entry[]): boolean {
+  return handwrittenCount(entries) >= HANDWRITTEN_THRESHOLD;
+}
+
+/** How many more hand-written entries before AI unlocks (0 when unlocked). */
+export function remainingForUnlock(entries: Entry[]): number {
+  return Math.max(0, HANDWRITTEN_THRESHOLD - handwrittenCount(entries));
+}
+
+/** Copy shown while AI is still locked. */
+export function aiLockedCopy(entries: Entry[]): string {
+  const n = remainingForUnlock(entries);
+  return `AI is off until you've written ${HANDWRITTEN_THRESHOLD} entries by hand (${n} to go). Your first entries stay on this device — fill the five boxes yourself.`;
+}
+
+/** The five-box view over the richer internal trace. Mapping (back-compat):
+ *  event = trace.event + observations (facts); assumptions = trace.assumptions;
+ *  alternatives = trace.alternativeInterpretations; action = trace.intendedAction
+ *  (the single next step); follow-up = trace.followUpAt (+ review separately).
+ *  Emotion / intendedOutcome / predictedOutcome remain internal scaffolding for
+ *  calibration — they are never separate boxes. */
+export interface FiveBoxView {
+  event: string;
+  eventFacts: string[];
+  assumptions: string[];
+  alternatives: string[];
+  action: string;
+  followUpAt: string | null;
+}
+
+export function toFiveBoxes(trace: StructuredTrace): FiveBoxView {
+  return {
+    event: trace.event,
+    eventFacts: [...(trace.observations ?? [])],
+    assumptions: [...(trace.assumptions ?? [])],
+    alternatives: [...(trace.alternativeInterpretations ?? [])],
+    action: trace.intendedAction,
+    followUpAt: trace.followUpAt ?? null,
+  };
+}
+
+// ── notifications: follow-up reminder is the only one ────────────────────
+
+export type NotificationKind = "follow-up" | "marketing" | "social" | "product" | "reminder-other";
+
+/** Follow-up reminders are the sole allowed notification. Everything else —
+ *  marketing, social, product nudges, streaks — is out of scope by design. */
+export const NOTIFICATION_POLICY = "follow-up-only" as const;
+
+export function allowsNotification(kind: NotificationKind): boolean {
+  return kind === "follow-up";
+}
+
+// ── Pulse: second explicit yes, no bulk connect ──────────────────────────
+
+export const PULSE_CONFIRM_SECOND =
+  "Share aggregated counts only with Pulse? No reflection text ever leaves this browser — counts only, and only this device's current snapshot. No bulk history upload.";
+
+export type ConfirmFn = (message: string) => boolean;
+
+/** Request Pulse opt-in with a second explicit yes. Returns true only when
+ *  both the caller (first yes, e.g. checking the box) and the confirm dialog
+ *  (second yes) agree. `setOptIn` performs the storage write so the pure
+ *  decision is unit-testable without window. No bulk connect: enabling never
+ *  backfills history or verbatim text — the snapshot is counts-only
+ *  (see longitudinal.pulseSafeSummary). */
+export function requestPulseOptInWithConfirm(
+  alreadyOn: boolean,
+  confirmFn: ConfirmFn,
+  setOptIn: (v: boolean) => void,
+): boolean {
+  if (alreadyOn) return true;
+  let secondYes = false;
+  try {
+    secondYes = confirmFn(PULSE_CONFIRM_SECOND);
+  } catch {
+    secondYes = false;
+  }
+  if (!secondYes) return false;
+  setOptIn(true);
+  return true;
+}

@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Entry } from "@/lib/types";
 import { encryptJson, decryptJson, passphraseStrength, type EncryptedBlob } from "@/lib/crypto";
-import { isPulseOptIn, setPulseOptIn, emitPulse } from "@/lib/pulse";
+import { isPulseOptIn, setPulseOptIn, emitPulseGuarded } from "@/lib/pulse";
+import { requestPulseOptInWithConfirm } from "@/lib/reflectJob";
 import { parseImport } from "@/lib/importExport";
 import { verifyDeletion, verifyExport } from "@/lib/privacy";
 import { clearContentStores } from "@/lib/db";
@@ -152,12 +153,21 @@ export default function PrivacyBar({
             type="checkbox"
             checked={pulseOn}
             onChange={(e) => {
-              setPulseOn(e.target.checked);
-              setPulseOptIn(e.target.checked);
-              if (e.target.checked) emitPulse(entries);
+              if (!e.target.checked) {
+                // Leaving is a single action — no confirm needed to stop sharing.
+                setPulseOn(false);
+                setPulseOptIn(false);
+                return;
+              }
+              // Pulse needs a second, explicit yes — checking the box is only
+              // the first. No bulk connect: enabling emits one counts-only
+              // snapshot of the current state, never history or verbatim text.
+              const ok = requestPulseOptInWithConfirm(pulseOn, (msg) => window.confirm(msg), setPulseOptIn);
+              setPulseOn(ok);
+              if (ok) emitPulseGuarded(entries);
             }}
           />
-          Pulse (aggregated counts only) — explicit opt-in
+          Pulse (counts only) — needs a second yes · no bulk connect
         </label>
       </div>
 

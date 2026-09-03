@@ -195,9 +195,9 @@ export default function SummaryView({
       {trace && (
         <div className="rounded-xl border border-border bg-card p-4">
           <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-            Structured trace
+            Five boxes — structured trace
           </h3>
-          <p className="mt-1 text-xs text-muted">event → observations → assumptions → emotion → alternatives → outcome → action → predicted outcome → follow-up</p>
+          <p className="mt-1 text-xs text-muted">event → assumptions → alternatives → action → follow-up</p>
           <div className="mt-3 grid gap-3">
             <div>
               <p className="text-xs font-medium text-muted">Event</p>

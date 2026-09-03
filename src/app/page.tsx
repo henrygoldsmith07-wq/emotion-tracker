@@ -8,7 +8,8 @@ import { useEntries } from "@/lib/useEntries";
 import type { BiasFlag, Entry, LongitudinalReview, PredictionOutcome, PredictionRecord, ReflectionMode, ReflectionSummary, ToastState } from "@/lib/types";
 import { unresolvedEntries } from "@/lib/longitudinal";
 import { automaticSearch } from "@/lib/search";
-import { isPulseOptIn, emitPulse } from "@/lib/pulse";
+import { emitPulseGuarded } from "@/lib/pulse";
+import { aiUnlocked, handwrittenCount } from "@/lib/reflectJob";
 import { patternKey, type Correction } from "@/lib/corrections";
 import { isOutcomeStudyOptIn, logOutcomeStudyEvent } from "@/lib/outcomeStudy";
 import { assignStudyArmIfEnrolled, calibrationFeedbackEnabled, type StudyArm } from "@/lib/experiment";
@@ -40,8 +41,9 @@ export default function Home() {
   const filteredEntries = useMemo(() => automaticSearch(entries, query, 50), [entries, query]);
 
   useEffect(() => {
-    if (!isPulseOptIn()) return;
-    const timer = window.setTimeout(() => emitPulse(entries), 400);
+    // Pulse is explicit opt-in only (guarded at the API level) and emits a
+    // counts-only snapshot — never bulk history or verbatim text.
+    const timer = window.setTimeout(() => { emitPulseGuarded(entries); }, 400);
     return () => window.clearTimeout(timer);
   }, [entries]);
 
@@ -59,7 +61,14 @@ export default function Home() {
   }
 
   function handleStart(situation: string, mode: ReflectionMode, offline = false): void {
-    const entry = startEntry(situation, mode, offline ? "local" : "ai");
+    // ReflectJob guardrail: guided AI stays off until 3 hand-written entries.
+    // The entry form disables the AI path while locked; this is defense in
+    // depth — a locked AI request becomes a hand-written (local) entry.
+    const useLocal = offline || !aiUnlocked(entries);
+    if (!offline && !aiUnlocked(entries)) {
+      setToast({ message: "AI unlocks after 3 hand-written entries — this one stays on your device." });
+    }
+    const entry = startEntry(situation, mode, useLocal ? "local" : "ai");
     if (isOutcomeStudyOptIn()) logOutcomeStudyEvent({ type: "reflection_started", mode });
     setSelectedId(entry.id);
     setCreatingNew(false);
@@ -149,7 +158,7 @@ export default function Home() {
           <ReflectionSession key={selectedEntry.id} entry={selectedEntry} entries={entries} corrections={corrections} apiKey={apiKey} onAppendMessage={appendMessage} onCompleteEntry={handleCompleteEntry} onUpdateFollowUp={handleUpdateFollowUp} onSaveReview={handleSaveReview} onSavePrediction={handleSavePrediction} onResolvePrediction={handleResolvePrediction} calibrationFeedbackDisabled={calibrationFeedbackDisabled} onClearReview={clearLongitudinalReview} onDismissPattern={handleDismissBias} onError={(message) => setToast({ message })} />
           )
         ) : creatingNew ? (
-          <NewEntryForm initialMode={newMode} allowOffline onSubmit={handleStart} />
+          <NewEntryForm initialMode={newMode} allowOffline handwrittenTotal={handwrittenCount(entries)} onSubmit={handleStart} />
         ) : view === "history" ? (
           <>
             <div className="mx-auto max-w-4xl px-5 pt-5 sm:px-8 sm:pt-8"><label className="sr-only" htmlFor="history-search">Search history</label><input id="history-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search your history…" className="w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm outline-none placeholder:text-muted/60 focus:border-accent focus:ring-2 focus:ring-accent/20" />{query.trim() && <p className="mt-1.5 text-xs text-muted">{filteredEntries.length} result{filteredEntries.length === 1 ? "" : "s"} · automatic local relevance search</p>}</div>

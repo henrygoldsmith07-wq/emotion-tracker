@@ -2,15 +2,24 @@
 
 import { useState } from "react";
 import type { ReflectionMode } from "@/lib/types";
+import {
+  FIRST_RUN_COPY,
+  HANDWRITTEN_THRESHOLD,
+  REFLECT_JOB_PIPELINE_LABEL,
+  REFLECT_JOB_TAGLINE,
+} from "@/lib/reflectJob";
 
 interface Props {
   onSubmit: (situation: string, mode: ReflectionMode, offline?: boolean) => void;
   initialMode?: ReflectionMode;
+  /** Hand-written entries so far — when below threshold, guided AI stays off. */
+  handwrittenTotal?: number;
 }
 
-export default function NewEntryForm({ onSubmit, initialMode = "full", allowOffline = false }: Props & { allowOffline?: boolean }) {
+export default function NewEntryForm({ onSubmit, initialMode = "full", allowOffline = false, handwrittenTotal = HANDWRITTEN_THRESHOLD }: Props & { allowOffline?: boolean }) {
   const [situation, setSituation] = useState("");
   const [mode, setMode] = useState<ReflectionMode>(initialMode);
+  const aiLocked = handwrittenTotal < HANDWRITTEN_THRESHOLD;
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -27,10 +36,17 @@ export default function NewEntryForm({ onSubmit, initialMode = "full", allowOffl
         </div>
         <h1 className="text-2xl font-semibold tracking-tight">What happened?</h1>
         <p className="mt-2 text-sm leading-relaxed text-muted">
-          Describe the specific event and your first read on it. Reflect will walk
-          through <span className="font-medium text-foreground">event → observations → assumptions → emotion → alternatives → outcome → action</span>,
-          and check back on you later — not just log a mood.
+          {REFLECT_JOB_TAGLINE} Reflect walks through{" "}
+          <span className="font-medium text-foreground">{REFLECT_JOB_PIPELINE_LABEL}</span>,
+          and checks back on you later — not just a mood log.
         </p>
+        <p className="mt-1 text-xs italic text-muted">{FIRST_RUN_COPY}</p>
+        {aiLocked && (
+          <p role="note" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-700">
+            AI is off until you&apos;ve written {HANDWRITTEN_THRESHOLD} entries by hand ({HANDWRITTEN_THRESHOLD - handwrittenTotal} to go).
+            Your first entries stay on this device — fill the five boxes yourself. Guided AI unlocks after {HANDWRITTEN_THRESHOLD}.
+          </p>
+        )}
       </div>
 
       {/* Toggle buttons (aria-pressed) rather than a fake radiogroup — real
@@ -60,25 +76,26 @@ export default function NewEntryForm({ onSubmit, initialMode = "full", allowOffl
         />
         <button
           type="submit"
-          disabled={!situation.trim()}
+          disabled={!situation.trim() || aiLocked}
+          title={aiLocked ? `Guided AI unlocks after ${HANDWRITTEN_THRESHOLD} hand-written entries — start by hand below` : undefined}
           className="self-start rounded-xl bg-accent px-6 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-accent-hover disabled:opacity-40"
         >
           Start {mode === "quick" ? "quick" : "full"} reflection →
         </button>
-        {allowOffline && (
+        {(allowOffline || aiLocked) && (
           <button
             type="button"
             disabled={!situation.trim()}
             onClick={() => { if (situation.trim()) { onSubmit(situation.trim(), mode, true); setSituation(""); } }}
             className="self-start rounded-xl border border-border bg-card px-4 py-2.5 text-xs font-medium text-muted hover:bg-card-hover disabled:opacity-40"
           >
-            Walk me through it myself — no AI (offline)
+            {aiLocked ? `Write entry ${handwrittenTotal + 1} of ${HANDWRITTEN_THRESHOLD} by hand — no AI` : "Walk me through it myself — no AI (offline)"}
           </button>
         )}
       </form>
 
       <p className="text-center text-xs text-muted/70 sm:text-left">
-        Private · stored only in this browser · no account needed · not a diagnosis
+        Private · stored only in this browser · no account needed · {FIRST_RUN_COPY}
       </p>
     </div>
   );

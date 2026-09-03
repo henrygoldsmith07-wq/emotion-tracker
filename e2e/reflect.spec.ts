@@ -48,7 +48,26 @@ async function startReflection(page: import("@playwright/test").Page) {
   await page.getByRole("button", { name: /Start full reflection/ }).click();
 }
 
+// ReflectJob guardrail: guided AI stays off until 3 hand-written entries.
+// Seed them via the localStorage→IndexedDB migration (runs on load), so the
+// AI-flow test exercises the unlocked path without a 3× offline walkthrough.
+async function seedHandwrittenEntries(page: import("@playwright/test").Page, n = 3) {
+  await page.evaluate((count) => {
+    const rows = Array.from({ length: count }, (_, i) => ({
+      id: `hand-seed-${i + 1}`,
+      createdAt: new Date(Date.now() - (count - i) * 86400000).toISOString(),
+      title: `Hand-written seed ${i + 1}`,
+      messages: [{ role: "user", content: `Hand-written situation ${i + 1}: what happened by hand` }],
+      status: "complete",
+      summary: null,
+    }));
+    localStorage.setItem("reflectEntries", JSON.stringify(rows));
+  }, n);
+  await page.reload();
+}
+
 test("create reflection → receive structured output → inspect evidence", async ({ page }) => {
+  await seedHandwrittenEntries(page, 3);
   await page.route("**/api/reflect", async (route) => {
     if (route.request().method() !== "POST") return route.continue();
     const body = (route.request().postDataJSON() ?? {}) as Record<string, unknown>;
@@ -89,7 +108,7 @@ test("create reflection → receive structured output → inspect evidence", asy
 });
 
 test.fixme("reject/correct interpretation and verify correction later", async ({ page }) => {
-  // TODO: corrections now live in IndexedDB � re-seed via IDB API, not localStorage
+  // TODO: corrections now live in IndexedDB � re-seed via IDB API, not localStorage
   // Seed a completed entry directly
   await page.evaluate((summary) => {
     localStorage.setItem(
@@ -164,6 +183,7 @@ test("export/delete privacy controls", async ({ page }) => {
 });
 
 test.fixme("AI-provider failure shows error and allows retry", async ({ page }) => {
+  await seedHandwrittenEntries(page, 3);
   let called = 0;
   await page.route("**/api/reflect", async (route) => {
     called++;
