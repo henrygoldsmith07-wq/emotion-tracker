@@ -60,6 +60,14 @@ export interface ModelStats {
   emptyResponses?: number;
   parseFailures?: number;
   validationFailures?: number;
+  /** Sanitised provider-error classes (see errorClassifier.ts taxonomy). */
+  rateLimitFailures?: number;
+  authFailures?: number;
+  invalidJsonFailures?: number;
+  schemaFailures?: number;
+  networkFailures?: number;
+  safetyRejections?: number;
+  unknownFailures?: number;
 }
 
 export function emptyStats(): ModelStats {
@@ -304,7 +312,33 @@ function statsFor(store: QualityStore, providerName: string, model: string): Mod
   return (bucket[model] ??= emptyStats());
 }
 
-export type FailureClass = "transport" | "http" | "timeout" | "empty" | "parse";
+/** Failure classes. The first five are the legacy set; the rest are the
+ *  sanitised provider/error taxonomy produced by errorClassifier.ts. */
+export type FailureClass =
+  | "transport" | "http" | "timeout" | "empty" | "parse" // legacy
+  | "rate_limit" | "auth" | "invalid_json" | "schema" | "network" | "safety" | "unknown";
+
+/** Counter field names on ModelStats for failure classes. */
+type FailureStatKey =
+  | "transportFailures" | "httpFailures" | "timeouts" | "emptyResponses" | "parseFailures"
+  | "rateLimitFailures" | "authFailures" | "invalidJsonFailures" | "schemaFailures"
+  | "networkFailures" | "safetyRejections" | "unknownFailures";
+
+/** Explicit counter mapping — no string concatenation, no casts. */
+export const FAILURE_CLASS_TO_STAT_KEY: Record<FailureClass, FailureStatKey> = {
+  transport: "transportFailures",
+  http: "httpFailures",
+  timeout: "timeouts",
+  empty: "emptyResponses",
+  parse: "parseFailures",
+  rate_limit: "rateLimitFailures",
+  auth: "authFailures",
+  invalid_json: "invalidJsonFailures",
+  schema: "schemaFailures",
+  network: "networkFailures",
+  safety: "safetyRejections",
+  unknown: "unknownFailures",
+};
 
 export interface AttemptRecord {
   ok: boolean;
@@ -350,9 +384,8 @@ export function recordAttempt(
     }
     if (attempt.structuredOk) stats.structuredOk += 1;
     if (attempt.failureClass) {
-      const key = (attempt.failureClass + "Failures") as
-        | "transportFailures" | "httpFailures" | "timeouts" | "emptyResponses" | "parseFailures";
-      stats[key] = (stats[key] ?? 0) + 1;
+      const key = FAILURE_CLASS_TO_STAT_KEY[attempt.failureClass];
+      stats[key] = ((stats[key] as number | undefined) ?? 0) + 1;
     }
     if (typeof attempt.latencyMs === "number" && Number.isFinite(attempt.latencyMs)) {
       stats.latenciesMs.push(Math.round(attempt.latencyMs));

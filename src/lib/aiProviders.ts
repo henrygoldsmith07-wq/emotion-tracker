@@ -18,8 +18,10 @@
 //   observation. When no candidate clears the floor, the caller falls back to
 //   manual reflection mode rather than serving a weak interpretation.
 
-import { selectChain, recordAttempt } from "./modelRouter";
+import { selectChain, recordAttempt, type FailureClass } from "./modelRouter";
 import { durableConfigured, durableRecordAttempt } from "./durableStorage";
+import { classifyErrorSync, classifyErrorRemote, taxonomyToFailureClass, redactSecrets, classifierConfigured, type ErrorSignal } from "./errorClassifier";
+import { recordProviderEvent, type MetricStatus } from "./providerMetrics";
 
 export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 export const NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1";
@@ -188,6 +190,44 @@ async function postChat(config: ProviderConfig, apiKey: string, body: Record<str
   });
 }
 
+// ── sanitised failure handling ─────────────────────────────────────────
+// Every failure is classified from METADATA ONLY (status code, error class,
+// redacted provider message) via errorClassifier.ts. The classification feeds
+// the quality store and observability — never the reflection itself, and the
+// error strings surfaced to the caller are secret-redacted.
+//
+// classifier.dev refinement is fire-and-forget telemetry: it is opt-in,
+// metadata-only, and must never delay or gate a reflection. When
+// CLASSIFIER_API_URL is unset (the default) NOTHING is sent anywhere.
+
+function taxonomyToMetricStatus(label: string): MetricStatus {
+  // Taxonomy labels are themselves valid MetricStatus values (kebab-case);
+  // legacy aliases stay for old events.
+  return label as MetricStatus;
+}
+
+/** Fire-and-forget remote refinement. Never throws, never blocks, and only
+ *  sends the allowlisted metadata payload (see errorClassifier.ts). */
+function refineRemotely(signal: ErrorSignal): void {
+  if (!classifierConfigured()) return;
+  void classifyErrorRemote(signal).catch(() => {});
+}
+
+function noteFailure(
+  providerName: string,
+  model: string,
+  signal: ErrorSignal,
+  latencyMs: number | undefined,
+): void {
+  const classification = classifyErrorSync(signal);
+  const fc = taxonomyToFailureClass(classification.label) as FailureClass;
+  recordAttempt(providerName, model, { ok: false, structuredOk: false, failureClass: fc, latencyMs });
+  if (durableConfigured()) void durableRecordAttempt(providerName, model, { ok: false, structuredOk: false, failureClass: fc, latencyMs }).catch(() => {});
+  recordProviderEvent({ provider: providerName, model, status: taxonomyToMetricStatus(classification.label), latencyMs: latencyMs ?? 0, retries: 0 });
+  refineRemotely(signal);
+}
+
+
 /** Core: run one reflection step across a quality-ranked model chain. */
 async function callChatStep(params: ChatStepParams & { config: ProviderConfig }): Promise<{ question?: string; summary?: unknown; model: string; provider: "nvidia" | "openrouter"; attempts: number; latencyMs: number }> {
   const errors: string[] = [];
@@ -229,38 +269,102 @@ async function callChatStep(params: ChatStepParams & { config: ProviderConfig })
 
       if (!response.ok) {
         const body = await response.text().catch(() => "");
-        const failureClass = response.status === 429 || response.status === 402 ? "rate_limit" : "http";
-        recordAttempt(params.config.name, model, { ok: false, structuredOk: false, failureClass: "http", latencyMs: Date.now() - startedAt });
-        if (durableConfigured()) void durableRecordAttempt(params.config.name, model, { ok: false, structuredOk: false, failureClass, latencyMs: Date.now() - startedAt }).catch(() => {});
-        errors.push(`${model}: HTTP ${response.status}${body ? ` — ${body.slice(0, 140)}` : ""}`);
+        // Provider error text is untrusted: redact secrets before it appears
+        // anywhere (error strings, telemetry signal), and classify from
+        // metadata only.
+        const safeBody = redactSecrets(body).slice(0, 140);
+        noteFailure(params.config.name, model, {
+          provider: params.config.name,
+          model,
+          httpStatus: response.status,
+          errorMessage: body.slice(0, 500),
+          phase: "http-status",
+        }, Date.now() - startedAt);
+        errors.push(`${model}: HTTP ${response.status}${safeBody ? ` — ${safeBody}` : ""}`);
         continue;
       }
 
-      const data = (await response.json()) as { choices?: { message?: ChatChoiceMessage }[] };
+      let data: { choices?: { message?: ChatChoiceMessage }[] };
+      try {
+        data = (await response.json()) as { choices?: { message?: ChatChoiceMessage }[] };
+      } catch {
+        noteFailure(params.config.name, model, {
+          provider: params.config.name,
+          model,
+          httpStatus: response.status,
+          errorMessage: "Unexpected end of JSON input while parsing provider reply",
+          phase: "response-body",
+        }, Date.now() - startedAt);
+        errors.push(`${model}: invalid JSON in reply`);
+        continue;
+      }
       const message = data.choices?.[0]?.message;
       if (!message) {
-        recordAttempt(params.config.name, model, { ok: false, structuredOk: false, latencyMs: Date.now() - startedAt, failureClass: "empty" });
-        if (durableConfigured()) void durableRecordAttempt(params.config.name, model, { ok: false, structuredOk: false, failureClass: "empty" }).catch(() => {});
+        noteFailure(params.config.name, model, {
+          provider: params.config.name,
+          model,
+          httpStatus: response.status,
+          errorMessage: "empty response: no message in choices",
+          phase: "response-body",
+        }, Date.now() - startedAt);
         errors.push(`${model}: empty response`);
         continue;
       }
-      const step = parseAssistantStep(message);
+      let step: ReturnType<typeof parseAssistantStep>;
+      try {
+        step = parseAssistantStep(message);
+      } catch {
+        // Unparseable tool-call arguments — the reply was shaped like JSON but
+        // could not be parsed.
+        noteFailure(params.config.name, model, {
+          provider: params.config.name,
+          model,
+          httpStatus: response.status,
+          errorMessage: "invalid JSON: unparseable tool arguments in reply",
+          phase: "response-body",
+        }, Date.now() - startedAt);
+        errors.push(`${model}: unparseable tool arguments in reply`);
+        continue;
+      }
       if (!step) {
-        recordAttempt(params.config.name, model, { ok: false, structuredOk: false, latencyMs: Date.now() - startedAt, failureClass: "parse" });
-        if (durableConfigured()) void durableRecordAttempt(params.config.name, model, { ok: false, structuredOk: false, failureClass: "parse" }).catch(() => {});
+        // Parseable reply that does not match the expected step schema.
+        noteFailure(params.config.name, model, {
+          provider: params.config.name,
+          model,
+          httpStatus: response.status,
+          errorMessage: "schema failure: no structured step shape in reply",
+          phase: "response-body",
+        }, Date.now() - startedAt);
         errors.push(`${model}: no structured output in reply`);
         continue;
       }
       recordAttempt(params.config.name, model, { ok: true, structuredOk: true, latencyMs: Date.now() - startedAt });
       if (durableConfigured()) void durableRecordAttempt(params.config.name, model, { ok: true, structuredOk: true, latencyMs: Date.now() - startedAt }).catch(() => {});
+      recordProviderEvent({ provider: params.config.name, model, status: "ok", latencyMs: Date.now() - startedAt, retries: 0 });
       return { ...step, model, provider: params.config.name as "nvidia" | "openrouter", attempts: errors.length + 1, latencyMs: Date.now() - startedAt };
     } catch (error) {
-      const isTimeout = error instanceof Error && (error.name === "TimeoutError" || /abort/i.test(error.message));
-      const fc = isTimeout ? "timeout" : "transport";
+      const msg = error instanceof Error ? error.message : String(error);
+      const errName = error instanceof Error ? error.name : undefined;
+      const isTimeout = errName === "TimeoutError" || errName === "AbortError" || /abort|timed? ?out/i.test(msg);
+      const isNetwork = /\bfetch failed|enotfound|econnrefused|econnreset|econnaborted|network\b/i.test(msg);
+      const fc: FailureClass = isTimeout ? "timeout" : isNetwork ? "network" : "unknown";
       recordAttempt(params.config.name, model, { ok: false, structuredOk: false, latencyMs: Date.now() - startedAt, failureClass: fc });
       if (durableConfigured()) void durableRecordAttempt(params.config.name, model, { ok: false, structuredOk: false, failureClass: fc }).catch(() => {});
-      const msg = error instanceof Error ? error.message : String(error);
-      errors.push(`${params.config.name}/${model}: ${msg}`);
+      recordProviderEvent({
+        provider: params.config.name,
+        model,
+        status: isTimeout ? "timeout" : isNetwork ? "network" : "unknown",
+        latencyMs: Date.now() - startedAt,
+        retries: 0,
+      });
+      refineRemotely({
+        provider: params.config.name,
+        model,
+        errorName: errName,
+        errorMessage: msg,
+        phase: "transport",
+      });
+      errors.push(`${params.config.name}/${model}: ${redactSecrets(msg)}`);
     }
   }
 

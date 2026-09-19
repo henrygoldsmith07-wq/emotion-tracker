@@ -64,6 +64,13 @@ export async function durableRecordAttempt(provider: string, model: string, atte
     case "empty": cmds.push(["INCR", `${base}:emptyResponses`]); break;
     case "parse": cmds.push(["INCR", `${base}:parseFailures`]); break;
     case "validation": cmds.push(["INCR", `${base}:validationFailures`]); break;
+    case "rate_limit": cmds.push(["INCR", `${base}:rateLimitFailures`]); break;
+    case "auth": cmds.push(["INCR", `${base}:authFailures`]); break;
+    case "invalid_json": cmds.push(["INCR", `${base}:invalidJsonFailures`]); break;
+    case "schema": cmds.push(["INCR", `${base}:schemaFailures`]); break;
+    case "network": cmds.push(["INCR", `${base}:networkFailures`]); break;
+    case "safety": cmds.push(["INCR", `${base}:safetyRejections`]); break;
+    case "unknown": cmds.push(["INCR", `${base}:unknownFailures`]); break;
   }
   if (typeof attempt.latencyMs === "number" && Number.isFinite(attempt.latencyMs)) {
     cmds.push(["ZADD", `${base}:lat`, Date.now(), String(attempt.latencyMs)]);
@@ -94,17 +101,25 @@ export async function durableReadAllModels(): Promise<{ model: string; attempts:
       ["GET", `${base}:transportFailures`], ["GET", `${base}:httpFailures`],
       ["GET", `${base}:timeouts`], ["GET", `${base}:emptyResponses`],
       ["GET", `${base}:parseFailures`], ["GET", `${base}:validationFailures`],
+      ["GET", `${base}:rateLimitFailures`], ["GET", `${base}:authFailures`],
+      ["GET", `${base}:invalidJsonFailures`], ["GET", `${base}:schemaFailures`],
+      ["GET", `${base}:networkFailures`], ["GET", `${base}:safetyRejections`],
+      ["GET", `${base}:unknownFailures`],
       ["ZRANGE", `${base}:lat`, "0", "-1"],
     ])) as unknown[] | null;
     if (!res) continue;
     const num = (i: number) => Number(res[i] ?? 0) || 0;
-    const latRaw = (res[8] as unknown as string[] | null) ?? [];
+    const latRaw = (res[15] as unknown as string[] | null) ?? [];
     const lat = latRaw.map(Number).sort((a, b) => a - b);
     out.push({
       model: id,
       attempts: num(0),
       successes: num(1),
-      failures: { transport: num(2), http: num(3), timeouts: num(4), emptyResponses: num(5), parse: num(6), validation: num(7) },
+      failures: {
+        transport: num(2), http: num(3), timeouts: num(4), emptyResponses: num(5),
+        parse: num(6), validation: num(7), rateLimit: num(8), auth: num(9),
+        invalidJson: num(10), schema: num(11), network: num(12), safety: num(13), unknown: num(14),
+      },
       p50LatencyMs: p50(lat),
     });
   }

@@ -64,8 +64,13 @@ Guided reflection picks the provider by key shape:
   latency, availability) and attempted best-first past a floor.
 - **Observability:** attempts fold into a metadata-only quality store;
   `GET /api/provider-metrics` reports success rate, p50 latency and failure
-  classes (transport/http/timeout/empty/parse/validation) per model. Durable
-  across serverless instances via Upstash when configured.
+  classes (timeout / rate-limit / authentication / provider-http /
+  invalid-json / schema-failure / empty-response / network / safety-rejection
+  / unknown) per model. Durable across serverless instances via Upstash when
+  configured. Error classification is deterministic and local by default;
+  classifier.dev may refine it with a **metadata-only** payload (never
+  reflection text, never prompts — see
+  [`docs/privacy/classifier-boundary.md`](docs/privacy/classifier-boundary.md)).
 - Rate limiting uses the same shared store (120 req/min free path).
 - Every completed reflection records **generation provenance** (engine,
   provider, model, prompt version, attempts, latency) on the entry.

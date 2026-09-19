@@ -23,6 +23,7 @@ system as built and tested in `src/lib/privacy.ts`, `crypto.ts`, `pulse.ts`,
 | AI provider | The current conversation + ≤8 label-only entry hints per request | Data minimisation by construction (`memory.ts` caps; hints carry id/emotion/trigger labels, never verbatim); local-only mode sends nothing |
 | Network observer | Traffic in transit | HTTPS everywhere; API key sent per-request over TLS, never persisted server-side |
 | Pulse aggregator (opt-in) | CustomEvent snapshot dispatched on the page only when user opted in | Counts-only summary (`pulseSafeSummary`); verbatim-leak tests guard the contract |
+| classifier.dev (opt-in error classifier) | Receives one metadata-only payload per provider failure: provider, model, HTTP status, phase, structural shape fingerprint | No reflection text or prompts by construction (`errorClassifier.ts` allowlist); secrets redacted then fingerprinted into shape tokens (words destroyed); off unless `CLASSIFIER_API_URL` is set; deterministic local classifier is the fallback; tested in `errorClassifier.test.ts` — see [`classifier-boundary.md`](classifier-boundary.md) |
 
 ## Trust boundaries
 
@@ -40,6 +41,7 @@ system as built and tested in `src/lib/privacy.ts`, `crypto.ts`, `pulse.ts`,
 | Prompt injection via reflection text | Detected (`adversarial.ts`); pure injection blocked at the route (≥0.9 confidence) |
 | Sensitive data pasted into a journal (emails/cards/credentials) | Detected locally (`detectSensitiveData`) so the user can redact before sending |
 | Verbatim content leaking through aggregates (Pulse/hints) | Blocked and tested (`containsVerbatimEntryText`, `pulseSafeSummary`) |
+| Reflection content leaking to classifier.dev via error classification | Impossible by construction: metadata-only allowlisted payload; error strings redacted then shape-fingerprinted (words destroyed); remote classifier off by default — tested (`errorClassifier.test.ts`) |
 | Silent data loss on delete/export | Verified post-action (`verifyExport`, `verifyDeletion`) |
 | Stale data lingering indefinitely | Opt-in retention windows with explicit confirmed purge (`retention.ts`) |
 | Weak passphrase reuse | Strength meter; PBKDF2-SHA-256 120k iterations, per-vault random salt; `verifyPassphrase` before restore |

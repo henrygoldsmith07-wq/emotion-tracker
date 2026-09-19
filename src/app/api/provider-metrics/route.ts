@@ -14,7 +14,11 @@ export async function GET() {
     const store = loadQualityStore();
     const models: {
       model: string; attempts: number; successRate: number | null; p50LatencyMs: number | null;
-      failures: { transport: number; http: number; timeouts: number; emptyResponses: number; parse: number; validation: number };
+      failures: {
+        transport: number; http: number; timeouts: number; emptyResponses: number;
+        parse: number; validation: number; rateLimit: number; auth: number;
+        invalidJson: number; schema: number; network: number; safety: number; unknown: number;
+      };
     }[] = [];
     for (const [providerName, bucket] of Object.entries(store.providers)) {
       for (const [model, stats] of Object.entries(bucket)) {
@@ -22,6 +26,8 @@ export async function GET() {
           attempts?: number; successes?: number; structuredOk?: number; latenciesMs?: number[];
           transportFailures?: number; httpFailures?: number; timeouts?: number;
           emptyResponses?: number; parseFailures?: number; validationFailures?: number;
+          rateLimitFailures?: number; authFailures?: number; invalidJsonFailures?: number;
+          schemaFailures?: number; networkFailures?: number; safetyRejections?: number; unknownFailures?: number;
         };
         const attempts = Number(s.attempts ?? 0);
         const successes = Number(s.successes ?? 0);
@@ -38,6 +44,13 @@ export async function GET() {
             emptyResponses: s.emptyResponses ?? 0,
             parse: s.parseFailures ?? 0,
             validation: s.validationFailures ?? 0,
+            rateLimit: s.rateLimitFailures ?? 0,
+            auth: s.authFailures ?? 0,
+            invalidJson: s.invalidJsonFailures ?? 0,
+            schema: s.schemaFailures ?? 0,
+            network: s.networkFailures ?? 0,
+            safety: s.safetyRejections ?? 0,
+            unknown: s.unknownFailures ?? 0,
           },
         });
       }
