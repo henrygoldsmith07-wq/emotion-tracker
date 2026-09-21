@@ -1,39 +1,38 @@
-# Privacy boundary: classifier.dev integration
+# Privacy boundary: provider-error classification
 
 Status: implemented and tested (`src/lib/errorClassifier.ts`,
-`src/lib/errorClassifier.test.ts`). This document states what the integration
-does, what it can never do, and how the guarantees are enforced.
+`src/lib/errorClassifier.test.ts`). This document states what provider-error
+classification does, what it never does, and how the guarantees are enforced.
 
-## What classifier.dev is used for
+## What provider-error classification is used for
 
-**One thing only:** refining the classification of *provider errors* — HTTP
-statuses, transport failures, malformed replies — into a fixed taxonomy:
+**One thing only:** classifying *provider errors* — HTTP statuses, transport
+failures, malformed replies — into a fixed, local taxonomy:
 
 ```
 timeout | rate-limit | authentication | provider-http | invalid-json |
 schema-failure | empty-response | network | safety-rejection | unknown
 ```
 
-The classification feeds metadata-only observability: the model-quality store
-(`modelRouter.ts`), provider metrics (`providerMetrics.ts`), and
-`GET /api/provider-metrics`. It never feeds reflection reasoning, pattern
-detection, corrections, calibration, or any user-visible interpretation.
+The classification feeds **metadata-only observability only**: the
+model-quality store (`modelRouter.ts`), provider metrics
+(`providerMetrics.ts`), and `GET /api/provider-metrics`. It never feeds
+reflection reasoning, pattern detection, corrections, calibration, or any
+user-visible interpretation.
 
 ## Hard guarantees (each enforced in code and proven by a test)
 
 | Guarantee | Enforcement | Test |
 |---|---|---|
-| No reflection text or prompts are ever sent to classifier.dev | The input type `ErrorSignal` has no content field; the outbound payload is allowlisted to `{schema, provider, model, httpStatus, phase, shape}`; unknown keys are stripped | `never sends reflection text even via a hostile extra field on the signal` |
-| No user content can survive even if it lands in an error string | The error message is structurally fingerprinted (`shapeFingerprint`): every letter run becomes `w`, every digit run becomes `#` — words are destroyed before serialisation | `shape fingerprint — user content cannot survive` |
-| Secrets are removed before anything leaves the process | `redactSecrets` strips provider key shapes (`nvapi-…`, `sk-…`), Bearer tokens, `password/key/secret=…` pairs, emails, card-like digit runs — applied to error strings surfaced to callers as well | `secret redaction` suite |
-| The app's provider key is never the classifier credential | classifier.dev auth uses only `CLASSIFIER_API_KEY` (operator-level), never the BYOK key | payload tests assert the outbound body/headers |
-| Core reflection has zero dependency on classifier.dev | `classifyErrorSync` is deterministic, synchronous, dependency-free, and answers every failure; the remote call is fire-and-forget, 3s-capped, and its failure is swallowed | `is OFF by default`, `falls back to the deterministic result when classifier.dev is unreachable` |
-| classifier.dev is off by default | No remote call happens unless `CLASSIFIER_API_URL` is set | end-to-end test asserts exactly one fetch (the provider) during a failing reflection step |
-| Low-confidence remote answers never override honesty | Remote labels outside the taxonomy or below `REMOTE_CONFIDENCE_FLOOR` (0.6) are discarded; unmatched input degrades to `unknown` at low confidence | `discards remote labels…`, `discards remote results below the confidence floor` |
+| No reflection text or prompts are ever sent off-device | Classification is fully synchronous and local — there is no network path; the input type `ErrorSignal` has no content field | `is OFF by default` / e2e test asserts exactly one fetch (the provider) during a failing reflection step |
+| No user content can reach any remote service via classification | No remote call exists; `classifyErrorSync` runs entirely on metadata | e2e test asserts classifier.dev was never contacted |
+| Secrets are removed before error strings surface to the caller | `redactSecrets` strips provider key shapes (`nvapi-…`, `sk-…`), Bearer tokens, `password/key/secret=…` pairs, emails, card-like digit runs — applied to error strings shown in the UI | `secret redaction` suite |
+| Core reflection has zero dependency on remote classification | `classifyErrorSync` is deterministic, synchronous, dependency-free, and answers every failure | deterministic + e2e tests; no network stub required |
+| Honest answers degrade to `unknown` | Unmatched metadata is recorded as `unknown` with low confidence rather than guessed | `degrades to unknown with LOW confidence when nothing matches` |
 
 ## What is NOT replaced
 
-classifier.dev plays no role in:
+Classification plays no role in:
 
 - local semantic analysis or pattern clustering (`semantic.ts`, MiniLM
   embeddings via transformers.js — text never leaves the device);
@@ -42,9 +41,23 @@ classifier.dev plays no role in:
 - recurring-pattern detection, correction persistence, confidence/calibration
   (`selfCalibration.ts`, `corrections.ts`, `confidence.ts`).
 
-Journal content reaches exactly one destination: the reflection provider the
-user chose, per the existing boundary in `privacy.ts`. classifier.dev never
-receives it — not verbatim, not redacted, not fingerprinted.
+## Why there is no remote classifier path (removal note)
+
+A previous design sent a structural *shape fingerprint* of provider error
+strings to classifier.dev for refinement. That path was removed. The shape
+fingerprint collapses every letter run to `w` and every digit run to `#`,
+destroying all word and number identity; it preserves only token counts and
+punctuation. classifier.dev, however, is a zero-shot *text* classifier — its
+only useful signal is the actual text against the labels. A shape fingerprint
+carries no semantic content to classify, so a learned model cannot outperform
+the local regex taxonomy (which already keys off HTTP status codes and
+error-class patterns). The only way a remote classifier could add real signal
+over these rules is by receiving the actual error text — which would breach
+this privacy boundary. Since the remote path with fingerprinting was useless
+and sending real text was unacceptable, the remote path was removed rather than
+retained as dead, privacy-risking functionality.
+
+Classification therefore remains: deterministic, local, and metadata-only.
 
 ## Data flow
 
@@ -53,27 +66,20 @@ provider failure
   └─ noteFailure() in aiProviders.ts
        ├─ ErrorSignal (metadata only: provider, model, httpStatus,
        │                redacted error text, phase)
-       ├─ classifyErrorSync()  → deterministic label → quality store
-       │                         + /api/provider-metrics        (always, local)
-       └─ refineRemotely()     → classifier.dev               (opt-in only)
-            payload: { schema, provider, model, httpStatus, phase,
-                       shape: fingerprint(redactSecrets(msg)) }
+       └─ classifyErrorSync()  → deterministic label → quality store
+                                 + /api/provider-metrics        (always, local)
 ```
 
 ## Configuration
 
-| Env var | Effect |
-|---|---|
-| `CLASSIFIER_API_URL` | Unset (default): classifier.dev is never contacted. Set: failure classification may be refined remotely. |
-| `CLASSIFIER_API_KEY` | Optional bearer token for the classifier endpoint. Never the reflection provider key. |
+Provider-error classification has no configuration: it is always local and
+deterministic. There are no related environment variables.
 
 ## Accepted limitations
 
-- The shape fingerprint keeps punctuation and token counts; it is designed so
-  that *content* cannot survive, not to be reversible. No text is sent
-  verbatim in any case.
-- The deterministic classifier is intentionally conservative: anything it
-  cannot attribute confidently is recorded as `unknown` rather than guessed.
+- The classifier key on tokens like `TimeoutError` / `AbortError` is
+  heuristic; novel provider error phrasings fall through to `unknown` at low
+  confidence rather than being mislabelled.
 - `detectSensitiveData` (`adversarial.ts`) remains the user-facing tripwire
-  for sensitive data pasted into a journal; this module's redaction is a
-  second, independent layer on the telemetry path.
+  for sensitive data pasted into a journal; this module's `redactSecrets` is a
+  second, independent layer on the telemetry / error-surfacing path.

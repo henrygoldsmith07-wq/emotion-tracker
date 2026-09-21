@@ -34,7 +34,6 @@ export function localOnlyAudit(): PrivacyAudit {
     network: [
       { what: "Reflect API conversation — the current reflection's messages only (when a key is present and the user sends a message)", when: "per user message" },
       { what: "Lightweight entry hints — id + core emotion + trigger labels only, max 8, no verbatim text (optional)", when: "per user message" },
-      { what: "Provider error classification to classifier.dev — metadata-only payload (provider, model, HTTP status, phase, structural shape fingerprint); secrets redacted; NO reflection text, NO prompts, NO raw error strings. Off entirely unless CLASSIFIER_API_URL is configured; the deterministic local classifier is the default and the fallback", when: "per provider failure (opt-in via env, fire-and-forget)" },
     ],
   };
 }

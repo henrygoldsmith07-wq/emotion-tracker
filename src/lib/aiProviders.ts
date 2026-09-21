@@ -20,7 +20,7 @@
 
 import { selectChain, recordAttempt, type FailureClass } from "./modelRouter";
 import { durableConfigured, durableRecordAttempt } from "./durableStorage";
-import { classifyErrorSync, classifyErrorRemote, taxonomyToFailureClass, redactSecrets, classifierConfigured, type ErrorSignal } from "./errorClassifier";
+import { classifyErrorSync, taxonomyToFailureClass, redactSecrets, type ErrorSignal } from "./errorClassifier";
 import { recordProviderEvent, type MetricStatus } from "./providerMetrics";
 
 export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
@@ -196,21 +196,14 @@ async function postChat(config: ProviderConfig, apiKey: string, body: Record<str
 // the quality store and observability — never the reflection itself, and the
 // error strings surfaced to the caller are secret-redacted.
 //
-// classifier.dev refinement is fire-and-forget telemetry: it is opt-in,
-// metadata-only, and must never delay or gate a reflection. When
-// CLASSIFIER_API_URL is unset (the default) NOTHING is sent anywhere.
+// Classification is fully deterministic and local (no network path) — see
+// docs/privacy/classifier-boundary.md. Nothing provider-error related leaves
+// the device; only opaque counts/status reach /api/provider-metrics.
 
 function taxonomyToMetricStatus(label: string): MetricStatus {
   // Taxonomy labels are themselves valid MetricStatus values (kebab-case);
   // legacy aliases stay for old events.
   return label as MetricStatus;
-}
-
-/** Fire-and-forget remote refinement. Never throws, never blocks, and only
- *  sends the allowlisted metadata payload (see errorClassifier.ts). */
-function refineRemotely(signal: ErrorSignal): void {
-  if (!classifierConfigured()) return;
-  void classifyErrorRemote(signal).catch(() => {});
 }
 
 function noteFailure(
@@ -224,7 +217,6 @@ function noteFailure(
   recordAttempt(providerName, model, { ok: false, structuredOk: false, failureClass: fc, latencyMs });
   if (durableConfigured()) void durableRecordAttempt(providerName, model, { ok: false, structuredOk: false, failureClass: fc, latencyMs }).catch(() => {});
   recordProviderEvent({ provider: providerName, model, status: taxonomyToMetricStatus(classification.label), latencyMs: latencyMs ?? 0, retries: 0 });
-  refineRemotely(signal);
 }
 
 
@@ -356,13 +348,6 @@ async function callChatStep(params: ChatStepParams & { config: ProviderConfig })
         status: isTimeout ? "timeout" : isNetwork ? "network" : "unknown",
         latencyMs: Date.now() - startedAt,
         retries: 0,
-      });
-      refineRemotely({
-        provider: params.config.name,
-        model,
-        errorName: errName,
-        errorMessage: msg,
-        phase: "transport",
       });
       errors.push(`${params.config.name}/${model}: ${redactSecrets(msg)}`);
     }

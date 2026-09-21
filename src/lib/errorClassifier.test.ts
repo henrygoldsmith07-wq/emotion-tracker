@@ -1,13 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  buildClassificationPayload,
-  classifyErrorRemote,
   classifyErrorSync,
-  classifierConfigured,
   redactSecrets,
-  shapeFingerprint,
   taxonomyToFailureClass,
-  REMOTE_CONFIDENCE_FLOOR,
+  TAXONOMY,
+  type ErrorTaxonomy,
   type ErrorSignal,
 } from "./errorClassifier";
 import { recordAttempt, loadQualityStore, testStorage, FAILURE_CLASS_TO_STAT_KEY } from "./modelRouter";
@@ -23,10 +20,9 @@ afterEach(() => {
 // Realistic journal content that must NEVER leave the process via classification.
 const JOURNAL_TEXT =
   "I assume my manager thinks I missed the deadline on purpose. Card 4111 1111 1111 1111, email me at me@example.com.";
-const JOURNAL_TOKENS = ["manager", "deadline", "purpose"];
 
 describe("deterministic taxonomy", () => {
-  const cases: { signal: Partial<ErrorSignal>; expected: string }[] = [
+  const cases: { signal: Partial<ErrorSignal>; expected: ErrorTaxonomy }[] = [
     { signal: { httpStatus: 429, phase: "http-status" }, expected: "rate-limit" },
     { signal: { httpStatus: 402, phase: "http-status" }, expected: "rate-limit" },
     { signal: { httpStatus: 401, phase: "http-status" }, expected: "authentication" },
@@ -60,9 +56,9 @@ describe("deterministic taxonomy", () => {
     expect(classifyErrorSync({ provider: "nvidia", httpStatus: 429, phase: "http-status" }).confidence).toBe(1);
   });
 
-  it("maps every taxonomy label to a known FailureClass counter", () => {
-    for (const label of ["timeout", "rate-limit", "authentication", "provider-http", "invalid-json", "schema-failure", "empty-response", "network", "safety-rejection", "unknown"]) {
-      const fc = taxonomyToFailureClass(label as never);
+  it("every taxonomy label maps to a known FailureClass counter", () => {
+    for (const label of TAXONOMY) {
+      const fc = taxonomyToFailureClass(label);
       expect(FAILURE_CLASS_TO_STAT_KEY[fc as keyof typeof FAILURE_CLASS_TO_STAT_KEY]).toBeDefined();
     }
   });
@@ -89,123 +85,28 @@ describe("secret redaction", () => {
   });
 });
 
-describe("shape fingerprint — user content cannot survive", () => {
-  it("destroys every word and digit run", () => {
-    const fp = shapeFingerprint(JOURNAL_TEXT);
-    for (const word of JOURNAL_TOKENS) expect(fp.toLowerCase()).not.toContain(word);
-    expect(fp).not.toContain("example.com");
-    expect(fp).not.toContain("4111");
-    expect(fp).toMatch(/^[w#.,;:\-()\[\] ]+$/);
-  });
-  it("keeps structural signal for classification", () => {
-    expect(shapeFingerprint("HTTP 429 too many requests")).not.toBe(shapeFingerprint("HTTP 401 unauthorized"));
-  });
-});
-
-describe("classification payload — allowlisted metadata only", () => {
-  it("contains no raw error text and no content fields", () => {
-    const payload = buildClassificationPayload({
-      provider: "openrouter",
-      model: "z-ai/glm-5.2:free",
-      httpStatus: 500,
-      errorMessage: JOURNAL_TEXT,
-      phase: "http-status",
-    });
-    expect(Object.keys(payload).sort()).toEqual(["httpStatus", "model", "phase", "provider", "schema", "shape"]);
-    expect(JSON.stringify(payload)).not.toContain("manager");
-    expect(JSON.stringify(payload)).not.toContain("deadline");
-    expect(JSON.stringify(payload)).not.toContain("4111");
-    expect(payload.httpStatus).toBe(500);
-  });
-});
-
-describe("classifier.dev — privacy fence", () => {
-  it("is OFF by default: no remote call unless CLASSIFIER_API_URL is set", async () => {
-    const fetchSpy = vi.fn();
-    vi.stubGlobal("fetch", fetchSpy);
-    const result = await classifyErrorRemote({ provider: "nvidia", httpStatus: 429, phase: "http-status" });
-    expect(result).toBeNull();
-    expect(fetchSpy).not.toHaveBeenCalled();
+describe("local-only: no remote classifier path exists", () => {
+  it("does not export or invoke classifier.dev helpers", async () => {
+    const mod = await import("./errorClassifier");
+    // Nothing remote: no config check, no payload builder, no remote call fn.
+    expect(mod).not.toHaveProperty("classifierConfigured");
+    expect(mod).not.toHaveProperty("buildClassificationPayload");
+    expect(mod).not.toHaveProperty("classifyErrorRemote");
+    expect(mod).not.toHaveProperty("REMOTE_CONFIDENCE_FLOOR");
+    expect(mod).not.toHaveProperty("shapeFingerprint");
+    expect(mod).not.toHaveProperty("ClassificationPayload");
   });
 
-  it("sends ONLY the sanitised metadata payload — reflection text and secrets cannot reach classifier.dev", async () => {
+  it("never contacts classifier.dev, even if a hostile env var is set", async () => {
     process.env.CLASSIFIER_API_URL = "https://api.classifier.dev/v1/classify";
     process.env.CLASSIFIER_API_KEY = "operator-classifier-key";
-    const bodies: string[] = [];
-    const urls: string[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string | URL, init?: RequestInit) => {
-      urls.push(String(url));
-      bodies.push(String(init?.body));
-      return new Response(JSON.stringify({ label: "rate-limit", confidence: 0.97 }), { status: 200 });
-    }));
-
-    const result = await classifyErrorRemote({
-      provider: "openrouter",
-      model: "z-ai/glm-5.2:free",
-      httpStatus: 429,
-      // Malicious worst case: the "provider error" embeds the user's journal
-      // text and an API key. Neither may leave the process.
-      errorMessage: `${JOURNAL_TEXT} — auth failed for nvapi-AbCdEfGh123456789`,
-      phase: "http-status",
-    });
-
-    expect(result?.label).toBe("rate-limit");
-    expect(result?.source).toBe("classifier-dev");
-    const body = bodies[0];
-    const parsed = JSON.parse(body) as Record<string, unknown>;
-    // 1. Allowlisted keys only.
-    expect(Object.keys(parsed).sort()).toEqual(["httpStatus", "model", "phase", "provider", "schema", "shape"]);
-    // 2. No journal content, no leaked key in the raw body.
-    for (const word of JOURNAL_TOKENS) expect(body.toLowerCase()).not.toContain(word);
-    expect(body).not.toContain("4111");
-    expect(body).not.toContain("me@example.com");
-    expect(body).not.toContain("nvapi-AbCdEfGh");
-    // 3. The call went to classifier.dev with the operator credential.
-    expect(urls[0]).toContain("classifier.dev");
-  });
-
-  it("never sends reflection text even via a hostile extra field on the signal", async () => {
-    process.env.CLASSIFIER_API_URL = "https://api.classifier.dev/v1/classify";
-    const bodies: string[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (_url: string | URL, init?: RequestInit) => {
-      bodies.push(String(init?.body));
-      return new Response(JSON.stringify({ label: "timeout", confidence: 0.9 }), { status: 200 });
-    }));
-    // A buggy future caller stuffs user content onto the signal object.
-    const hostile = {
-      provider: "nvidia",
-      phase: "response-body",
-      errorMessage: "boom",
-      reflectionText: JOURNAL_TEXT,
-      prompt: JOURNAL_TEXT,
-    } as unknown as ErrorSignal;
-    await classifyErrorRemote(hostile);
-    expect(bodies[0]).not.toContain("manager");
-    expect(bodies[0]).not.toContain("deadline");
-  });
-
-  it("falls back to the deterministic result when classifier.dev is unreachable", async () => {
-    process.env.CLASSIFIER_API_URL = "https://api.classifier.dev/v1/classify";
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("fetch failed"); }));
-    const result = await classifyErrorRemote({ provider: "nvidia", httpStatus: 429, phase: "http-status" });
-    expect(result).toBeNull(); // deterministic classification stands on its own
-    expect(classifierConfigured()).toBe(true);
-  });
-
-  it("discards remote labels that are not in the taxonomy", async () => {
-    process.env.CLASSIFIER_API_URL = "https://api.classifier.dev/v1/classify";
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ label: "definitely-a-widget", confidence: 0.99 }), { status: 200 })));
-    const result = await classifyErrorRemote({ provider: "nvidia", httpStatus: 429, phase: "http-status" });
-    expect(result).toBeNull();
-  });
-
-  it("discards remote results below the confidence floor — unknown stays unknown", async () => {
-    process.env.CLASSIFIER_API_URL = "https://api.classifier.dev/v1/classify";
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ label: "provider-http", confidence: REMOTE_CONFIDENCE_FLOOR - 0.01 }), { status: 200 })));
-    const result = await classifyErrorRemote({ provider: "nvidia", errorMessage: "???", phase: "response-body" });
-    expect(result).toBeNull();
-    // ...and the deterministic answer for the same signal is honest `unknown`.
-    expect(classifyErrorSync({ provider: "nvidia", errorMessage: "???", phase: "response-body" }).label).toBe("unknown");
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    // Classification is synchronous and local by design.
+    const result = classifyErrorSync({ provider: "nvidia", httpStatus: 429, phase: "http-status" });
+    expect(result.label).toBe("rate-limit");
+    expect(result.source).toBe("deterministic");
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
 
@@ -240,10 +141,9 @@ describe("quality store & provider metrics wiring", () => {
   });
 });
 
-
-describe("end-to-end: aiProviders failure path", () => {
+describe("end-to-end: aiProviders failure path is local-only", () => {
   it("classifies a 429 without contacting classifier.dev, and records rate_limit", async () => {
-    delete process.env.CLASSIFIER_API_URL; // explicit default: remote classification OFF
+    delete process.env.CLASSIFIER_API_URL;
     const urls: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string | URL) => {
       urls.push(String(url));
@@ -263,16 +163,14 @@ describe("end-to-end: aiProviders failure path", () => {
       }),
     ).rejects.toThrow(/models exhausted/i);
 
-    // Only the provider was called — classifier.dev was never contacted.
+    // Only the provider endpoint was called — classifier.dev was never contacted.
     expect(urls).toEqual(["https://openrouter.ai/api/v1/chat/completions"]);
-    // Quality store recorded the deterministic taxonomy, not a blanket "http".
+    expect(urls).not.toContain(expect.stringContaining("classifier.dev"));
     const stats = loadQualityStore().providers.openrouter!["z-ai/glm-5.2:free"]!;
     expect(stats.attempts).toBe(1);
     expect(stats.rateLimitFailures).toBe(1);
     expect(stats.httpFailures ?? 0).toBe(0);
-    // Provider metrics got the metadata-only event.
     const stat = summarizeProviderMetrics().models.find((m) => m.model === "z-ai/glm-5.2:free")!;
     expect(stat.rateLimited).toBe(1);
   });
 });
-

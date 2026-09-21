@@ -1,20 +1,22 @@
-// errorClassifier.ts — sanitised provider/error classification.
+// errorClassifier.ts — sanitised, deterministic provider/error classification.
 //
 // PRIVACY BOUNDARY (enforced in code and tests, see docs/privacy/classifier-boundary.md):
 //
 //   1. This module classifies PROVIDER ERRORS ONLY — HTTP statuses, transport
 //      failures, malformed replies. It is never given reflection text, journal
 //      content, or prompts. The input type (`ErrorSignal`) has no field that
-//      could carry them, and `buildClassificationPayload` strips anything a
-//      buggy caller might attach.
-//   2. Provider error strings are UNTRUSTED: they are secret-redacted and then
-//      structurally fingerprinted before anything is sent to classifier.dev.
-//      A fingerprint keeps word/digit shapes (for classification signal) but
-//      cannot preserve user content — every letter run becomes a single token.
-//   3. classifier.dev is OPT-IN (CLASSIFIER_API_URL configured) and
-//      enhancement-only. The deterministic local classifier always answers,
-//      so core reflection functionality has zero dependency on it. Remote
-//      results below the confidence floor degrade to `unknown`.
+//      could carry them.
+//   2. Provider error strings are UNTRUSTED: secrets are redacted so they can
+//      never surface in error strings shown to the caller or in telemetry.
+//   3. Classification is fully deterministic and local: `classifyErrorSync`
+//      answers every failure synchronously with no network dependency. There
+//      is NO remote/refinement path — see the removal note in
+//      docs/privacy/classifier-boundary.md. This is deliberate: the only way a
+//      remote classifier could add signal over these rules is by receiving the
+//      actual error text, which would breach the privacy boundary. A structural
+//      shape fingerprint destroys all word/digit identity, leaving only token
+//      counts — a signal the local regex taxonomy already covers — so the
+//      remote path was removed rather than retained as useless functionality.
 //   4. Everything here is metadata-only telemetry; nothing classified ever
 //      feeds back into reflection reasoning, patterns, calibration, or
 //      corrections.
@@ -83,25 +85,6 @@ export function redactSecrets(text: string): string {
   return out;
 }
 
-// ── shape fingerprint: content cannot survive this ─────────────────────
-
-/**
- * Collapse an untrusted string into its structural shape: every letter run
- * becomes `w`, every digit run becomes `#`, everything else is kept only if
- * it is punctuation/whitespace (length-capped). Words are destroyed, so a
- * journal sentence passed in by mistake comes out as anonymous structure —
- * provably free of user content.
- */
-export function shapeFingerprint(text: string, maxLen = 200): string {
-  const redacted = redactSecrets(String(text ?? ""));
-  const shape = redacted
-    .replace(/[A-Za-z\u00C0-\u024F]+/g, "w")
-    .replace(/\d+/g, "#")
-    .replace(/\s+/g, " ")
-    .trim();
-  return shape.slice(0, maxLen);
-}
-
 // ── deterministic local classification (always available) ──────────────
 
 const SAFETY_RE = /\b(content (policy|filter|moderation)|safety|moderat(ion|ed)|flagged|prohibited|disallowed content|policy violation)\b/i;
@@ -117,7 +100,7 @@ export interface Classification {
   /** 0..1. Deterministic status-code rules are 1.0; message patterns 0.85;
    *  unmatched input degrades to `unknown` with low confidence. */
   confidence: number;
-  source: "deterministic" | "classifier-dev";
+  source: "deterministic";
 }
 
 /** Safety rejections can arrive on 400/403/451 with a policy-shaped message. */
@@ -162,86 +145,7 @@ export function classifyErrorSync(signal: ErrorSignal): Classification {
   return { label: "unknown", confidence: 0.25, source: "deterministic" };
 }
 
-// ── classifier.dev (opt-in, metadata-only, enhancement-only) ───────────
-
-const CLASSIFIER_TIMEOUT_MS = 3_000;
-/** Remote results below this confidence are discarded — `unknown` is the honest answer. */
-export const REMOTE_CONFIDENCE_FLOOR = 0.6;
-
-/** Allowlisted payload keys — anything else is stripped before serialisation. */
-const PAYLOAD_ALLOWLIST = ["schema", "provider", "model", "httpStatus", "phase", "shape"] as const;
-
-export function classifierConfigured(): boolean {
-  try {
-    return Boolean(process.env.CLASSIFIER_API_URL);
-  } catch {
-    return false;
-  }
-}
-
-export interface ClassificationPayload {
-  schema: "reflect.error-classification.v1";
-  provider: string;
-  model: string | null;
-  httpStatus: number | null;
-  phase: ErrorSignal["phase"];
-  /** Structural fingerprint of the redacted error string — no content. */
-  shape: string;
-}
-
-/**
- * Build the outbound payload from an ErrorSignal. Defense in depth: the input
- * is typed metadata-only, secrets are redacted, the message is fingerprinted
- * into shape tokens, and unknown keys are stripped so nothing a caller
- * attached by mistake can be smuggled through.
- */
-export function buildClassificationPayload(signal: ErrorSignal): ClassificationPayload {
-  const payload: ClassificationPayload = {
-    schema: "reflect.error-classification.v1",
-    provider: String(signal.provider ?? "").slice(0, 64),
-    model: signal.model ? String(signal.model).slice(0, 128) : null,
-    httpStatus: typeof signal.httpStatus === "number" && Number.isFinite(signal.httpStatus) ? signal.httpStatus : null,
-    phase: signal.phase,
-    shape: shapeFingerprint(signal.errorMessage ?? ""),
-  };
-  // Strip anything not in the allowlist (guards against caller misuse).
-  const record = payload as unknown as Record<string, unknown>;
-  for (const key of Object.keys(record)) {
-    if (!(PAYLOAD_ALLOWLIST as readonly string[]).includes(key)) delete record[key];
-  }
-  return payload;
-}
-
-/**
- * Ask classifier.dev to refine a classification. Returns null when not
- * configured, on any failure, or when the answer is not a confident, valid
- * taxonomy label. Never throws; the deterministic result always stands.
- */
-export async function classifyErrorRemote(signal: ErrorSignal): Promise<Classification | null> {
-  if (!classifierConfigured()) return null;
-  try {
-    const url = String(process.env.CLASSIFIER_API_URL);
-    const key = process.env.CLASSIFIER_API_KEY ? String(process.env.CLASSIFIER_API_KEY) : undefined;
-    const payload = buildClassificationPayload(signal);
-    const res = await fetch(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(key ? { Authorization: `Bearer ${key}` } : {}),
-      },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(CLASSIFIER_TIMEOUT_MS),
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { label?: unknown; class?: unknown; category?: unknown; confidence?: unknown };
-    const label = data.label ?? data.class ?? data.category;
-    const confidence = typeof data.confidence === "number" && Number.isFinite(data.confidence) ? data.confidence : 0;
-    if (!isTaxonomyLabel(label) || confidence < REMOTE_CONFIDENCE_FLOOR) return null;
-    return { label, confidence, source: "classifier-dev" };
-  } catch {
-    return null; // remote classification is strictly optional
-  }
-}
+// ── taxonomy → failure-class mapping (modelRouter quality store) ────────
 
 /** Map a taxonomy label onto modelRouter's FailureClass (legacy strings kept). */
 export function taxonomyToFailureClass(t: ErrorTaxonomy): string {

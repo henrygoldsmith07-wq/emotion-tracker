@@ -67,9 +67,8 @@ Guided reflection picks the provider by key shape:
   classes (timeout / rate-limit / authentication / provider-http /
   invalid-json / schema-failure / empty-response / network / safety-rejection
   / unknown) per model. Durable across serverless instances via Upstash when
-  configured. Error classification is deterministic and local by default;
-  classifier.dev may refine it with a **metadata-only** payload (never
-  reflection text, never prompts — see
+  configured. Error classification is deterministic and local (metadata-only;
+  provider-error text is secret-redacted before surfacing — see
   [`docs/privacy/classifier-boundary.md`](docs/privacy/classifier-boundary.md)).
 - Rate limiting uses the same shared store (120 req/min free path).
 - Every completed reflection records **generation provenance** (engine,
