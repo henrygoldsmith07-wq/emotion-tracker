@@ -34,6 +34,7 @@ export function localOnlyAudit(): PrivacyAudit {
     network: [
       { what: "Reflect API conversation — the current reflection's messages only (when a key is present and the user sends a message)", when: "per user message" },
       { what: "Lightweight entry hints — id + core emotion + trigger labels only, max 8, no verbatim text (optional)", when: "per user message" },
+      { what: "Encrypted sync snapshot — one AES-GCM blob sealed with your vault passphrase on this device. The server stores ciphertext and never receives the key, so it cannot read a single reflection (opt-in, signed-in accounts only)", when: "only when you press Upload" },
     ],
   };
 }
