@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Request body too large" }, { status: 413 });
   }
 
-  let body: { messages?: Message[]; apiKey?: string; entries?: unknown; mode?: ReflectionMode; corrections?: unknown };
+  let body: { messages?: Message[]; apiKey?: string; entries?: unknown; mode?: ReflectionMode };
   try {
     body = await request.json();
   } catch {
@@ -93,26 +93,7 @@ export async function POST(request: Request) {
           }];
         })
       : undefined;
-    const corrections = Array.isArray(body.corrections)
-      ? body.corrections.slice(0, 10).flatMap((raw): import("@/lib/corrections").Correction[] => {
-          if (typeof raw !== "object" || raw === null) return [];
-          const c = raw as Record<string, unknown>;
-          const kind = typeof c.kind === "string" && ["pattern", "assumption", "contradiction", "calibration", "unresolved"].includes(c.kind)
-            ? (c.kind as import("@/lib/corrections").CorrectionKind)
-            : "pattern";
-          return [{
-            key: String(c.key ?? "").slice(0, 180),
-            kind,
-            rejectedAt: String(c.rejectedAt ?? new Date().toISOString()),
-            reason: typeof c.reason === "string" ? String(c.reason).slice(0, 300) : undefined,
-            rejectedInterpretation: typeof c.rejectedInterpretation === "string" ? String(c.rejectedInterpretation).slice(0, 300) : undefined,
-            affectedFacts: Array.isArray(c.affectedFacts) ? c.affectedFacts.slice(0, 6).map((s) => String(s).slice(0, 120)) : undefined,
-            affectedPatterns: Array.isArray(c.affectedPatterns) ? c.affectedPatterns.slice(0, 6).map((s) => String(s).slice(0, 120)) : undefined,
-            replacementUnderstanding: typeof c.replacementUnderstanding === "string" ? String(c.replacementUnderstanding).slice(0, 300) : null,
-          }];
-        })
-      : undefined;
-    const result = await getNextReflectionStep(messages, body.apiKey, { entries: entryHints, mode, corrections });
+    const result = await getNextReflectionStep(messages, body.apiKey, { entries: entryHints, mode });
     return NextResponse.json(result);
   } catch (error) {
     // Contract failures (key handling, hedging rules, correction enforcement)
