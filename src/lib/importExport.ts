@@ -214,9 +214,9 @@ function sanitizeGeneration(raw: unknown): GenerationMetadata | undefined {
   const startedAt = validDate(g.startedAt) ? g.startedAt : null;
   const completedAt = validDate(g.completedAt) ? g.completedAt : null;
   if (!startedAt || !completedAt) return undefined;
-  const provider = g.provider === "nvidia" || g.provider === "openrouter" ? g.provider : null;
-  const model = typeof g.model === "string" && g.model.trim() ? g.model.slice(0, 120) : null;
-  const promptVersion = typeof g.promptVersion === "string" && g.promptVersion.trim() ? g.promptVersion.slice(0, 120) : null;
+  const provider = engine === "ai" && (g.provider === "nvidia" || g.provider === "openrouter") ? g.provider : null;
+  const model = engine === "ai" && typeof g.model === "string" && g.model.trim() ? g.model.slice(0, 120) : null;
+  const promptVersion = engine === "ai" && typeof g.promptVersion === "string" && g.promptVersion.trim() ? g.promptVersion.slice(0, 120) : null;
   const schemaVersion =
     typeof g.schemaVersion === "number" && Number.isFinite(g.schemaVersion) && g.schemaVersion >= 1
       ? Math.floor(g.schemaVersion)
@@ -306,6 +306,29 @@ function sanitizeSummary(raw: unknown): ReflectionSummary | null {
         : rawOverall === undefined
           ? undefined
           : null,
+  };
+}
+
+export interface MergeImportOutcome {
+  entries: Entry[];
+  added: number;
+  keptExisting: number;
+}
+
+/** Merge a restore/import without overwriting reflections already on-device.
+ * Existing IDs win deliberately: importing a stale backup must never silently
+ * roll back a reflection that has since been edited or reviewed. */
+export function mergeImportedEntries(current: Entry[], incoming: Entry[]): MergeImportOutcome {
+  const seen = new Set(current.map((entry) => entry.id));
+  const additions = incoming.filter((entry) => {
+    if (seen.has(entry.id)) return false;
+    seen.add(entry.id);
+    return true;
+  });
+  return {
+    entries: [...current, ...additions],
+    added: additions.length,
+    keptExisting: incoming.length - additions.length,
   };
 }
 
