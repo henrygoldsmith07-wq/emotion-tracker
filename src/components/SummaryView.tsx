@@ -6,6 +6,7 @@ import { confidenceLanguage } from "@/lib/confidence";
 import { dateAfterDays, localIsoDate, FOLLOW_UP_DELAYS } from "@/lib/followUp";
 import { vaguePredictionReason } from "@/lib/validation";
 import { predictionFeedback } from "@/lib/predictionCalibration";
+import { predictionWindowMatured } from "@/lib/predictionPolicy";
 
 /** Follow-up closeness wording → write-once outcome resolution. */
 export const RATING_TO_OUTCOME: Record<Exclude<PredictionRating, "not_testable">, PredictionOutcome> = {
@@ -76,14 +77,6 @@ function isDue(dateStr: string | null): boolean {
   return d.getTime() <= today.getTime();
 }
 
-/** A maturing forecast cannot be changed or withdrawn once its window ends. */
-function isWindowMatured(dateStr: string | null | undefined): boolean {
-  if (!dateStr) return false;
-  const d = new Date(dateStr);
-  if (Number.isNaN(d.getTime())) return false;
-  return d.getTime() <= Date.now();
-}
-
 export default function SummaryView({
   summary,
   longitudinalReview,
@@ -119,7 +112,7 @@ export default function SummaryView({
   onDismissPattern?: (bias: BiasFlag) => void;
 }) {
   // A maturing forecast cannot be changed or withdrawn once its window ends.
-  const windowMatured = isWindowMatured(prediction?.windowEndsAt);
+  const windowMatured = prediction ? predictionWindowMatured(prediction) : false;
   const canChangeMind = Boolean(prediction) && !prediction!.resolvedAt && !windowMatured;
   const trace = summary.trace;
   const hasFollowUp = Boolean(trace?.followUpAt || trace?.followUpNote);
