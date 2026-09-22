@@ -1,9 +1,18 @@
 import type { PredictionRecord } from "./types";
 
-function windowEndMs(dateStr: string | null | undefined): number | null {
+export function windowEndMs(dateStr: string | null | undefined): number | null {
   if (!dateStr) return null;
   const parsed = new Date(dateStr).getTime();
   return Number.isNaN(parsed) ? null : parsed;
+}
+
+/** A newly locked forecast needs a real FUTURE evaluation window. */
+export function isFuturePredictionWindow(
+  dateStr: string | null | undefined,
+  nowMs = Date.now(),
+): boolean {
+  const end = windowEndMs(dateStr);
+  return end !== null && end > nowMs;
 }
 
 /** A forecast is mature only when it has a valid, explicit window end. */
