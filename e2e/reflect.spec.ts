@@ -104,6 +104,30 @@ test("local-only mode routes an unlocked reflection into the hand-written flow",
   expect(apiCalls).toBe(0);
 });
 
+test("guided intake warns before sending sensitive initial text", async ({ page }) => {
+  await seedHandwrittenEntries(page, 3);
+
+  let apiCalls = 0;
+  await page.route("**/api/reflect", async (route) => {
+    apiCalls += 1;
+    await route.abort();
+  });
+
+  await page.getByRole("button", { name: "Full reflection →" }).click();
+  const box = page.getByPlaceholder(/What happened/i);
+  const sensitive = "Please email me at private.person@example.com about what happened.";
+  await box.fill(sensitive);
+
+  page.once("dialog", async (dialog) => {
+    expect(dialog.message()).toMatch(/send this text/i);
+    await dialog.dismiss();
+  });
+  await page.getByRole("button", { name: "Start full reflection →" }).click();
+
+  await expect(box).toHaveValue(sensitive);
+  expect(apiCalls).toBe(0);
+});
+
 test("hand-written reflection resumes from the last completed box", async ({ page }) => {
   await page.getByRole("button", { name: "Full reflection →" }).click();
   const situation = "A friend replied much later than I expected.";
