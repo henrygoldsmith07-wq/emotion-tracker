@@ -68,6 +68,25 @@ describe("ReflectJob contract", () => {
     expect(remainingForUnlock([handEntry("1"), handEntry("2"), handEntry("3"), handEntry("4")])).toBe(0);
   });
 
+  it("never counts conflicting AI provenance as hand-written", () => {
+    const conflicted: Entry = {
+      ...handEntry("conflicted"),
+      reflectionEngine: "local",
+      generation: {
+        engine: "ai",
+        provider: "openrouter",
+        model: "model",
+        promptVersion: "v1",
+        schemaVersion: 1,
+        startedAt: "2026-01-01T00:00:00.000Z",
+        completedAt: "2026-01-01T00:00:01.000Z",
+        attempts: 1,
+        latencyMs: 100,
+      },
+    };
+    expect(isCompletedHandwrittenEntry(conflicted)).toBe(false);
+  });
+
   it("does not let incomplete or AI-assisted entries satisfy the hand-written gate", () => {
     const incomplete = { ...handEntry("incomplete"), status: "in_progress" as const };
     const aiEntry = {
