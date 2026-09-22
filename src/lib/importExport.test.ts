@@ -186,6 +186,46 @@ describe("sanitizeEntry", () => {
     expect(e.generation?.model).toBe("example/model");
   });
 
+  it("lets generation provenance override a conflicting top-level engine", () => {
+    const raw = validEntry({
+      reflectionEngine: "local",
+      generation: {
+        engine: "ai",
+        provider: "openrouter",
+        model: "example/model",
+        promptVersion: "v1",
+        schemaVersion: 1,
+        startedAt: "2026-01-05T12:00:00.000Z",
+        completedAt: "2026-01-05T12:00:03.000Z",
+        attempts: 1,
+        latencyMs: 500,
+      },
+    });
+    const e = sanitizeEntry(raw, 0)!;
+    expect(e.reflectionEngine).toBe("ai");
+    expect(e.generation?.engine).toBe("ai");
+  });
+
+  it("drops generation metadata with impossible timestamps", () => {
+    const raw = validEntry({
+      reflectionEngine: "ai",
+      generation: {
+        engine: "ai",
+        provider: "openrouter",
+        model: "example/model",
+        promptVersion: "v1",
+        schemaVersion: 1,
+        startedAt: "2026-01-05T12:00:05.000Z",
+        completedAt: "2026-01-05T12:00:03.000Z",
+        attempts: 1,
+        latencyMs: 500,
+      },
+    });
+    const e = sanitizeEntry(raw, 0)!;
+    expect(e.generation).toBeUndefined();
+    expect(e.reflectionEngine).toBe("ai");
+  });
+
   it("does not fabricate a review timestamp from an empty review object", () => {
     const e = sanitizeEntry({ id: "r0", createdAt: "2026-01-01T00:00:00.000Z", longitudinalReview: {} }, 0)!;
     expect(e.longitudinalReview).toBeUndefined();
