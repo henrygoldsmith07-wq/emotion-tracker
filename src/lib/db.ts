@@ -15,6 +15,19 @@ export interface DbCollectionState {
   writeError: string | null;
 }
 
+export function validateCollectionRows<T>(
+  rows: unknown[],
+  validate: (value: unknown) => value is T,
+): { valid: T[]; invalidCount: number } {
+  const valid: T[] = [];
+  let invalidCount = 0;
+  for (const row of rows) {
+    if (validate(row)) valid.push(row);
+    else invalidCount += 1;
+  }
+  return { valid, invalidCount };
+}
+
 /** React binding: loads a store (running the one-shot LS→IDB migration first),
  * validates every row on read, and only enables writes AFTER a successful
  * canonical read. A failed read is fail-closed: React may show an error, but
@@ -41,9 +54,18 @@ export function useDbCollection<T>(
     void (async () => {
       try {
         await migrateLocalStorageToIdb();
-        const all = await getAll<T>(store);
+        const all = await getAll<unknown>(store);
         if (!alive) return;
-        setItems(all.filter((v) => validate(v)));
+        const checked = validateCollectionRows(all, validate);
+        if (checked.invalidCount > 0) {
+          setState({
+            ready: true,
+            loadError: `${checked.invalidCount} malformed row${checked.invalidCount === 1 ? "" : "s"} found in ${store}; writes are disabled to preserve the raw IndexedDB data.`,
+            writeError: null,
+          });
+          return;
+        }
+        setItems(checked.valid);
         setState({ ready: true, loadError: null, writeError: null });
       } catch (error) {
         if (!alive) return;
