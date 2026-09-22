@@ -12,7 +12,14 @@ import { emitPulseGuarded } from "@/lib/pulse";
 import { aiUnlocked, handwrittenCount } from "@/lib/reflectJob";
 import { canResolvePrediction } from "@/lib/predictionPolicy";
 import { patternKey, type Correction } from "@/lib/corrections";
-import { isOutcomeStudyOptIn, logOutcomeStudyEvent } from "@/lib/outcomeStudy";
+import {
+  isOutcomeStudyOptIn,
+  logOutcomeStudyEvent,
+  shouldLogCorrection,
+  shouldLogFollowUpScheduled,
+  shouldLogOutcomeReviewed,
+  shouldLogReflectionCompletion,
+} from "@/lib/outcomeStudy";
 import { assignStudyArmIfEnrolled, calibrationFeedbackEnabled, type StudyArm } from "@/lib/experiment";
 import MainNav, { type MainView } from "@/components/MainNav";
 import HistoryView from "@/components/HistoryView";
@@ -108,18 +115,32 @@ export default function Home() {
   }
 
   function handleCompleteEntry(id: string, summary: ReflectionSummary, generation?: import("@/lib/types").GenerationMetadata): void {
+    const existing = entries.find((entry) => entry.id === id);
     completeEntry(id, summary, generation);
-    if (isOutcomeStudyOptIn()) logOutcomeStudyEvent({ type: "reflection_completed", mode: entries.find((entry) => entry.id === id)?.mode ?? "full" });
+    if (existing && shouldLogReflectionCompletion(existing.status) && isOutcomeStudyOptIn()) {
+      logOutcomeStudyEvent({ type: "reflection_completed", mode: existing.mode ?? "full" });
+    }
   }
 
   function handleUpdateFollowUp(id: string, at: string | null, note: string | null): void {
+    const existing = entries.find((entry) => entry.id === id);
+    const previousAt = existing?.summary?.trace.followUpAt ?? null;
     updateFollowUp(id, at, note);
-    if (at && isOutcomeStudyOptIn()) logOutcomeStudyEvent({ type: "follow_up_scheduled", mode: entries.find((entry) => entry.id === id)?.mode ?? "full" });
+    if (existing && shouldLogFollowUpScheduled(previousAt, at) && isOutcomeStudyOptIn()) {
+      logOutcomeStudyEvent({ type: "follow_up_scheduled", mode: existing.mode ?? "full" });
+    }
   }
 
   function handleSaveReview(id: string, patch: Partial<LongitudinalReview>): void {
+    const existing = entries.find((entry) => entry.id === id);
     updateLongitudinalReview(id, patch);
-    if (patch.actualOutcome && patch.assumptionVerdict && isOutcomeStudyOptIn()) logOutcomeStudyEvent({ type: "outcome_reviewed", mode: entries.find((entry) => entry.id === id)?.mode ?? "full", verdict: patch.assumptionVerdict });
+    if (existing && shouldLogOutcomeReviewed(existing.longitudinalReview, patch) && isOutcomeStudyOptIn()) {
+      logOutcomeStudyEvent({
+        type: "outcome_reviewed",
+        mode: existing.mode ?? "full",
+        verdict: patch.assumptionVerdict ?? existing.longitudinalReview?.assumptionVerdict ?? undefined,
+      });
+    }
   }
 
   function handleSavePrediction(id: string, patch: Partial<Pick<PredictionRecord, "statement" | "confidence" | "direction" | "contextTag" | "targetOutcome" | "windowEndsAt" | "resolutionRule" | "studyArm">>): void {
@@ -141,8 +162,9 @@ export default function Home() {
   const calibrationFeedbackDisabled = !calibrationFeedbackEnabled();
 
   function handleDismissCorrection(correction: Correction): void {
+    const isNew = shouldLogCorrection(corrections.map((item) => item.key), correction.key);
     setCorrections((current) => current.some((item) => item.key === correction.key) ? current : [...current, correction]);
-    if (isOutcomeStudyOptIn()) logOutcomeStudyEvent({ type: "pattern_corrected" });
+    if (isNew && isOutcomeStudyOptIn()) logOutcomeStudyEvent({ type: "pattern_corrected" });
     setToast({ message: "Pattern hidden. You can still find the underlying reflections in History." });
   }
 
