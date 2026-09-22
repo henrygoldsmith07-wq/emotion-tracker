@@ -3,10 +3,10 @@ import type { BiasFlag, Entry, LongitudinalReview, PredictionDirection, Predicti
 import { evidenceLinksFor } from "@/lib/longitudinal";
 import { patternKey, type Correction } from "@/lib/corrections";
 import { confidenceLanguage } from "@/lib/confidence";
-import { dateAfterDays, localIsoDate, FOLLOW_UP_DELAYS } from "@/lib/followUp";
+import { dateAfterDays, FOLLOW_UP_DELAYS } from "@/lib/followUp";
 import { vaguePredictionReason } from "@/lib/validation";
 import { predictionFeedback } from "@/lib/predictionCalibration";
-import { predictionWindowMatured } from "@/lib/predictionPolicy";
+import { isFuturePredictionWindow, predictionWindowMatured } from "@/lib/predictionPolicy";
 
 /** Follow-up closeness wording → write-once outcome resolution. */
 export const RATING_TO_OUTCOME: Record<Exclude<PredictionRating, "not_testable">, PredictionOutcome> = {
@@ -139,6 +139,14 @@ export default function SummaryView({
   const [draftContextTag, setDraftContextTag] = useState(prediction?.contextTag ?? "");
   const [draftTargetOutcome, setDraftTargetOutcome] = useState(prediction?.targetOutcome ?? "");
   const [draftResolutionRule, setDraftResolutionRule] = useState(prediction?.resolutionRule ?? "");
+  const initialWindowDate = (() => {
+    const candidate = prediction?.windowEndsAt ?? trace.followUpAt;
+    if (candidate && /^\d{4}-\d{2}-\d{2}/.test(candidate) && isFuturePredictionWindow(candidate)) {
+      return candidate.slice(0, 10);
+    }
+    return dateAfterDays(3);
+  })();
+  const [draftWindowEndsAt, setDraftWindowEndsAt] = useState(initialWindowDate);
 
   // keep drafts in sync when the review changes externally (saved or cleared)
   // — no remount-key hack, so local UI state survives the update. Adjusting
@@ -465,6 +473,17 @@ export default function SummaryView({
                 <span className="text-xs font-medium text-muted">Area of life (optional)</span>
                 <input type="text" value={draftContextTag} onChange={(e) => setDraftContextTag(e.target.value)} placeholder="work, family…" maxLength={60} className="rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20" />
               </label>
+              <label className="mt-2 flex flex-col gap-1.5">
+                <span className="text-xs font-medium text-muted">Evaluate this prediction on</span>
+                <input
+                  type="date"
+                  value={draftWindowEndsAt}
+                  min={dateAfterDays(1)}
+                  onChange={(e) => setDraftWindowEndsAt(e.target.value)}
+                  className="rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
+                />
+                <span className="text-[11px] text-muted">The forecast cannot be resolved or scored until this date.</span>
+              </label>
               {!prediction && (
                 <label className="mt-2 flex flex-col gap-1.5">
                   <span className="text-xs font-medium text-muted">Edge-case rule (optional)</span>
@@ -474,8 +493,8 @@ export default function SummaryView({
               <div className="mt-3 flex flex-wrap gap-2">
                 <button
                   type="button"
-                  disabled={!prediction && !draftTargetOutcome.trim()}
-                  title={!prediction && !draftTargetOutcome.trim() ? "Name what would count as it happening" : undefined}
+                  disabled={(!prediction && !draftTargetOutcome.trim()) || !isFuturePredictionWindow(draftWindowEndsAt)}
+                  title={!prediction && !draftTargetOutcome.trim() ? "Name what would count as it happening" : !isFuturePredictionWindow(draftWindowEndsAt) ? "Choose a future evaluation date" : undefined}
                   onClick={() => {
                     onSavePrediction({
                       statement: prediction?.statement ?? predicted,
@@ -484,7 +503,7 @@ export default function SummaryView({
                       contextTag: draftContextTag.trim() || null,
                       targetOutcome: draftTargetOutcome.trim() || undefined,
                       resolutionRule: draftResolutionRule.trim() || null,
-                      windowEndsAt: trace.followUpAt ?? prediction?.windowEndsAt ?? localIsoDate(new Date()),
+                      windowEndsAt: draftWindowEndsAt,
                     });
                     setShowPredictionForm(false);
                   }}
