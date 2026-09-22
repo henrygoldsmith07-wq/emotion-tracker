@@ -135,6 +135,20 @@ test("completed hand-written reflection opens its five-box summary instead of re
   await expect(page.getByText("Ask which evidence would strengthen the introduction.")).toBeVisible();
 });
 
+test("history deletion offers a working undo", async ({ page }) => {
+  await seedHandwrittenEntries(page, 1);
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await expect(page.getByText("Hand-written seed 1")).toBeVisible();
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Delete Hand-written seed 1" }).click();
+  await expect(page.getByText("Hand-written seed 1")).toHaveCount(0);
+  await expect(page.getByText("Reflection deleted.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByText("Hand-written seed 1")).toBeVisible();
+});
+
 test("create reflection → receive structured output → inspect evidence", async ({ page }) => {
   await seedHandwrittenEntries(page, 3);
   await page.route("**/api/reflect", async (route) => {
