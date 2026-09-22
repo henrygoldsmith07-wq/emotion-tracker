@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { storedValueMatchesInitialShape } from "./useLocalStorage";
+import { parseStoredValue, storedValueMatchesInitialShape } from "./useLocalStorage";
 
 describe("storedValueMatchesInitialShape", () => {
   it("accepts primitive settings of the same type", () => {
@@ -21,5 +21,20 @@ describe("storedValueMatchesInitialShape", () => {
     expect(storedValueMatchesInitialShape([], {})).toBe(false);
     expect(storedValueMatchesInitialShape(null, null)).toBe(true);
     expect(storedValueMatchesInitialShape({}, null)).toBe(false);
+  });
+});
+
+
+describe("parseStoredValue", () => {
+  it("keeps legacy boolean flags compatible with JSON boolean settings", () => {
+    expect(parseStoredValue("1", false)).toBe(true);
+    expect(parseStoredValue("0", true)).toBe(false);
+    expect(parseStoredValue("true", false)).toBe(true);
+    expect(parseStoredValue("false", true)).toBe(false);
+  });
+
+  it("does not coerce unrelated primitive types", () => {
+    expect(parseStoredValue("1", "")).toBeUndefined();
+    expect(parseStoredValue('"1"', 0)).toBeUndefined();
   });
 });
