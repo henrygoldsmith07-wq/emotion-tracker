@@ -14,12 +14,15 @@ interface Props {
   initialMode?: ReflectionMode;
   /** Completed hand-written entries so far — when below threshold, guided AI stays off. */
   handwrittenTotal?: number;
+  /** Force the primary path into the private hand-written flow. */
+  forceLocal?: boolean;
 }
 
-export default function NewEntryForm({ onSubmit, initialMode = "full", allowOffline = false, handwrittenTotal = HANDWRITTEN_THRESHOLD }: Props & { allowOffline?: boolean }) {
+export default function NewEntryForm({ onSubmit, initialMode = "full", allowOffline = false, handwrittenTotal = HANDWRITTEN_THRESHOLD, forceLocal = false }: Props & { allowOffline?: boolean }) {
   const [situation, setSituation] = useState("");
   const [mode, setMode] = useState<ReflectionMode>(initialMode);
   const aiLocked = handwrittenTotal < HANDWRITTEN_THRESHOLD;
+  const handWrittenOnly = aiLocked || forceLocal;
 
   function submitCurrent(offline: boolean): void {
     const trimmed = situation.trim();
@@ -32,7 +35,7 @@ export default function NewEntryForm({ onSubmit, initialMode = "full", allowOffl
     e.preventDefault();
     // During onboarding the primary action stays usable: it simply routes to
     // the private hand-written flow until guided AI unlocks.
-    submitCurrent(aiLocked);
+    submitCurrent(handWrittenOnly);
   }
 
   return (
@@ -48,10 +51,11 @@ export default function NewEntryForm({ onSubmit, initialMode = "full", allowOffl
           and checks back on you later — not just a mood log.
         </p>
         <p className="mt-1 text-xs italic text-muted">{FIRST_RUN_COPY}</p>
-        {aiLocked && (
+        {handWrittenOnly && (
           <p role="note" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-700">
-            AI is off until you&apos;ve completed {HANDWRITTEN_THRESHOLD} reflections by hand ({HANDWRITTEN_THRESHOLD - handwrittenTotal} to go).
-            Press Start below and Reflect will keep this entry on your device while you work through it yourself.
+            {forceLocal
+              ? "Local-only mode is on. Press Start below and Reflect will keep this entry on your device while you work through the five boxes yourself."
+              : <>AI is off until you&apos;ve completed {HANDWRITTEN_THRESHOLD} reflections by hand ({HANDWRITTEN_THRESHOLD - handwrittenTotal} to go). Press Start below and Reflect will keep this entry on your device while you work through it yourself.</>}
           </p>
         )}
       </div>
@@ -87,9 +91,9 @@ export default function NewEntryForm({ onSubmit, initialMode = "full", allowOffl
             disabled={!situation.trim()}
             className="rounded-xl bg-accent px-6 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-accent-hover disabled:opacity-40"
           >
-            {aiLocked ? "Start by hand →" : `Start ${mode === "quick" ? "quick" : "full"} reflection →`}
+            {handWrittenOnly ? "Start by hand →" : `Start ${mode === "quick" ? "quick" : "full"} reflection →`}
           </button>
-          {allowOffline && !aiLocked && (
+          {allowOffline && !handWrittenOnly && (
             <button
               type="button"
               disabled={!situation.trim()}
