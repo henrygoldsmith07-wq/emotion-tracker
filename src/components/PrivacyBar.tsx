@@ -2,10 +2,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { Entry } from "@/lib/types";
+import type { Correction } from "@/lib/corrections";
 import { encryptJson, decryptJson, passphraseStrength, type EncryptedBlob } from "@/lib/crypto";
 import { isPulseOptIn, setPulseOptIn, emitPulseGuarded } from "@/lib/pulse";
 import { requestPulseOptInWithConfirm } from "@/lib/reflectJob";
 import { MAX_IMPORT_BYTES, mergeImportedEntries, parseImport } from "@/lib/importExport";
+import { buildVaultPayload, mergeVaultData, parseVaultPayload } from "@/lib/vaultPayload";
 import { verifyDeletion, verifyExport } from "@/lib/privacy";
 import { clearContentStores, clearStore, getAll } from "@/lib/db";
 import { downloadJson } from "@/lib/download";
@@ -18,9 +20,13 @@ const ENTRIES_KEY = "reflectEntries";
 export default function PrivacyBar({
   entries,
   setEntries,
+  corrections,
+  setCorrections,
 }: {
   entries: Entry[];
   setEntries: (v: Entry[] | ((c: Entry[]) => Entry[])) => void;
+  corrections: Correction[];
+  setCorrections: (v: Correction[] | ((c: Correction[]) => Correction[])) => void;
 }) {
   const [passphrase, setPassphrase] = useState("");
   // Storage-backed flags start neutral and sync after mount — reading
@@ -55,7 +61,7 @@ export default function PrivacyBar({
       return false;
     }
     try {
-      const blob = await encryptJson(passphrase, entries);
+      const blob = await encryptJson(passphrase, buildVaultPayload(entries, corrections));
       const serialized = JSON.stringify(blob);
       window.localStorage.setItem(VAULT_KEY, serialized);
       // Read-after-write verification: a quota/storage failure must never be
@@ -84,15 +90,21 @@ export default function PrivacyBar({
     try {
       const blob = JSON.parse(raw) as EncryptedBlob;
       const data = await decryptJson<unknown>(passphrase, blob);
-      const parsed = parseImport(JSON.stringify(data));
+      const parsed = parseVaultPayload(data);
       if (!parsed.ok) {
         alert(`Vault decrypted but its contents were invalid: ${parsed.error}`);
         return;
       }
-      const merged = mergeImportedEntries(entries, parsed.entries);
+      const merged = mergeVaultData(entries, corrections, parsed.entries, parsed.corrections);
       setEntries(merged.entries);
-      const duplicateNote = merged.keptExisting > 0 ? ` Kept ${merged.keptExisting} newer/current entr${merged.keptExisting === 1 ? "y" : "ies"} with matching IDs.` : "";
-      alert(`Restored ${merged.added} reflection${merged.added === 1 ? "" : "s"} from the vault without overwriting current entries.${duplicateNote}`);
+      setCorrections(merged.corrections);
+      const notes = [
+        parsed.legacy ? "Legacy entry-only vault restored." : null,
+        merged.entriesKept > 0 ? `Kept ${merged.entriesKept} current reflection${merged.entriesKept === 1 ? "" : "s"} with matching IDs.` : null,
+        merged.correctionsKept > 0 ? `Kept ${merged.correctionsKept} current correction${merged.correctionsKept === 1 ? "" : "s"} with matching keys.` : null,
+        ...parsed.warnings,
+      ].filter(Boolean).join(" ");
+      alert(`Restored ${merged.entriesAdded} reflection${merged.entriesAdded === 1 ? "" : "s"} and ${merged.correctionsAdded} correction${merged.correctionsAdded === 1 ? "" : "s"} without overwriting current data.${notes ? ` ${notes}` : ""}`);
     } catch {
       alert("Wrong passphrase or corrupted vault.");
     }
@@ -112,7 +124,7 @@ export default function PrivacyBar({
 
   async function handleExportEncrypted() {
     if (passphrase.length < 8) { alert("Enter a passphrase first."); return; }
-    const blob = await encryptJson(passphrase, entries);
+    const blob = await encryptJson(passphrase, buildVaultPayload(entries, corrections));
     downloadJson(`reflect-export-encrypted-${new Date().toISOString().slice(0, 10)}.json`, blob);
   }
 
@@ -164,17 +176,28 @@ export default function PrivacyBar({
     if (!saved) return;
     if (!confirm("Vault saved and verified. Clear plaintext reflections from this browser now? You can restore with the same passphrase.")) return;
 
-    const snapshot = entries;
+    const entrySnapshot = entries;
+    const correctionSnapshot = corrections;
     setEntries([]);
+    setCorrections([]);
     try {
-      await clearStore("entries");
-      const remaining = await getAll<Entry>("entries");
-      if (remaining.length > 0) throw new Error(`${remaining.length} plaintext reflection${remaining.length === 1 ? "" : "s"} remained in IndexedDB.`);
-      try { window.localStorage.removeItem(ENTRIES_KEY); } catch {}
+      await Promise.all([clearStore("entries"), clearStore("corrections")]);
+      const [remainingEntries, remainingCorrections] = await Promise.all([
+        getAll<Entry>("entries"),
+        getAll<Correction>("corrections"),
+      ]);
+      if (remainingEntries.length > 0 || remainingCorrections.length > 0) {
+        throw new Error(`${remainingEntries.length} reflection(s) and ${remainingCorrections.length} correction(s) remained in IndexedDB.`);
+      }
+      try {
+        window.localStorage.removeItem(ENTRIES_KEY);
+        window.localStorage.removeItem("reflectCorrections");
+      } catch {}
     } catch (error) {
       // Prefer an obvious failed clear over a UI that looks empty while
       // plaintext still survives underneath.
-      setEntries(snapshot);
+      setEntries(entrySnapshot);
+      setCorrections(correctionSnapshot);
       alert(`Vault is safe, but plaintext could not be fully cleared: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
@@ -183,7 +206,7 @@ export default function PrivacyBar({
     <div className="rounded-xl border border-border bg-card p-4">
       <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Privacy · Export · Encryption</h3>
       <p className="mt-1 text-xs leading-relaxed text-muted">
-        Stored only in this browser. <span className="font-medium text-foreground">Local-only mode</span> skips the AI reflection API entirely (you still get the structured trace form). Vault uses WebCrypto AES-GCM + PBKDF2 — all client-side.
+        Stored only in this browser. <span className="font-medium text-foreground">Local-only mode</span> skips the AI reflection API entirely (you still get the structured trace form). Vault uses WebCrypto AES-GCM + PBKDF2 — all client-side — and includes both reflections and correction history.
       </p>
 
       <div className="mt-3 flex flex-wrap items-center gap-3">
