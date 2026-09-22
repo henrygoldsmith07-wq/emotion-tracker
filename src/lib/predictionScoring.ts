@@ -74,7 +74,52 @@ export function normalizePredictionRecord(raw: unknown, entryId: string, fallbac
       : typeof p.recordedAt === "string" && !Number.isNaN(new Date(p.recordedAt).getTime())
         ? (p.recordedAt as string)
         : fallbackDate;
-  const outcome = p.outcome;
+  const createdMs = new Date(createdAt).getTime();
+  const rawWindow =
+    typeof p.windowEndsAt === "string" && p.windowEndsAt
+      ? p.windowEndsAt
+      : typeof p.horizonAt === "string" && p.horizonAt
+        ? p.horizonAt
+        : null;
+  const rawWindowMs = rawWindow ? new Date(rawWindow).getTime() : NaN;
+  // A forecast window cannot close before the forecast was made.
+  const windowEndsAt =
+    rawWindow && Number.isFinite(rawWindowMs) && rawWindowMs >= createdMs
+      ? rawWindow
+      : null;
+
+  const rawOutcome =
+    p.outcome === "happened" || p.outcome === "partial" || p.outcome === "not_happened"
+      ? p.outcome
+      : null;
+  const rawResolvedAt =
+    typeof p.resolvedAt === "string" && !Number.isNaN(new Date(p.resolvedAt).getTime())
+      ? p.resolvedAt
+      : null;
+  const resolvedMs = rawResolvedAt ? new Date(rawResolvedAt).getTime() : NaN;
+  const windowMs = windowEndsAt ? new Date(windowEndsAt).getTime() : NaN;
+  const resolutionValid =
+    rawOutcome !== null &&
+    rawResolvedAt !== null &&
+    Number.isFinite(windowMs) &&
+    Number.isFinite(resolvedMs) &&
+    resolvedMs >= windowMs &&
+    resolvedMs >= createdMs;
+  const outcome = resolutionValid ? rawOutcome : null;
+  const resolvedAt = outcome ? rawResolvedAt : null;
+
+  const rawWithdrawnAt =
+    typeof p.withdrawnAt === "string" && !Number.isNaN(new Date(p.withdrawnAt).getTime())
+      ? p.withdrawnAt
+      : null;
+  const withdrawnMs = rawWithdrawnAt ? new Date(rawWithdrawnAt).getTime() : NaN;
+  const withdrawalValid =
+    rawWithdrawnAt !== null &&
+    Number.isFinite(withdrawnMs) &&
+    withdrawnMs >= createdMs &&
+    (!Number.isFinite(windowMs) || withdrawnMs < windowMs);
+  const withdrawnAt = outcome ? null : withdrawalValid ? rawWithdrawnAt : null;
+
   return {
     schemaVersion: 2,
     id: typeof p.id === "string" && p.id ? p.id : `${entryId}-pred`,
@@ -85,12 +130,7 @@ export function normalizePredictionRecord(raw: unknown, entryId: string, fallbac
       typeof p.targetOutcome === "string" && p.targetOutcome.trim()
         ? p.targetOutcome
         : statement,
-    windowEndsAt:
-      typeof p.windowEndsAt === "string" && p.windowEndsAt
-        ? p.windowEndsAt
-        : typeof p.horizonAt === "string"
-          ? p.horizonAt
-          : null,
+    windowEndsAt,
     confidence:
       typeof p.confidence === "number" && Number.isFinite(p.confidence)
         ? Math.min(Math.max(p.confidence, 0), 1)
@@ -101,11 +141,10 @@ export function normalizePredictionRecord(raw: unknown, entryId: string, fallbac
         ? p.direction
         : null,
     contextTag: typeof p.contextTag === "string" ? p.contextTag : null,
-    outcome:
-      outcome === "happened" || outcome === "partial" || outcome === "not_happened" ? outcome : null,
-    resolvedAt: typeof p.resolvedAt === "string" && p.resolvedAt ? p.resolvedAt : null,
+    outcome,
+    resolvedAt,
     notes: typeof p.notes === "string" ? p.notes : null,
-    withdrawnAt: typeof p.withdrawnAt === "string" && p.withdrawnAt ? p.withdrawnAt : null,
+    withdrawnAt,
     scoringVersion: typeof p.scoringVersion === "number" && Number.isFinite(p.scoringVersion) ? p.scoringVersion : null,
     studyArm: typeof p.studyArm === "string" && (p.studyArm === "A_feedback" || p.studyArm === "B_no_feedback") ? p.studyArm : null,
   };
@@ -161,7 +200,7 @@ export function collectWithdrawn(entries: Entry[]): { entryId: string; record: P
       const end = parseDay(record.windowEndsAt);
       const wd = parseDay(record.withdrawnAt ?? null);
       if (!record.withdrawnAt) continue;
-      if (!Number.isNaN(end) && !Number.isNaN(wd) && wd > end) continue;
+      if (!Number.isNaN(end) && !Number.isNaN(wd) && wd >= end) continue;
       out.push({ entryId: e.id, record });
     }
   }
