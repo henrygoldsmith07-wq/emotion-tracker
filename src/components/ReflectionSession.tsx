@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { BiasFlag, Entry, LongitudinalReview, Message, PredictionOutcome, PredictionRecord, ReflectionSummary } from "@/lib/types";
-import type { Correction } from "@/lib/corrections";
+import { patternKey, violatesCorrection, type Correction } from "@/lib/corrections";
 import { logOutcomeStudyEvent } from "@/lib/outcomeStudy";
 import { buildProviderContext } from "@/lib/memory";
 import { containsSensitiveData } from "@/lib/adversarial";
@@ -132,7 +132,6 @@ export default function ReflectionSession({
         apiKey: apiKey || undefined,
         mode: entry.mode ?? "full",
         entries: providerContext.entryHints,
-        corrections: corrections?.slice(-10) ?? undefined,
       }),
       signal: controller.signal,
     })
@@ -140,12 +139,29 @@ export default function ReflectionSession({
         const data = await res.json();
         if (!res.ok) throw new Error(data.error ?? "Something went wrong");
         if (data.step === "question") {
+          const correctionHit = violatesCorrection(data.question, corrections ?? []);
+          if (correctionHit) {
+            throw new Error("That AI question repeated an interpretation you previously rejected. Try again for a different question.");
+          }
           onAppendMessage(entry.id, {
             role: "assistant",
             content: data.question,
           });
         } else {
-          onCompleteEntry(entry.id, data.summary, data.generation);
+          const summary = data.summary as ReflectionSummary;
+          for (const assumption of summary.trace?.assumptions ?? []) {
+            const correctionHit = violatesCorrection(assumption, corrections ?? []);
+            if (correctionHit) {
+              throw new Error("That AI summary repeated an interpretation you previously rejected. Try again without reintroducing it.");
+            }
+          }
+          const repeatedBias = (summary.possibleBiases ?? []).find((bias) =>
+            (corrections ?? []).some((correction) => correction.key === patternKey({ kind: "bias", label: bias.type })),
+          );
+          if (repeatedBias) {
+            throw new Error("That AI summary repeated a pattern you previously hid. Try again for a corrected summary.");
+          }
+          onCompleteEntry(entry.id, summary, data.generation);
         }
       })
       .catch((err) => {
