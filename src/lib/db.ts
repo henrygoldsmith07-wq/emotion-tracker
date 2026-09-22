@@ -12,6 +12,7 @@ import type { Entry } from "./types";
 export interface DbCollectionState {
   ready: boolean;
   loadError: string | null;
+  writeError: string | null;
 }
 
 /** React binding: loads a store (running the one-shot LS→IDB migration first),
@@ -23,7 +24,7 @@ export function useDbCollection<T>(
   validate: (v: unknown) => v is T,
 ): [T[], Dispatch<SetStateAction<T[]>>, DbCollectionState] {
   const [items, setItems] = useState<T[]>([]);
-  const [state, setState] = useState<DbCollectionState>({ ready: false, loadError: null });
+  const [state, setState] = useState<DbCollectionState>({ ready: false, loadError: null, writeError: null });
   const mutationVersion = useRef(0);
   const queuedVersion = useRef(0);
   const writeChain = useRef<Promise<void>>(Promise.resolve());
@@ -43,12 +44,12 @@ export function useDbCollection<T>(
         const all = await getAll<T>(store);
         if (!alive) return;
         setItems(all.filter((v) => validate(v)));
-        setState({ ready: true, loadError: null });
+        setState({ ready: true, loadError: null, writeError: null });
       } catch (error) {
         if (!alive) return;
         const message = error instanceof Error ? error.message : "IndexedDB read failed";
         console.warn(`IndexedDB read failed for "${store}" — persistence remains disabled:`, message);
-        setState({ ready: true, loadError: message });
+        setState({ ready: true, loadError: message, writeError: null });
       }
     })();
     return () => {
@@ -69,8 +70,11 @@ export function useDbCollection<T>(
     writeChain.current = writeChain.current.then(async () => {
       try {
         await replaceAll(store, snapshot);
+        setState((current) => current.writeError ? { ...current, writeError: null } : current);
       } catch (error) {
+        const message = error instanceof Error ? error.message : "IndexedDB write failed";
         console.warn(`IndexedDB write failed for "${store}":`, error);
+        setState((current) => ({ ...current, writeError: message }));
       }
     });
   }, [items, state.ready, state.loadError, store]);
