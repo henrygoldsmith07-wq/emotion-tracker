@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type {
   BiasFlag,
   Entry,
@@ -48,6 +48,7 @@ const FIELDS: FieldDef[] = [
 ];
 
 const FIELD_BY_KEY = Object.fromEntries(FIELDS.map((field) => [field.key, field])) as Record<FieldKey, FieldDef>;
+const FOLLOW_UP_PROMPT = "When should you check back?";
 
 const BOXES: {
   id: "event" | "assumptions" | "alternatives" | "action" | "follow-up";
@@ -87,16 +88,25 @@ const BOXES: {
   },
 ];
 
-function restoreProgress(entry: Entry): { answers: Record<string, string>; box: number } {
+function restoreProgress(entry: Entry): { answers: Record<string, string>; box: number; followUpAt: string | null } {
   const answers: Record<string, string> = {};
+  let followUpAt: string | null = null;
 
   for (const message of entry.messages) {
     if (message.role !== "user") continue;
+    let matchedField = false;
     for (const field of FIELDS) {
       const prefix = `${field.prompt}\n`;
       if (!message.content.startsWith(prefix)) continue;
       answers[field.key] = message.content.slice(prefix.length).trim();
+      matchedField = true;
       break;
+    }
+    if (matchedField) continue;
+    const followUpPrefix = `${FOLLOW_UP_PROMPT}\n`;
+    if (message.content.startsWith(followUpPrefix)) {
+      const savedDate = message.content.slice(followUpPrefix.length).trim();
+      if (savedDate) followUpAt = savedDate;
     }
   }
 
@@ -106,6 +116,7 @@ function restoreProgress(entry: Entry): { answers: Record<string, string>; box: 
   return {
     answers,
     box: firstIncomplete === -1 ? BOXES.length - 1 : firstIncomplete,
+    followUpAt,
   };
 }
 
@@ -139,7 +150,9 @@ export default function LocalReflection({
   const restored = restoreProgress(entry);
   const [boxIndex, setBoxIndex] = useState(restored.box);
   const [answers, setAnswers] = useState<Record<string, string>>(restored.answers);
-  const [followUpAt, setFollowUpAt] = useState(entry.summary?.trace.followUpAt ?? dateAfterDays(entry.mode === "quick" ? 3 : 5));
+  const persistedAnswers = useRef<Record<string, string>>({ ...restored.answers });
+  const persistedFollowUp = useRef(restored.followUpAt ?? "");
+  const [followUpAt, setFollowUpAt] = useState(entry.summary?.trace.followUpAt ?? restored.followUpAt ?? dateAfterDays(entry.mode === "quick" ? 3 : 5));
 
   if (entry.status === "complete" && entry.summary) {
     return (
@@ -179,13 +192,23 @@ export default function LocalReflection({
     ? Boolean(followUpAt)
     : currentBox.fields.every((key) => Boolean((answers[key] ?? "").trim()));
 
+  function persistField(key: FieldKey): void {
+    const value = (answers[key] ?? "").trim();
+    if (!value || persistedAnswers.current[key] === value) return;
+    persistedAnswers.current[key] = value;
+    const field = FIELD_BY_KEY[key];
+    onAppendMessage(entry.id, { role: "user", content: `${field.prompt}\n${value}` });
+  }
+
+  function persistFollowUp(): void {
+    if (!followUpAt || persistedFollowUp.current === followUpAt) return;
+    persistedFollowUp.current = followUpAt;
+    onAppendMessage(entry.id, { role: "user", content: `${FOLLOW_UP_PROMPT}\n${followUpAt}` });
+  }
+
   function recordCurrentBox(): void {
-    for (const key of currentBox.fields) {
-      const value = (answers[key] ?? "").trim();
-      if (!value) continue;
-      const field = FIELD_BY_KEY[key];
-      onAppendMessage(entry.id, { role: "user", content: `${field.prompt}\n${value}` });
-    }
+    for (const key of currentBox.fields) persistField(key);
+    if (currentBox.id === "follow-up") persistFollowUp();
   }
 
   function goNext(): void {
@@ -273,6 +296,7 @@ export default function LocalReflection({
                     value={followUpAt}
                     min={dateAfterDays(1)}
                     onChange={(e) => setFollowUpAt(e.target.value)}
+                    onBlur={persistFollowUp}
                     className="w-fit rounded-lg border border-border bg-card px-3 py-2 text-sm font-normal outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
                   />
                 </label>
@@ -292,6 +316,7 @@ export default function LocalReflection({
                         rows={entry.mode === "quick" ? (field.multiline ? 2 : 1) : (field.multiline ? 4 : 2)}
                         value={answers[key] ?? ""}
                         onChange={(e) => setAnswers((current) => ({ ...current, [key]: e.target.value }))}
+                        onBlur={() => persistField(key)}
                         className="resize-none rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
                       />
                     </label>
@@ -305,7 +330,7 @@ export default function LocalReflection({
             <button
               type="button"
               disabled={boxIndex === 0}
-              onClick={() => setBoxIndex((index) => Math.max(0, index - 1))}
+              onClick={() => { recordCurrentBox(); setBoxIndex((index) => Math.max(0, index - 1)); }}
               className="rounded-lg border border-border px-3 py-2 text-xs font-medium hover:bg-card-hover disabled:invisible"
             >
               ← Back
