@@ -3,6 +3,7 @@ import { getNextReflectionStep, ProviderContractError } from "@/lib/gemini";
 import { checkRateLimit } from "@/lib/rateLimit";
 import type { Message, ReflectionMode } from "@/lib/types";
 import { detectAdversarial } from "@/lib/adversarial";
+import { readRequestTextLimited, RequestBodyTooLargeError } from "@/lib/requestBody";
 
 // Cap the conversation so a single request can't send an unbounded history
 // and drive up token usage (and cost) on the server fallback key.
@@ -20,8 +21,12 @@ export async function POST(request: Request) {
 
   let body: { messages?: Message[]; apiKey?: string; entries?: unknown; mode?: ReflectionMode };
   try {
-    body = await request.json();
-  } catch {
+    const rawBody = await readRequestTextLimited(request, MAX_BODY_BYTES);
+    body = JSON.parse(rawBody) as typeof body;
+  } catch (error) {
+    if (error instanceof RequestBodyTooLargeError) {
+      return NextResponse.json({ error: "Request body too large" }, { status: 413 });
+    }
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
