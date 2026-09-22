@@ -6,6 +6,7 @@ import { patternKey, violatesCorrection, type Correction } from "@/lib/correctio
 import { logOutcomeStudyEvent } from "@/lib/outcomeStudy";
 import { buildProviderContext } from "@/lib/memory";
 import { containsSensitiveData } from "@/lib/adversarial";
+import { isLocalOnlyEnabled } from "@/lib/localOnly";
 import { aiUnlocked } from "@/lib/reflectJob";
 import { warmup, getLearnedEmbeddingFn } from "@/lib/localEmbedder";
 import { setSemanticEmbedder } from "@/lib/semantic";
@@ -95,7 +96,7 @@ export default function ReflectionSession({
     requestedForRef.current = requestKey;
 
     // Local-only mode: skip the API entirely
-    if (typeof window !== "undefined" && window.localStorage.getItem("reflectLocalOnly") === "1") {
+    if (isLocalOnlyEnabled()) {
       requestedForRef.current = null;
       onError("Local-only mode is on — turn it off in Settings to use guided reflection, or complete the trace manually from the summary.");
       return;
@@ -189,7 +190,7 @@ export default function ReflectionSession({
   function submitAnswer() {
     if (!answer.trim()) return;
     // Local-only mode never transmits, so no provider-warning is needed there.
-    const localOnly = typeof window !== "undefined" && window.localStorage.getItem("reflectLocalOnly") === "1";
+    const localOnly = isLocalOnlyEnabled();
     if (!localOnly && containsSensitiveData(answer)) {
       const proceed = window.confirm(
         "This answer looks like it contains personal data (an email, phone number or credential).\n" +
