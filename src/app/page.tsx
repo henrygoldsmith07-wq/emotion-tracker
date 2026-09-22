@@ -45,7 +45,7 @@ export default function Home() {
   const [toast, setToast] = useState<ToastState | null>(null);
   const [query, setQuery] = useState("");
 
-  const { startEntry, appendMessage, completeEntry, updateFollowUp, savePrediction, resolvePrediction, updateLongitudinalReview, clearLongitudinalReview, deleteEntry } = useEntries(entries, setEntries);
+  const { startEntry, appendMessage, completeEntry, updateFollowUp, savePrediction, resolvePrediction, updateLongitudinalReview, clearLongitudinalReview, continueByHand, deleteEntry } = useEntries(entries, setEntries);
   const selectedEntry = entries.find((entry) => entry.id === selectedId) ?? null;
   const unresolved = useMemo(() => unresolvedEntries(entries), [entries]);
   const filteredEntries = useMemo(() => automaticSearch(entries, query, 50), [entries, query]);
@@ -256,7 +256,7 @@ export default function Home() {
                 onDismissPattern={handleDismissBias}
               />
           ) : (
-          <ReflectionSession key={selectedEntry.id} entry={selectedEntry} entries={entries} corrections={corrections} apiKey={apiKey} onAppendMessage={appendMessage} onCompleteEntry={handleCompleteEntry} onUpdateFollowUp={handleUpdateFollowUp} onSaveReview={handleSaveReview} onSavePrediction={handleSavePrediction} onResolvePrediction={handleResolvePrediction} calibrationFeedbackDisabled={calibrationFeedbackDisabled} onClearReview={clearLongitudinalReview} onDismissPattern={handleDismissBias} onError={(message) => setToast({ message })} />
+          <ReflectionSession key={selectedEntry.id} entry={selectedEntry} entries={entries} corrections={corrections} apiKey={apiKey} onContinueByHand={continueByHand} onAppendMessage={appendMessage} onCompleteEntry={handleCompleteEntry} onUpdateFollowUp={handleUpdateFollowUp} onSaveReview={handleSaveReview} onSavePrediction={handleSavePrediction} onResolvePrediction={handleResolvePrediction} calibrationFeedbackDisabled={calibrationFeedbackDisabled} onClearReview={clearLongitudinalReview} onDismissPattern={handleDismissBias} onError={(message) => setToast({ message })} />
           )
         ) : creatingNew ? (
           <NewEntryForm initialMode={newMode} allowOffline handwrittenTotal={handwrittenCount(entries)} forceLocal={localOnly} onSubmit={handleStart} />
