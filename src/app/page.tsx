@@ -83,8 +83,25 @@ export default function Home() {
   }
 
   function handleDelete(id: string): void {
+    const index = entries.findIndex((entry) => entry.id === id);
+    const deleted = index >= 0 ? entries[index] : null;
+    if (!deleted) return;
+
     deleteEntry(id);
     if (selectedId === id) setSelectedId(null);
+    setToast({
+      message: "Reflection deleted.",
+      actionLabel: "Undo",
+      onAction: () => {
+        setEntries((current) => {
+          if (current.some((entry) => entry.id === deleted.id)) return current;
+          const restored = [...current];
+          restored.splice(Math.min(index, restored.length), 0, deleted);
+          return restored;
+        });
+        setToast(null);
+      },
+    });
   }
 
   function handleCompleteEntry(id: string, summary: ReflectionSummary, generation?: import("@/lib/types").GenerationMetadata): void {
@@ -189,7 +206,7 @@ export default function Home() {
           <HomeView entries={entries} onNew={handleNew} onSelect={handleSelect} />
         )}
       </main>
-      {toast && <Toast message={toast.message} onDismiss={() => setToast(null)} />}
+      {toast && <Toast message={toast.message} actionLabel={toast.actionLabel} onAction={toast.onAction} onDismiss={() => setToast(null)} />}
     </div>
   );
 }
