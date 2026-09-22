@@ -9,7 +9,7 @@ import { requestPulseOptInWithConfirm } from "@/lib/reflectJob";
 import { isEncryptedBlob, MAX_IMPORT_BYTES, mergeImportedEntries, parseImport } from "@/lib/importExport";
 import { buildVaultPayload, mergeVaultData, parseVaultPayload } from "@/lib/vaultPayload";
 import { verifyDeletion, verifyExport } from "@/lib/privacy";
-import { clearContentStores, clearStore, getAll } from "@/lib/db";
+import { clearContentStores, clearStores, getAll } from "@/lib/db";
 import { downloadJson } from "@/lib/download";
 
 const VAULT_KEY = "reflectVault";
@@ -201,14 +201,12 @@ export default function PrivacyBar({
     setEntries([]);
     setCorrections([]);
 
-    const legacyKeys = [
+    const legacyDataKeys = [
       ENTRIES_KEY,
       "reflectCorrections",
       VAULT_KEY,
       "reflectHumanReviewCorpus",
       "reflectOutcomeStudyEvents",
-      "reflectIdbMigrated.v1",
-      "reflectIdbMigrated.v2",
     ];
 
     try {
@@ -228,21 +226,31 @@ export default function PrivacyBar({
         throw new Error(`${remainingCount} IndexedDB record${remainingCount === 1 ? "" : "s"} remained after deletion.`);
       }
 
-      for (const key of legacyKeys) {
+      for (const key of legacyDataKeys) {
         try { window.localStorage.removeItem(key); } catch {}
       }
-      const localCheck = verifyDeletion(legacyKeys);
+      // Migration flags are deliberately kept/set complete. Clearing them
+      // could let a surviving legacy key repopulate the freshly-cleared DB.
+      try {
+        window.localStorage.setItem("reflectIdbMigrated.v1", "1");
+        window.localStorage.setItem("reflectIdbMigrated.v2", "1");
+      } catch {}
+
+      const localCheck = verifyDeletion(legacyDataKeys);
       if (!localCheck.ok) {
-        throw new Error(`Local storage still contains: ${localCheck.keysStillPresent.join(", ")}`);
+        // IndexedDB deletion already committed atomically. Do NOT restore the
+        // React snapshots here or the collection sync would resurrect them.
+        alert(`Reflection data was removed from IndexedDB, but legacy browser keys could not all be cleared: ${localCheck.keysStillPresent.join(", ")}. Keep this tab open and retry after browser storage access is restored.`);
+        return;
       }
       setHasVault(false);
       alert("Reflection data deleted and verified. Connection/settings choices were left unchanged.");
     } catch (error) {
-      // Keep the visible state aligned with reality if the wipe cannot be
-      // verified; the normal IndexedDB state sync will persist the snapshots.
+      // clearContentStores is atomic, so a failure means the canonical stores
+      // were not committed as cleared. Restore visible state to match.
       setEntries(entrySnapshot);
       setCorrections(correctionSnapshot);
-      alert(`Deletion could not be fully verified: ${error instanceof Error ? error.message : String(error)}`);
+      alert(`Deletion could not be completed: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
@@ -256,7 +264,7 @@ export default function PrivacyBar({
     setEntries([]);
     setCorrections([]);
     try {
-      await Promise.all([clearStore("entries"), clearStore("corrections")]);
+      await clearStores(["entries", "corrections"]);
       const [remainingEntries, remainingCorrections] = await Promise.all([
         getAll<Entry>("entries"),
         getAll<Correction>("corrections"),
