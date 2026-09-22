@@ -10,6 +10,7 @@ import type { Correction } from "./corrections";
 import { automaticSearch } from "./search";
 import { detectRecurringPatterns, detectRecurringAssumptions } from "./longitudinal";
 import { correctionPromptHint } from "./corrections";
+import { safeProviderLabel, safeProviderLabels } from "./providerHints";
 
 export interface MemorySnapshot {
   recentRaw: Entry[]; // capped recent entries, verbatim not sent to provider except current
@@ -98,6 +99,10 @@ export function buildProviderContext(entries: Entry[], corrections: Correction[]
   // entry hints: lightweight, no verbatim, capped 5, only those relevant to query (not entire history)
   const candidates = relevant.relatedEntries;
   const source = candidates.length ? candidates : entries.filter((e) => e.summary).slice(0, 5);
-  const entryHints = source.slice(0, 5).map((e) => ({ id: e.id, coreEmotion: e.summary?.coreEmotion ?? null, triggers: e.summary?.underlyingTriggers.slice(0, 3) ?? [] }));
+  const entryHints = source.slice(0, 5).map((e) => ({
+    id: e.id,
+    coreEmotion: safeProviderLabel(e.summary?.coreEmotion ?? null),
+    triggers: safeProviderLabels(e.summary?.underlyingTriggers ?? [], 3),
+  }));
   return { hints, entryHints };
 }
