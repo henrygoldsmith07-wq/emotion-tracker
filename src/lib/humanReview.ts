@@ -358,13 +358,17 @@ export async function saveCorpus(corpus: HumanReviewCorpus): Promise<boolean> {
   }
 }
 
-/** Append or replace a record (by id) and persist. Returns success. */
+/** Append or replace one record atomically by id. Avoid a whole-corpus
+ * read/modify/replace: concurrent reviewers must not overwrite each other. */
 export async function upsertRecord(record: HumanReviewRecord): Promise<boolean> {
-  const corpus = await loadCorpus();
-  const idx = corpus.records.findIndex((r) => r.id === record.id);
-  if (idx >= 0) corpus.records[idx] = record;
-  else corpus.records.push(record);
-  return saveCorpus(corpus);
+  try {
+    const { put } = await import("./db");
+    await put("reviewRecords", record);
+    return true;
+  } catch {
+    console.warn("Could not save human-review record locally.");
+    return false;
+  }
 }
 
 // ── independent-review measurements ────────────────────────────────────
