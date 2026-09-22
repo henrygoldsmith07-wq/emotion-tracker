@@ -82,7 +82,7 @@ export default function SettingsView({
       <div className="mt-8 flex flex-col gap-5">
         <section className="rounded-2xl border border-border bg-card p-4" aria-labelledby="connection-title">
           <h2 id="connection-title" className="text-sm font-semibold">AI connection</h2>
-          <p className="mt-1 text-xs text-muted">Your key stays in this browser and is only used when you send a guided reflection step.</p>
+          <p className="mt-1 text-xs text-muted">Your key is stored only in this browser. When you send a guided AI step, it is sent to the Reflect server for that request and forwarded to the selected provider; Reflect does not persist it server-side.</p>
           <div className="mt-3"><ApiKeyBar apiKey={apiKey} onChange={setApiKey} /></div>
         </section>
 
