@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import type { Entry, PredictionOutcome, PredictionRecord } from "./types";
 import { useEntries } from "./useEntries";
 import { buildPredictionCalibrationReport, predictionFeedback } from "./predictionCalibration";
@@ -174,18 +174,35 @@ describe("prediction immutability", () => {
   });
 
   it("scoring can never score a withdrawn revision instead of the original (#6)", () => {
-    const original = makeRecord({ windowEndsAt: "2099-01-01", confidence: 0.95 });
-    const entry = makeEntry({ prediction: original });
-    let current: Entry[] = [entry];
-    const setEntries = (fn: unknown) => { current = (fn as (c: Entry[]) => Entry[])(current); };
-    const { savePrediction, resolvePrediction } = useEntries(current, setEntries as never);
-    savePrediction(entry.id, { confidence: 0.05 }); // dodge the high number
-    resolvePrediction(entry.id, { outcome: "happened" });
-    // Only the live (final) commitment is scored; the withdrawn original is
-    // not rescored as a convenient second chance — but it stays visible.
-    const r = buildPredictionCalibrationReport([current[0]]);
-    expect(r.funnel.withdrawn).toBe(1);
-    expect(r.scored).toBe(1);
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-01-01T12:00:00.000Z"));
+      const original = makeRecord({
+        createdAt: "2026-01-01T10:00:00.000Z",
+        windowEndsAt: "2026-01-03T00:00:00.000Z",
+        confidence: 0.95,
+      });
+      const entry = makeEntry({ prediction: original });
+      let current: Entry[] = [entry];
+      const setEntries = (fn: unknown) => { current = (fn as (c: Entry[]) => Entry[])(current); };
+      const { savePrediction, resolvePrediction } = useEntries(current, setEntries as never);
+
+      // Change of mind while the window is still open: original becomes a
+      // withdrawn audit record, replacement becomes the live commitment.
+      savePrediction(entry.id, { confidence: 0.05 });
+
+      // Reality can only be recorded once that SAME frozen window has matured.
+      vi.setSystemTime(new Date("2026-01-04T12:00:00.000Z"));
+      resolvePrediction(entry.id, { outcome: "happened" });
+
+      // Only the live (final) commitment is scored; the withdrawn original is
+      // visible in the funnel but never gets a convenient second score.
+      const r = buildPredictionCalibrationReport([current[0]]);
+      expect(r.funnel.withdrawn).toBe(1);
+      expect(r.scored).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
