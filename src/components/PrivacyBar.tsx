@@ -5,9 +5,9 @@ import type { Entry } from "@/lib/types";
 import { encryptJson, decryptJson, passphraseStrength, type EncryptedBlob } from "@/lib/crypto";
 import { isPulseOptIn, setPulseOptIn, emitPulseGuarded } from "@/lib/pulse";
 import { requestPulseOptInWithConfirm } from "@/lib/reflectJob";
-import { parseImport } from "@/lib/importExport";
+import { MAX_IMPORT_BYTES, mergeImportedEntries, parseImport } from "@/lib/importExport";
 import { verifyDeletion, verifyExport } from "@/lib/privacy";
-import { clearContentStores } from "@/lib/db";
+import { clearContentStores, clearStore, getAll } from "@/lib/db";
 import { downloadJson } from "@/lib/download";
 
 const VAULT_KEY = "reflectVault";
@@ -49,26 +49,50 @@ export default function PrivacyBar({
     } catch {}
   }
 
-  async function handleEncrypt() {
-    if (passphrase.length < 8) return;
-    const blob = await encryptJson(passphrase, entries);
+  async function saveVault(): Promise<boolean> {
+    if (passphrase.length < 8) {
+      alert("Enter a passphrase of at least 8 characters first.");
+      return false;
+    }
     try {
-      window.localStorage.setItem(VAULT_KEY, JSON.stringify(blob));
-      // keep entries in place too — vault is a backup/encryption layer for export hygiene;
-      // clearing plaintext is the "Encrypt & clear" action below.
+      const blob = await encryptJson(passphrase, entries);
+      const serialized = JSON.stringify(blob);
+      window.localStorage.setItem(VAULT_KEY, serialized);
+      // Read-after-write verification: a quota/storage failure must never be
+      // mistaken for a safe vault when "Encrypt & clear" is used next.
+      const persisted = window.localStorage.getItem(VAULT_KEY);
+      if (persisted !== serialized) throw new Error("Vault could not be verified after saving.");
       setHasVault(true);
+      return true;
     } catch (e) {
       alert(`Could not save vault: ${e instanceof Error ? e.message : String(e)}`);
+      return false;
     }
+  }
+
+  function handleEncrypt(): void {
+    void saveVault();
   }
 
   async function handleDecrypt() {
     const raw = window.localStorage.getItem(VAULT_KEY);
     if (!raw) return;
+    if (passphrase.length < 8) {
+      alert("Enter the vault passphrase first.");
+      return;
+    }
     try {
       const blob = JSON.parse(raw) as EncryptedBlob;
-      const data = await decryptJson<Entry[]>(passphrase, blob);
-      setEntries(data);
+      const data = await decryptJson<unknown>(passphrase, blob);
+      const parsed = parseImport(JSON.stringify(data));
+      if (!parsed.ok) {
+        alert(`Vault decrypted but its contents were invalid: ${parsed.error}`);
+        return;
+      }
+      const merged = mergeImportedEntries(entries, parsed.entries);
+      setEntries(merged.entries);
+      const duplicateNote = merged.keptExisting > 0 ? ` Kept ${merged.keptExisting} newer/current entr${merged.keptExisting === 1 ? "y" : "ies"} with matching IDs.` : "";
+      alert(`Restored ${merged.added} reflection${merged.added === 1 ? "" : "s"} from the vault without overwriting current entries.${duplicateNote}`);
     } catch {
       alert("Wrong passphrase or corrupted vault.");
     }
@@ -93,6 +117,10 @@ export default function PrivacyBar({
   }
 
   function handleImport(file: File) {
+    if (file.size > MAX_IMPORT_BYTES) {
+      alert(`Import failed: file is larger than ${Math.round(MAX_IMPORT_BYTES / 1024 / 1024)} MB.`);
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       const text = String(reader.result ?? "");
@@ -101,10 +129,13 @@ export default function PrivacyBar({
         alert(`Import failed: ${result.error}`);
         return;
       }
-      setEntries(result.entries);
+      const merged = mergeImportedEntries(entries, result.entries);
+      setEntries(merged.entries);
       const warning = result.warnings.length > 0 ? ` ${result.warnings.join(" ")}` : "";
-      alert(`Imported ${result.entries.length} reflection${result.entries.length === 1 ? "" : "s"}.${warning}`);
+      const duplicateNote = merged.keptExisting > 0 ? ` Kept ${merged.keptExisting} current entr${merged.keptExisting === 1 ? "y" : "ies"} instead of overwriting matching IDs.` : "";
+      alert(`Imported ${merged.added} new reflection${merged.added === 1 ? "" : "s"}.${duplicateNote}${warning}`);
     };
+    reader.onerror = () => alert("Import failed: the file could not be read.");
     reader.readAsText(file);
   }
 
@@ -128,12 +159,24 @@ export default function PrivacyBar({
     }
   }
 
-  function handleEncryptAndClear() {
-    handleEncrypt().then(() => {
-      if (!confirm("Vault saved. Clear plaintext reflections from this browser now? You can restore with the same passphrase.")) return;
-      setEntries([]);
+  async function handleEncryptAndClear() {
+    const saved = await saveVault();
+    if (!saved) return;
+    if (!confirm("Vault saved and verified. Clear plaintext reflections from this browser now? You can restore with the same passphrase.")) return;
+
+    const snapshot = entries;
+    setEntries([]);
+    try {
+      await clearStore("entries");
+      const remaining = await getAll<Entry>("entries");
+      if (remaining.length > 0) throw new Error(`${remaining.length} plaintext reflection${remaining.length === 1 ? "" : "s"} remained in IndexedDB.`);
       try { window.localStorage.removeItem(ENTRIES_KEY); } catch {}
-    });
+    } catch (error) {
+      // Prefer an obvious failed clear over a UI that looks empty while
+      // plaintext still survives underneath.
+      setEntries(snapshot);
+      alert(`Vault is safe, but plaintext could not be fully cleared: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   return (
