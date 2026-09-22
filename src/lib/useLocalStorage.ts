@@ -2,6 +2,15 @@
 
 import { useEffect, useState } from "react";
 
+export function storedValueMatchesInitialShape(parsed: unknown, initialValue: unknown): boolean {
+  if (Array.isArray(initialValue)) return Array.isArray(parsed);
+  if (initialValue === null) return parsed === null;
+  if (typeof initialValue === "object") {
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed);
+  }
+  return typeof parsed === typeof initialValue;
+}
+
 export function useLocalStorage<T>(key: string, initialValue: T) {
   const [loaded, setLoaded] = useState(false);
   const [value, setValue] = useState<T>(initialValue);
@@ -16,9 +25,9 @@ export function useLocalStorage<T>(key: string, initialValue: T) {
       if (stored) {
         try {
           const parsed: unknown = JSON.parse(stored);
-          // Guard against corrupt-but-valid JSON of the wrong shape.
-          const shapeOk = Array.isArray(initialValue) ? Array.isArray(parsed) : parsed !== null && typeof parsed === "object";
-          if (shapeOk) {
+          // Guard against corrupt-but-valid JSON of the wrong shape while
+          // still supporting primitive settings such as API-key strings.
+          if (storedValueMatchesInitialShape(parsed, initialValue)) {
             // eslint-disable-next-line react-hooks/set-state-in-effect
             setValue(parsed as T);
           }
