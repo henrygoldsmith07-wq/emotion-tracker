@@ -29,6 +29,8 @@ export default function SettingsView({
   setCorrections,
   apiKey,
   setApiKey,
+  localOnly,
+  setLocalOnly,
 }: {
   entries: Entry[];
   setEntries: Dispatch<SetStateAction<Entry[]>>;
@@ -36,6 +38,8 @@ export default function SettingsView({
   setCorrections: Dispatch<SetStateAction<Correction[]>>;
   apiKey: string;
   setApiKey: (value: string) => void;
+  localOnly: boolean;
+  setLocalOnly: (value: boolean) => void;
 }) {
   const [studyOn, setStudyOn] = useState(false);
   const [, refreshMetrics] = useState(0);
@@ -86,7 +90,7 @@ export default function SettingsView({
           <div className="mt-3"><ApiKeyBar apiKey={apiKey} onChange={setApiKey} /></div>
         </section>
 
-        <PrivacyBar entries={entries} setEntries={setEntries} corrections={corrections} setCorrections={setCorrections} />
+        <PrivacyBar entries={entries} setEntries={setEntries} corrections={corrections} setCorrections={setCorrections} localOnly={localOnly} setLocalOnly={setLocalOnly} />
 
         <section className="rounded-2xl border border-border bg-card p-4" aria-labelledby="retention-title">
           <h2 id="retention-title" className="text-sm font-semibold">Data retention</h2>
