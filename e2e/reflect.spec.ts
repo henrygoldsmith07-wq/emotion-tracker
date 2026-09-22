@@ -72,22 +72,25 @@ async function seedHandwrittenEntries(page: import("@playwright/test").Page, n =
       messages: [{ role: "user", content: `Hand-written situation ${i + 1}: what happened by hand` }],
       status: "complete",
       summary: null,
+      reflectionEngine: "local",
     }));
     localStorage.setItem("reflectEntries", JSON.stringify(rows));
   }, n);
   await page.reload();
 }
 
-test("hand-written reflection resumes from the last saved prompt", async ({ page }) => {
+test("hand-written reflection resumes from the last completed box", async ({ page }) => {
   await page.getByRole("button", { name: "Full reflection →" }).click();
   const situation = "A friend replied much later than I expected.";
   await page.getByPlaceholder(/What happened/i).fill(situation);
   await page.getByRole("button", { name: "Start by hand →" }).click();
 
-  await expect(page.getByText(`Already captured: ${situation}`)).toBeVisible();
-  const observations = page.getByRole("textbox", { name: "What can you verify actually happened?" });
-  await observations.fill("They replied the next afternoon.");
-  await page.getByRole("button", { name: "Next →" }).click();
+  await expect(page.getByText(`Situation: ${situation}`)).toBeVisible();
+  await expect(page.getByText("Box 1 · Event")).toBeVisible();
+  await page.getByRole("textbox", { name: "What can you verify actually happened?" }).fill("They replied the next afternoon.");
+  await page.getByRole("textbox", { name: "What emotion best describes your reaction?" }).fill("worried");
+  await page.getByRole("button", { name: "Next box →" }).click();
+  await expect(page.getByText("Box 2 · Assumptions")).toBeVisible();
   await expect(page.getByRole("textbox", { name: "What are you assuming?" })).toBeVisible();
 
   await page.getByRole("button", { name: "History", exact: true }).click();
@@ -95,37 +98,41 @@ test("hand-written reflection resumes from the last saved prompt", async ({ page
   await expect(page.getByTestId("continue-reflection")).toBeVisible();
   await page.getByRole("button", { name: "Continue →" }).click();
 
+  await expect(page.getByText("Box 2 · Assumptions")).toBeVisible();
   await expect(page.getByRole("textbox", { name: "What are you assuming?" })).toBeVisible();
 });
 
-test("completed hand-written reflection opens its summary instead of restarting", async ({ page }) => {
+test("completed hand-written reflection opens its five-box summary instead of restarting", async ({ page }) => {
   await page.getByRole("button", { name: "Full reflection →" }).click();
   const situation = "I got short feedback on a piece of work.";
   await page.getByPlaceholder(/What happened/i).fill(situation);
   await page.getByRole("button", { name: "Start by hand →" }).click();
 
-  const answers: [string, string][] = [
-    ["What can you verify actually happened?", "They said the introduction needs more evidence."],
-    ["What are you assuming?", "They think the whole piece is poor."],
-    ["What emotion best describes your reaction?", "disappointed"],
-    ["What's another plausible explanation?", "They may only be commenting on the introduction."],
-    ["What outcome do you want?", "Know exactly what to improve."],
-    ["What action would help?", "Ask which evidence would strengthen the introduction."],
-    ["What do you predict will happen?", "They will give one or two concrete examples."],
-  ];
+  // Event box
+  await page.getByRole("textbox", { name: "What can you verify actually happened?" }).fill("They said the introduction needs more evidence.");
+  await page.getByRole("textbox", { name: "What emotion best describes your reaction?" }).fill("disappointed");
+  await page.getByRole("button", { name: "Next box →" }).click();
 
-  for (let i = 0; i < answers.length; i++) {
-    const [label, answer] = answers[i];
-    await page.getByRole("textbox", { name: label }).fill(answer);
-    if (i < answers.length - 1) {
-      await page.getByRole("button", { name: "Next →" }).click();
-    } else {
-      await page.getByRole("button", { name: "Complete reflection ✓" }).click();
-    }
-  }
+  // Assumptions box
+  await page.getByRole("textbox", { name: "What are you assuming?" }).fill("They think the whole piece is poor.");
+  await page.getByRole("button", { name: "Next box →" }).click();
+
+  // Alternatives box
+  await page.getByRole("textbox", { name: "What's another plausible explanation?" }).fill("They may only be commenting on the introduction.");
+  await page.getByRole("button", { name: "Next box →" }).click();
+
+  // Action box keeps the richer trace as supporting fields inside one top-level box.
+  await page.getByRole("textbox", { name: "What outcome do you want?" }).fill("Know exactly what to improve.");
+  await page.getByRole("textbox", { name: "What action would help?" }).fill("Ask which evidence would strengthen the introduction.");
+  await page.getByRole("textbox", { name: "What do you predict will happen?" }).fill("They will give one or two concrete examples.");
+  await page.getByRole("button", { name: "Next box →" }).click();
+
+  await expect(page.getByText("Box 5 · Follow-up")).toBeVisible();
+  await page.getByRole("button", { name: "Complete reflection ✓" }).click();
 
   await expect(page.getByText("Five boxes — structured trace")).toBeVisible();
   await expect(page.getByText(situation)).toBeVisible();
+  await expect(page.getByText("Ask which evidence would strengthen the introduction.")).toBeVisible();
 });
 
 test("create reflection → receive structured output → inspect evidence", async ({ page }) => {
