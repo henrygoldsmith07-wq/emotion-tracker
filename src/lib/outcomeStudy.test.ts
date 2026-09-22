@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { capStudyEvents, MAX_STUDY_EVENTS, outcomeStudySummary, type OutcomeStudyEvent } from "./outcomeStudy";
+import {
+  capStudyEvents,
+  MAX_STUDY_EVENTS,
+  outcomeStudySummary,
+  shouldLogCorrection,
+  shouldLogFollowUpScheduled,
+  shouldLogOutcomeReviewed,
+  shouldLogReflectionCompletion,
+  type OutcomeStudyEvent,
+} from "./outcomeStudy";
 
 describe("outcome study summary", () => {
   it("measures outcomes without needing reflection content", () => {
@@ -34,5 +43,32 @@ describe("outcome study event cap", () => {
     expect(capped).toHaveLength(MAX_STUDY_EVENTS);
     expect(capped[0].id).toBe("3");
     expect(capped.at(-1)?.id).toBe(String(MAX_STUDY_EVENTS + 2));
+  });
+});
+
+
+describe("outcome study transition logging", () => {
+  it("counts completion only on the first transition", () => {
+    expect(shouldLogReflectionCompletion("in_progress")).toBe(true);
+    expect(shouldLogReflectionCompletion("complete")).toBe(false);
+  });
+
+  it("counts follow-up scheduling only when adding the first date", () => {
+    expect(shouldLogFollowUpScheduled(null, "2026-10-01")).toBe(true);
+    expect(shouldLogFollowUpScheduled("2026-10-01", "2026-10-05")).toBe(false);
+    expect(shouldLogFollowUpScheduled(null, null)).toBe(false);
+  });
+
+  it("counts outcome review only when it first becomes complete", () => {
+    expect(shouldLogOutcomeReviewed(null, { actualOutcome: "They replied.", assumptionVerdict: "unsupported" })).toBe(true);
+    expect(shouldLogOutcomeReviewed(
+      { actualActionTaken: null, actualOutcome: "They replied.", assumptionVerdict: "unsupported", calibrationNote: null, reviewedAt: "2026-10-01" },
+      { calibrationNote: "Edited note" },
+    )).toBe(false);
+  });
+
+  it("does not count the same correction twice", () => {
+    expect(shouldLogCorrection(["a"], "b")).toBe(true);
+    expect(shouldLogCorrection(["a"], "a")).toBe(false);
   });
 });
