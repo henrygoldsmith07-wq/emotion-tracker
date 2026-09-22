@@ -78,6 +78,56 @@ async function seedHandwrittenEntries(page: import("@playwright/test").Page, n =
   await page.reload();
 }
 
+test("hand-written reflection resumes from the last saved prompt", async ({ page }) => {
+  await page.getByRole("button", { name: "Full reflection →" }).click();
+  const situation = "A friend replied much later than I expected.";
+  await page.getByPlaceholder(/What happened/i).fill(situation);
+  await page.getByRole("button", { name: "Start by hand →" }).click();
+
+  await expect(page.getByText(`Already captured: ${situation}`)).toBeVisible();
+  const observations = page.getByRole("textbox", { name: "What can you verify actually happened?" });
+  await observations.fill("They replied the next afternoon.");
+  await page.getByRole("button", { name: "Next →" }).click();
+  await expect(page.getByRole("textbox", { name: "What are you assuming?" })).toBeVisible();
+
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await page.getByRole("button", { name: "Reflect", exact: true }).click();
+  await expect(page.getByTestId("continue-reflection")).toBeVisible();
+  await page.getByRole("button", { name: "Continue →" }).click();
+
+  await expect(page.getByRole("textbox", { name: "What are you assuming?" })).toBeVisible();
+});
+
+test("completed hand-written reflection opens its summary instead of restarting", async ({ page }) => {
+  await page.getByRole("button", { name: "Full reflection →" }).click();
+  const situation = "I got short feedback on a piece of work.";
+  await page.getByPlaceholder(/What happened/i).fill(situation);
+  await page.getByRole("button", { name: "Start by hand →" }).click();
+
+  const answers: [string, string][] = [
+    ["What can you verify actually happened?", "They said the introduction needs more evidence."],
+    ["What are you assuming?", "They think the whole piece is poor."],
+    ["What emotion best describes your reaction?", "disappointed"],
+    ["What's another plausible explanation?", "They may only be commenting on the introduction."],
+    ["What outcome do you want?", "Know exactly what to improve."],
+    ["What action would help?", "Ask which evidence would strengthen the introduction."],
+    ["What do you predict will happen?", "They will give one or two concrete examples."],
+  ];
+
+  for (let i = 0; i < answers.length; i++) {
+    const [label, answer] = answers[i];
+    await page.getByRole("textbox", { name: label }).fill(answer);
+    if (i < answers.length - 1) {
+      await page.getByRole("button", { name: "Next →" }).click();
+    } else {
+      await page.getByRole("button", { name: "Complete reflection ✓" }).click();
+    }
+  }
+
+  await expect(page.getByText("Five boxes — structured trace")).toBeVisible();
+  await expect(page.getByText(situation)).toBeVisible();
+});
+
 test("create reflection → receive structured output → inspect evidence", async ({ page }) => {
   await seedHandwrittenEntries(page, 3);
   await page.route("**/api/reflect", async (route) => {
