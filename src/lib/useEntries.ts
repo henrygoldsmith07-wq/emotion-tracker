@@ -1,5 +1,6 @@
 import type { Entry, LongitudinalReview, Message, PredictionDirection, PredictionOutcome, PredictionRecord, ReflectionMode, ReflectionSummary } from "./types";
 import { SCORING_VERSION } from "./predictionScoring";
+import { canResolvePrediction, canSupersedePrediction } from "./predictionPolicy";
 
 type SetEntries = (value: Entry[] | ((current: Entry[]) => Entry[])) => void;
 
@@ -66,10 +67,6 @@ export function useEntries(entries: Entry[], setEntries: SetEntries) {
     );
   }
 
-  function parseDay(s: string | null | undefined): number {
-    const t = s ? new Date(s).getTime() : NaN;
-    return Number.isNaN(t) ? Infinity : t; // no window ⇒ treated as far future, never "matured"
-  }
 
   /**
    * Lock a forecast, or supersede one. Immutability rules (deliberate):
@@ -118,8 +115,7 @@ export function useEntries(entries: Entry[], setEntries: SetEntries) {
         }
 
         // ── immutability guards ──
-        if (cur.resolvedAt) return e;
-        if (parseDay(cur.windowEndsAt) <= Date.now()) return e;
+        if (!canSupersedePrediction(cur)) return e;
 
         // ── CHANGE OF MIND → new record, old one preserved & withdrawn ──
         const statement = (patch.statement ?? cur.statement).trim();
@@ -157,7 +153,7 @@ export function useEntries(entries: Entry[], setEntries: SetEntries) {
   function resolvePrediction(id: string, result: { outcome: PredictionOutcome; notes?: string | null }) {
     setEntries((current) =>
       current.map((e) => {
-        if (e.id !== id || !e.prediction || e.prediction.resolvedAt) return e;
+        if (e.id !== id || !e.prediction || !canResolvePrediction(e.prediction)) return e;
         return {
           ...e,
           prediction: {
