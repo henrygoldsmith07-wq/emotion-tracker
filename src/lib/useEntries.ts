@@ -1,6 +1,6 @@
 import type { Entry, LongitudinalReview, Message, PredictionDirection, PredictionOutcome, PredictionRecord, ReflectionMode, ReflectionSummary } from "./types";
 import { SCORING_VERSION } from "./predictionScoring";
-import { canResolvePrediction, canSupersedePrediction } from "./predictionPolicy";
+import { canResolvePrediction, canSupersedePrediction, isFuturePredictionWindow } from "./predictionPolicy";
 
 type SetEntries = (value: Entry[] | ((current: Entry[]) => Entry[])) => void;
 
@@ -111,6 +111,7 @@ export function useEntries(entries: Entry[], setEntries: SetEntries) {
             studyArm: patch.studyArm ?? null,
           };
           if (!next.statement || !next.targetOutcome) return e; // a lock without content is not a lock
+          if (!isFuturePredictionWindow(next.windowEndsAt)) return e; // prospective forecasts need a real future horizon
           return { ...e, prediction: next };
         }
 
@@ -139,6 +140,7 @@ export function useEntries(entries: Entry[], setEntries: SetEntries) {
           withdrawnAt: null,
           scoringVersion: SCORING_VERSION,
         };
+        if (!isFuturePredictionWindow(next.windowEndsAt)) return e;
         const history = [...(e.predictionHistory ?? []), withdrawn];
         return { ...e, prediction: next, predictionHistory: history };
       }),
