@@ -9,15 +9,21 @@ import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import type { Correction } from "./corrections";
 import type { Entry } from "./types";
 
-/** React binding: loads a store (running the one-shot LSâ†’IDB migration first),
- *  validates every row on read, and atomically persists on change â€” the same
- *  [value, setValue] contract as useLocalStorage so callers swap in one line. */
+export interface DbCollectionState {
+  ready: boolean;
+  loadError: string | null;
+}
+
+/** React binding: loads a store (running the one-shot LS→IDB migration first),
+ * validates every row on read, and only enables writes AFTER a successful
+ * canonical read. A failed read is fail-closed: React may show an error, but
+ * it must never replace potentially recoverable IndexedDB data with []. */
 export function useDbCollection<T>(
   store: StoreName,
   validate: (v: unknown) => v is T,
-): [T[], Dispatch<SetStateAction<T[]>>] {
+): [T[], Dispatch<SetStateAction<T[]>>, DbCollectionState] {
   const [items, setItems] = useState<T[]>([]);
-  const [ready, setReady] = useState(false);
+  const [state, setState] = useState<DbCollectionState>({ ready: false, loadError: null });
 
   useEffect(() => {
     let alive = true;
@@ -27,10 +33,13 @@ export function useDbCollection<T>(
         const all = await getAll<T>(store);
         if (!alive) return;
         setItems(all.filter((v) => validate(v)));
-      } catch {
-        console.warn(`IndexedDB read failed for "${store}" â€” starting empty.`);
+        setState({ ready: true, loadError: null });
+      } catch (error) {
+        if (!alive) return;
+        const message = error instanceof Error ? error.message : "IndexedDB read failed";
+        console.warn(`IndexedDB read failed for "${store}" — persistence remains disabled:`, message);
+        setState({ ready: true, loadError: message });
       }
-      if (alive) setReady(true);
     })();
     return () => {
       alive = false;
@@ -39,13 +48,12 @@ export function useDbCollection<T>(
   }, [store]);
 
   useEffect(() => {
-    if (!ready) return;
+    if (!state.ready || state.loadError) return;
     // Atomic replacement, not putMany: removals and emptying must persist.
-    // (Upgrade path for very large stores: explicit add/update/delete mutations.)
     void replaceAll(store, items).catch((e) => console.warn(`IndexedDB write failed for "${store}":`, e));
-  }, [items, ready, store]);
+  }, [items, state.ready, state.loadError, store]);
 
-  return [items, setItems];
+  return [items, setItems, state];
 }
 
 export const DB_NAME = "reflect";
@@ -92,7 +100,13 @@ function openDatabase(): Promise<IDBDatabase> {
       }
       void tx;
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      // Cooperate with future upgrades in another tab instead of becoming the
+      // blocker ourselves.
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
     request.onerror = () => reject(request.error);
     request.onblocked = () => reject(new Error("IndexedDB upgrade blocked by another tab"));
   });
@@ -103,26 +117,17 @@ function openDatabase(): Promise<IDBDatabase> {
   return dbPromise;
 }
 
+/** Non-destructive reopen helper. Database deletion is never an automatic
+ * recovery strategy: an open error may be transient or caused by another tab,
+ * and deleting a journal in response would turn availability trouble into
+ * irreversible data loss. */
 export async function recoverIfCorrupt(): Promise<void> {
-  try {
-    await openDatabase();
-  } catch {
-    dbPromise = null;
-    await new Promise<void>((resolve) => {
-      const req = indexedDB.deleteDatabase(DB_NAME);
-      req.onsuccess = req.onerror = req.onblocked = () => resolve();
-    });
-  }
+  dbPromise = null;
+  await openDatabase();
 }
 
 async function withStore<T>(store: StoreName, mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T> | void): Promise<T> {
-  let db: IDBDatabase;
-  try {
-    db = await openDatabase();
-  } catch {
-    await recoverIfCorrupt();
-    db = await openDatabase();
-  }
+  const db = await openDatabase();
   return new Promise<T>((resolve, reject) => {
     const tx = db.transaction(store, mode);
     const objectStore = tx.objectStore(store);
