@@ -347,8 +347,10 @@ export async function loadCorpus(): Promise<HumanReviewCorpus> {
 /** Persist the corpus. Returns false when storage is unavailable/quota hit. */
 export async function saveCorpus(corpus: HumanReviewCorpus): Promise<boolean> {
   try {
-    const { putMany } = await import("./db");
-    await putMany("reviewRecords", corpus.records);
+    const { replaceAll } = await import("./db");
+    // Corpus state is a collection snapshot. Additive putMany would leave
+    // deleted/adjudicated-away rows behind and make them resurrect on reload.
+    await replaceAll("reviewRecords", corpus.records);
     return true;
   } catch {
     console.warn("Could not save human-review corpus locally.");
