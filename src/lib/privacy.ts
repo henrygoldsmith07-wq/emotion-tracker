@@ -33,7 +33,7 @@ export function localOnlyAudit(): PrivacyAudit {
     ],
     network: [
       { what: "Reflect API conversation — the current reflection's messages only (when a key is present and the user sends a message)", when: "per user message" },
-      { what: "Lightweight entry hints — id + core emotion + trigger labels only, max 8, no verbatim text (optional)", when: "per user message" },
+      { what: "Lightweight entry hints — id + core emotion + trigger labels only, max 5, no verbatim text (optional)", when: "per user message" },
       { what: "BYOK API key — sent to the Reflect server with the request, used only to authenticate that provider call, and not persisted server-side", when: "only when using a browser-saved key" },
     ],
   };
@@ -48,7 +48,7 @@ export function whatLeavesDevice(entry: Entry, opts: { includeEntryHints?: boole
     "Conversation messages for this reflection only (capped at 40 messages, 8k chars each)",
   ];
   if (opts.includeEntryHints) {
-    fields.push("Entry hints: id + core emotion + trigger labels (max 8 entries, no event text, no assumptions, no notes)");
+    fields.push("Entry hints: id + core emotion + trigger labels (max 5 entries, no event text, no assumptions, no notes)");
   }
   if (opts.usingBrowserApiKey) {
     fields.push("Browser-saved API key: sent transiently to the Reflect server for this provider request; not stored server-side");
