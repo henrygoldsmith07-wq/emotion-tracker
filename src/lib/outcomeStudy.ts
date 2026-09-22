@@ -1,8 +1,9 @@
-import type { AssumptionVerdict, PredictionOutcome, ReflectionMode } from "./types";
+import type { AssumptionVerdict, LongitudinalReview, PredictionOutcome, ReflectionMode } from "./types";
 import { getAll, replaceAll } from "./db";
 
 export const OUTCOME_STUDY_OPT_IN_KEY = "reflectOutcomeStudyOptIn";
 export const MAX_STUDY_EVENTS = 5000;
+let eventWriteChain: Promise<void> = Promise.resolve();
 
 // prediction_locked / prediction_resolved are the P3 experiment's groundwork:
 // they let a future A/B compare calibration feedback vs no feedback on
@@ -49,31 +50,66 @@ export async function getStudyEvents(): Promise<OutcomeStudyEvent[]> {
   return rows.filter((e) => e && typeof e.id === "string" && typeof e.type === "string" && typeof e.at === "string");
 }
 
+export function shouldLogReflectionCompletion(status: "in_progress" | "complete"): boolean {
+  return status !== "complete";
+}
+
+export function shouldLogFollowUpScheduled(existingAt: string | null | undefined, nextAt: string | null): boolean {
+  return !existingAt && Boolean(nextAt);
+}
+
+export function shouldLogOutcomeReviewed(
+  existing: LongitudinalReview | null | undefined,
+  patch: Partial<LongitudinalReview>,
+): boolean {
+  const hadCompleteReview = Boolean(existing?.actualOutcome?.trim() && existing?.assumptionVerdict);
+  const nextOutcome = patch.actualOutcome ?? existing?.actualOutcome ?? null;
+  const nextVerdict = patch.assumptionVerdict ?? existing?.assumptionVerdict ?? null;
+  return !hadCompleteReview && Boolean(nextOutcome?.trim() && nextVerdict);
+}
+
+export function shouldLogCorrection(existingKeys: Iterable<string>, key: string): boolean {
+  return !new Set(existingKeys).has(key);
+}
+
 export function capStudyEvents(events: OutcomeStudyEvent[]): OutcomeStudyEvent[] {
   return events.slice(-MAX_STUDY_EVENTS);
 }
 
-export async function addStudyEvent(
+export function addStudyEvent(
   event: Omit<OutcomeStudyEvent, "id" | "at"> & { at?: string },
 ): Promise<void> {
-  if (!isOutcomeStudyOptIn()) return;
+  if (!isOutcomeStudyOptIn()) return Promise.resolve();
   const next: OutcomeStudyEvent = {
     ...event,
     id: typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
     at: event.at ?? new Date().toISOString(),
   };
-  const events = capStudyEvents([...(await getStudyEvents()), next]);
-  // Replacement is intentional: putMany cannot remove rows that fell off the
-  // cap, so it would let the supposedly bounded event store grow forever.
-  await replaceAll("studyEvents", events);
+
+  eventWriteChain = eventWriteChain
+    .catch(() => {
+      // Keep the queue usable after an earlier storage failure.
+    })
+    .then(async () => {
+      const events = capStudyEvents([...(await getStudyEvents()), next]);
+      await replaceAll("studyEvents", events);
+    });
+  return eventWriteChain;
 }
 
 export async function clearStudyEvents(): Promise<void> {
   if (!canUseStorage()) return;
+  eventWriteChain = eventWriteChain
+    .catch(() => {})
+    .then(async () => {
+      const { clearStore } = await import("./db");
+      await clearStore("studyEvents");
+    });
   try {
-    const { clearStore } = await import("./db");
-    await clearStore("studyEvents");
-  } catch { /* blocked */ }
+    await eventWriteChain;
+  } catch {
+    // blocked storage
+  }
 }
 
 export function outcomeStudySummary(events: OutcomeStudyEvent[]) {
