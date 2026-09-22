@@ -10,6 +10,7 @@ import { unresolvedEntries } from "@/lib/longitudinal";
 import { automaticSearch } from "@/lib/search";
 import { emitPulseGuarded } from "@/lib/pulse";
 import { aiUnlocked, handwrittenCount } from "@/lib/reflectJob";
+import { canResolvePrediction } from "@/lib/predictionPolicy";
 import { patternKey, type Correction } from "@/lib/corrections";
 import { isOutcomeStudyOptIn, logOutcomeStudyEvent } from "@/lib/outcomeStudy";
 import { assignStudyArmIfEnrolled, calibrationFeedbackEnabled, type StudyArm } from "@/lib/experiment";
@@ -111,6 +112,8 @@ export default function Home() {
   }
 
   function handleResolvePrediction(id: string, outcome: PredictionOutcome, notes?: string | null): void {
+    const prediction = entries.find((entry) => entry.id === id)?.prediction;
+    if (!prediction || !canResolvePrediction(prediction)) return;
     resolvePrediction(id, { outcome, notes });
     if (isOutcomeStudyOptIn()) logOutcomeStudyEvent({ type: "prediction_resolved", predictionOutcome: outcome });
   }
