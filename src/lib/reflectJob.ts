@@ -36,14 +36,18 @@ export function isCompletedHandwrittenEntry(entry: Entry): boolean {
   );
   if (!hasUserText) return false;
 
+  // Any assistant turn means the entry received AI assistance, even if the
+  // user later switched to local-only and finished the remaining boxes by hand.
+  if (entry.messages.some((m) => m.role === "assistant")) return false;
+
   // AI provenance wins on disagreement. A corrupt/stale local flag must never
   // let an AI-assisted entry advance the hand-written unlock threshold.
   if (entry.reflectionEngine === "ai" || entry.generation?.engine === "ai") return false;
   if (entry.reflectionEngine === "local" || entry.generation?.engine === "local") return true;
 
-  // Legacy rows pre-date provenance. A completed reflection with no assistant
-  // turns is the best available signal that it was completed by hand.
-  return !entry.messages.some((m) => m.role === "assistant");
+  // Legacy rows pre-date provenance; with no assistant turns, completion by
+  // hand is the best available signal.
+  return true;
 }
 
 export function handwrittenCount(entries: Entry[]): number {
