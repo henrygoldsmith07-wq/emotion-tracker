@@ -3,13 +3,14 @@
 // file must never silently wipe or corrupt the vault. Every check here is pure
 // and unit-testable, so the UI handler stays a thin wrapper.
 
-import type { Entry, LongitudinalReview, Message, PredictionDirection, PredictionOutcome, PredictionRating, PredictionRecord, ReflectionMode, ReflectionSummary } from "./types";
+import type { Entry, GenerationMetadata, LongitudinalReview, Message, PredictionDirection, PredictionOutcome, PredictionRating, PredictionRecord, ReflectionMode, ReflectionSummary } from "./types";
 import { PREDICTION_ENUMS, validatePredictionRating } from "./validation";
 
 export const MAX_IMPORT_ENTRIES = 2000;
 export const MAX_MESSAGES_PER_ENTRY = 200;
 export const MAX_MESSAGE_CHARS = 8000;
 export const MAX_TITLE_CHARS = 200;
+export const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
 
 export interface ImportOutcome {
   ok: boolean;
@@ -60,7 +61,8 @@ export function sanitizeEntry(raw: unknown, index: number): Entry | null {
   // downstream analyzers never iterate undefined (imported rows are untrusted)
   const summary = sanitizeSummary(r.summary);
 
-  // longitudinalReview: keep only if it's an object with at least one field
+  // longitudinalReview: preserve only substantive review data. Never invent a
+  // review timestamp during import — fabricated dates would corrupt trends.
   const lrRaw = r.longitudinalReview;
   const actionTaken = (lrRaw as Record<string, unknown> | null)?.actualActionTaken;
   const outcome = (lrRaw as Record<string, unknown> | null)?.actualOutcome;
@@ -69,18 +71,28 @@ export function sanitizeEntry(raw: unknown, index: number): Entry | null {
   const reviewedAt = (lrRaw as Record<string, unknown> | null)?.reviewedAt;
   const predictionRating = (lrRaw as Record<string, unknown> | null)?.predictionRating;
   const nextTimePrediction = (lrRaw as Record<string, unknown> | null)?.nextTimePrediction;
-  const longitudinalReview: LongitudinalReview | undefined =
+  const cleanReview: LongitudinalReview | undefined =
     typeof lrRaw === "object" && lrRaw !== null && !Array.isArray(lrRaw)
       ? {
-          actualActionTaken: typeof actionTaken === "string" ? actionTaken : null,
-          actualOutcome: typeof outcome === "string" ? outcome : null,
+          actualActionTaken: typeof actionTaken === "string" && actionTaken.trim() ? actionTaken.slice(0, MAX_MESSAGE_CHARS) : null,
+          actualOutcome: typeof outcome === "string" && outcome.trim() ? outcome.slice(0, MAX_MESSAGE_CHARS) : null,
           assumptionVerdict: (["supported", "unsupported", "partial", "unclear"] as const).includes(verdict as never) ? (verdict as LongitudinalReview["assumptionVerdict"]) : null,
-          calibrationNote: typeof calNote === "string" ? calNote : null,
-          reviewedAt: validDate(reviewedAt) ? reviewedAt : new Date().toISOString(),
-          // v1 calibration fields — preserved when well-formed, nulled otherwise
+          calibrationNote: typeof calNote === "string" && calNote.trim() ? calNote.slice(0, MAX_MESSAGE_CHARS) : null,
+          reviewedAt: validDate(reviewedAt) ? reviewedAt : null,
           predictionRating: validatePredictionRating(predictionRating as PredictionRating) ? ((predictionRating ?? null) as PredictionRating | null) : null,
-          nextTimePrediction: typeof nextTimePrediction === "string" ? nextTimePrediction.slice(0, MAX_MESSAGE_CHARS) : null,
+          nextTimePrediction: typeof nextTimePrediction === "string" && nextTimePrediction.trim() ? nextTimePrediction.slice(0, MAX_MESSAGE_CHARS) : null,
         }
+      : undefined;
+  const longitudinalReview =
+    cleanReview &&
+    (cleanReview.actualActionTaken ||
+      cleanReview.actualOutcome ||
+      cleanReview.assumptionVerdict ||
+      cleanReview.calibrationNote ||
+      cleanReview.predictionRating ||
+      cleanReview.nextTimePrediction ||
+      cleanReview.reviewedAt)
+      ? cleanReview
       : undefined;
 
   // structured prediction record + append-only history: kept only when
@@ -96,7 +108,28 @@ export function sanitizeEntry(raw: unknown, index: number): Entry | null {
   // in_progress entries must have messages to be useful; otherwise mark complete
   const finalStatus: Entry["status"] = status === "in_progress" && messages.length === 0 ? "complete" : status;
 
-  return { id, createdAt, title, messages, status: finalStatus, mode, summary, longitudinalReview, prediction, ...(predictionHistory ? { predictionHistory } : {}) };
+  const reflectionEngine = r.reflectionEngine === "local" || r.reflectionEngine === "ai" ? r.reflectionEngine : undefined;
+  const generation = sanitizeGeneration(r.generation);
+  const durationMs =
+    typeof r.durationMs === "number" && Number.isFinite(r.durationMs) && r.durationMs >= 0
+      ? Math.floor(r.durationMs)
+      : undefined;
+
+  return {
+    id,
+    createdAt,
+    title,
+    messages,
+    status: finalStatus,
+    mode,
+    summary,
+    longitudinalReview,
+    prediction,
+    ...(predictionHistory ? { predictionHistory } : {}),
+    ...(reflectionEngine ? { reflectionEngine } : {}),
+    ...(generation ? { generation } : {}),
+    ...(durationMs !== undefined ? { durationMs } : {}),
+  };
 }
 
 /** Normalise an untrusted prediction row into a structurally safe PredictionRecord.
@@ -127,13 +160,28 @@ function sanitizePrediction(raw: unknown, entryId: string, fallbackDate: string)
         : null;
   const contextTag = typeof p.contextTag === "string" && p.contextTag.trim() ? p.contextTag.slice(0, 60) : null;
   const rawOutcome: PredictionOutcome | null = PREDICTION_ENUMS.outcomes.includes(p.outcome as never) ? (p.outcome as PredictionOutcome) : null;
-  // A claimed resolution must carry a real timestamp; otherwise the outcome is
-  // dropped entirely — never store an outcome that looks scored but isn't.
-  const resolvedAt = typeof p.resolvedAt === "string" && validDate(p.resolvedAt) ? p.resolvedAt : null;
-  const outcome: PredictionOutcome | null = rawOutcome && resolvedAt ? rawOutcome : null;
-  // Withdrawal must be a real timestamp, and can only be honoured when it is
-  // not obviously forged AFTER maturity (scoring drops such rows anyway).
-  const withdrawnAt = typeof p.withdrawnAt === "string" && validDate(p.withdrawnAt) ? p.withdrawnAt : null;
+  const rawResolvedAt = typeof p.resolvedAt === "string" && validDate(p.resolvedAt) ? p.resolvedAt : null;
+  const windowEndMs = windowEndsAt ? new Date(windowEndsAt).getTime() : NaN;
+  const resolvedMs = rawResolvedAt ? new Date(rawResolvedAt).getTime() : NaN;
+  // Resolution is accepted only when the record has a real window and the
+  // claimed resolution occurred at/after maturity. Otherwise it stays open.
+  const resolutionChronologyValid =
+    rawOutcome !== null &&
+    rawResolvedAt !== null &&
+    Number.isFinite(windowEndMs) &&
+    Number.isFinite(resolvedMs) &&
+    resolvedMs >= windowEndMs;
+  const outcome: PredictionOutcome | null = resolutionChronologyValid ? rawOutcome : null;
+  const resolvedAt = outcome ? rawResolvedAt : null;
+
+  const rawWithdrawnAt = typeof p.withdrawnAt === "string" && validDate(p.withdrawnAt) ? p.withdrawnAt : null;
+  const withdrawnMs = rawWithdrawnAt ? new Date(rawWithdrawnAt).getTime() : NaN;
+  // A superseded forecast must have been withdrawn strictly before maturity.
+  const withdrawnAt =
+    rawWithdrawnAt &&
+    (!Number.isFinite(windowEndMs) || (Number.isFinite(withdrawnMs) && withdrawnMs < windowEndMs))
+      ? rawWithdrawnAt
+      : null;
   return {
     schemaVersion: 2,
     id: typeof p.id === "string" && p.id.trim() ? p.id.slice(0, 120) : `${entryId}-pred`,
@@ -147,15 +195,41 @@ function sanitizePrediction(raw: unknown, entryId: string, fallbackDate: string)
     direction,
     contextTag,
     outcome,
-    resolvedAt: outcome ? resolvedAt : null,
+    resolvedAt,
     notes: typeof p.notes === "string" ? p.notes.slice(0, MAX_MESSAGE_CHARS) : null,
-    withdrawnAt: outcome && withdrawnAt ? null : withdrawnAt, // a record cannot be both resolved and withdrawn
+    withdrawnAt: outcome ? null : withdrawnAt, // a record cannot be both resolved and withdrawn
     scoringVersion:
       typeof p.scoringVersion === "number" && Number.isFinite(p.scoringVersion) && p.scoringVersion >= 1
         ? Math.floor(p.scoringVersion)
         : null,
     studyArm: p.studyArm === "A_feedback" || p.studyArm === "B_no_feedback" ? p.studyArm : null,
   };
+}
+
+function sanitizeGeneration(raw: unknown): GenerationMetadata | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+  const g = raw as Record<string, unknown>;
+  const engine = g.engine === "local" || g.engine === "ai" ? g.engine : null;
+  if (!engine) return undefined;
+  const startedAt = validDate(g.startedAt) ? g.startedAt : null;
+  const completedAt = validDate(g.completedAt) ? g.completedAt : null;
+  if (!startedAt || !completedAt) return undefined;
+  const provider = g.provider === "nvidia" || g.provider === "openrouter" ? g.provider : null;
+  const model = typeof g.model === "string" && g.model.trim() ? g.model.slice(0, 120) : null;
+  const promptVersion = typeof g.promptVersion === "string" && g.promptVersion.trim() ? g.promptVersion.slice(0, 120) : null;
+  const schemaVersion =
+    typeof g.schemaVersion === "number" && Number.isFinite(g.schemaVersion) && g.schemaVersion >= 1
+      ? Math.floor(g.schemaVersion)
+      : 1;
+  const attempts =
+    typeof g.attempts === "number" && Number.isFinite(g.attempts) && g.attempts >= 0
+      ? Math.floor(g.attempts)
+      : 1;
+  const latencyMs =
+    typeof g.latencyMs === "number" && Number.isFinite(g.latencyMs) && g.latencyMs >= 0
+      ? Math.floor(g.latencyMs)
+      : null;
+  return { engine, provider, model, promptVersion, schemaVersion, startedAt, completedAt, attempts, latencyMs };
 }
 
 function asStringArray(v: unknown): string[] {
