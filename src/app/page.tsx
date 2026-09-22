@@ -201,7 +201,7 @@ export default function Home() {
         ) : view === "patterns" ? (
           <PatternsView entries={entries} corrections={corrections} onSelect={handleSelect} onDismissPattern={handleDismissCorrection} />
         ) : view === "settings" ? (
-          <SettingsView entries={entries} setEntries={setEntries} apiKey={apiKey} setApiKey={setApiKey} />
+          <SettingsView entries={entries} setEntries={setEntries} corrections={corrections} setCorrections={setCorrections} apiKey={apiKey} setApiKey={setApiKey} />
         ) : (
           <HomeView entries={entries} onNew={handleNew} onSelect={handleSelect} />
         )}
