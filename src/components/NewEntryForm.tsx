@@ -21,11 +21,18 @@ export default function NewEntryForm({ onSubmit, initialMode = "full", allowOffl
   const [mode, setMode] = useState<ReflectionMode>(initialMode);
   const aiLocked = handwrittenTotal < HANDWRITTEN_THRESHOLD;
 
+  function submitCurrent(offline: boolean): void {
+    const trimmed = situation.trim();
+    if (!trimmed) return;
+    onSubmit(trimmed, mode, offline);
+    setSituation("");
+  }
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!situation.trim()) return;
-    onSubmit(situation.trim(), mode);
-    setSituation("");
+    // During onboarding the primary action stays usable: it simply routes to
+    // the private hand-written flow until guided AI unlocks.
+    submitCurrent(aiLocked);
   }
 
   return (
@@ -44,16 +51,14 @@ export default function NewEntryForm({ onSubmit, initialMode = "full", allowOffl
         {aiLocked && (
           <p role="note" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-700">
             AI is off until you&apos;ve written {HANDWRITTEN_THRESHOLD} entries by hand ({HANDWRITTEN_THRESHOLD - handwrittenTotal} to go).
-            Your first entries stay on this device — fill the five boxes yourself. Guided AI unlocks after {HANDWRITTEN_THRESHOLD}.
+            Press Start below and Reflect will keep this entry on your device while you work through it yourself.
           </p>
         )}
       </div>
 
-      {/* Toggle buttons (aria-pressed) rather than a fake radiogroup — real
-          radio semantics require arrow-key roving focus we don't implement. */}
       <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Reflection length">
         {([
-          ["quick", "Quick reflection", "One focused question · about 2 minutes"],
+          ["quick", "Quick reflection", "A lighter pass · about 2 minutes"],
           ["full", "Full reflection", "A deeper pass · up to 5 questions"],
         ] as const).map(([value, label, detail]) => (
           <button key={value} type="button" aria-pressed={mode === value} onClick={() => setMode(value)} className={`rounded-xl border p-3 text-left transition-colors ${mode === value ? "border-accent bg-accent/8 ring-1 ring-accent/20" : "border-border bg-card hover:bg-card-hover"}`}>
@@ -69,29 +74,32 @@ export default function NewEntryForm({ onSubmit, initialMode = "full", allowOffl
           id="situation-input"
           value={situation}
           onChange={(e) => setSituation(e.target.value)}
-          rows={7}
-          placeholder="What happened, who was there, what was said or done, and how did you interpret it at first?"
+          rows={mode === "quick" ? 4 : 7}
+          placeholder={mode === "quick"
+            ? "In a few lines: what happened, and what is your first read on it?"
+            : "What happened, who was there, what was said or done, and how did you interpret it at first?"}
           className="resize-none rounded-2xl border border-border bg-card px-4 py-3 text-sm leading-relaxed outline-none transition-colors placeholder:text-muted/60 focus:border-accent focus:ring-2 focus:ring-accent/20"
           autoFocus
         />
-        <button
-          type="submit"
-          disabled={!situation.trim() || aiLocked}
-          title={aiLocked ? `Guided AI unlocks after ${HANDWRITTEN_THRESHOLD} hand-written entries — start by hand below` : undefined}
-          className="self-start rounded-xl bg-accent px-6 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-accent-hover disabled:opacity-40"
-        >
-          Start {mode === "quick" ? "quick" : "full"} reflection →
-        </button>
-        {(allowOffline || aiLocked) && (
+        <div className="flex flex-wrap items-center gap-2">
           <button
-            type="button"
+            type="submit"
             disabled={!situation.trim()}
-            onClick={() => { if (situation.trim()) { onSubmit(situation.trim(), mode, true); setSituation(""); } }}
-            className="self-start rounded-xl border border-border bg-card px-4 py-2.5 text-xs font-medium text-muted hover:bg-card-hover disabled:opacity-40"
+            className="rounded-xl bg-accent px-6 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-accent-hover disabled:opacity-40"
           >
-            {aiLocked ? `Write entry ${handwrittenTotal + 1} of ${HANDWRITTEN_THRESHOLD} by hand — no AI` : "Walk me through it myself — no AI (offline)"}
+            {aiLocked ? "Start by hand →" : `Start ${mode === "quick" ? "quick" : "full"} reflection →`}
           </button>
-        )}
+          {allowOffline && !aiLocked && (
+            <button
+              type="button"
+              disabled={!situation.trim()}
+              onClick={() => submitCurrent(true)}
+              className="rounded-xl border border-border bg-card px-4 py-2.5 text-xs font-medium text-muted hover:bg-card-hover disabled:opacity-40"
+            >
+              Do it myself — no AI
+            </button>
+          )}
+        </div>
       </form>
 
       <p className="text-center text-xs text-muted/70 sm:text-left">
