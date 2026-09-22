@@ -39,6 +39,18 @@ test.beforeEach(async ({ page }) => {
   await page.reload();
 });
 
+test("first reflection keeps the primary start action usable", async ({ page }) => {
+  await page.getByRole("button", { name: "Full reflection →" }).click();
+  const box = page.getByPlaceholder(/What happened/i);
+  await box.fill("A friend replied much later than I expected.");
+
+  const startByHand = page.getByRole("button", { name: "Start by hand →" });
+  await expect(startByHand).toBeEnabled();
+  await startByHand.click();
+
+  await expect(page.getByText(/Offline guided reflection/i)).toBeVisible();
+});
+
 async function startReflection(page: import("@playwright/test").Page) {
   // Home CTA opens NewEntryForm
   await page.getByRole("button", { name: "Full reflection →" }).click();
