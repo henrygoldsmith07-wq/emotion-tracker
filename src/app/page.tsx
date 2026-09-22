@@ -153,7 +153,21 @@ export default function Home() {
       <main id="main-content" className="flex-1 overflow-y-auto">
         {selectedEntry ? (
           selectedEntry.reflectionEngine === "local" ? (
-            <LocalReflection entry={selectedEntry} onAppendMessage={appendMessage} onComplete={(id, summary) => { handleCompleteEntry(id, summary); }} />
+            <LocalReflection
+                key={selectedEntry.id}
+                entry={selectedEntry}
+                entries={entries}
+                corrections={corrections}
+                onAppendMessage={appendMessage}
+                onComplete={(id, summary, generation) => { handleCompleteEntry(id, summary, generation); }}
+                onUpdateFollowUp={handleUpdateFollowUp}
+                onSaveReview={handleSaveReview}
+                onSavePrediction={handleSavePrediction}
+                onResolvePrediction={handleResolvePrediction}
+                calibrationFeedbackDisabled={calibrationFeedbackDisabled}
+                onClearReview={clearLongitudinalReview}
+                onDismissPattern={handleDismissBias}
+              />
           ) : (
           <ReflectionSession key={selectedEntry.id} entry={selectedEntry} entries={entries} corrections={corrections} apiKey={apiKey} onAppendMessage={appendMessage} onCompleteEntry={handleCompleteEntry} onUpdateFollowUp={handleUpdateFollowUp} onSaveReview={handleSaveReview} onSavePrediction={handleSavePrediction} onResolvePrediction={handleResolvePrediction} calibrationFeedbackDisabled={calibrationFeedbackDisabled} onClearReview={clearLongitudinalReview} onDismissPattern={handleDismissBias} onError={(message) => setToast({ message })} />
           )
