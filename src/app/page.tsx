@@ -66,7 +66,7 @@ export default function Home() {
     // depth — a locked AI request becomes a hand-written (local) entry.
     const useLocal = offline || !aiUnlocked(entries);
     if (!offline && !aiUnlocked(entries)) {
-      setToast({ message: "AI unlocks after 3 hand-written entries — this one stays on your device." });
+      setToast({ message: "AI unlocks after 3 completed hand-written reflections — this one stays on your device." });
     }
     const entry = startEntry(situation, mode, useLocal ? "local" : "ai");
     if (isOutcomeStudyOptIn()) logOutcomeStudyEvent({ type: "reflection_started", mode });
