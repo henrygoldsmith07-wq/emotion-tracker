@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { ReflectionMode } from "@/lib/types";
+import { containsSensitiveData } from "@/lib/adversarial";
 import {
   FIRST_RUN_COPY,
   HANDWRITTEN_THRESHOLD,
@@ -27,6 +28,14 @@ export default function NewEntryForm({ onSubmit, initialMode = "full", allowOffl
   function submitCurrent(offline: boolean): void {
     const trimmed = situation.trim();
     if (!trimmed) return;
+    if (!offline && containsSensitiveData(trimmed)) {
+      const proceed = window.confirm(
+        "This first reflection looks like it contains personal data (such as an email, phone number or credential).\n" +
+        "Starting guided AI would send this text to the Reflect server and selected AI provider.\n\n" +
+        "Send anyway, or cancel and edit it first?",
+      );
+      if (!proceed) return;
+    }
     onSubmit(trimmed, mode, offline);
     setSituation("");
   }
@@ -107,7 +116,9 @@ export default function NewEntryForm({ onSubmit, initialMode = "full", allowOffl
       </form>
 
       <p className="text-center text-xs text-muted/70 sm:text-left">
-        Private · stored only in this browser · no account needed · {FIRST_RUN_COPY}
+        {handWrittenOnly
+          ? <>This entry stays on this device · no account needed · {FIRST_RUN_COPY}</>
+          : <>Journal stored in this browser · guided AI sends the current reflection to the Reflect server and selected provider · {FIRST_RUN_COPY}</>}
       </p>
     </div>
   );
