@@ -12,7 +12,7 @@ import {
 interface Props {
   onSubmit: (situation: string, mode: ReflectionMode, offline?: boolean) => void;
   initialMode?: ReflectionMode;
-  /** Hand-written entries so far — when below threshold, guided AI stays off. */
+  /** Completed hand-written entries so far — when below threshold, guided AI stays off. */
   handwrittenTotal?: number;
 }
 
@@ -50,7 +50,7 @@ export default function NewEntryForm({ onSubmit, initialMode = "full", allowOffl
         <p className="mt-1 text-xs italic text-muted">{FIRST_RUN_COPY}</p>
         {aiLocked && (
           <p role="note" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-700">
-            AI is off until you&apos;ve written {HANDWRITTEN_THRESHOLD} entries by hand ({HANDWRITTEN_THRESHOLD - handwrittenTotal} to go).
+            AI is off until you&apos;ve completed {HANDWRITTEN_THRESHOLD} reflections by hand ({HANDWRITTEN_THRESHOLD - handwrittenTotal} to go).
             Press Start below and Reflect will keep this entry on your device while you work through it yourself.
           </p>
         )}
