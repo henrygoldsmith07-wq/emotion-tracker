@@ -17,6 +17,7 @@ interface Props {
   entries?: Entry[];
   corrections?: Correction[];
   apiKey: string;
+  onContinueByHand: (id: string) => void;
   onAppendMessage: (id: string, message: Message) => void;
   onCompleteEntry: (id: string, summary: ReflectionSummary, generation?: import("@/lib/types").GenerationMetadata) => void;
   onUpdateFollowUp?: (id: string, at: string | null, note: string | null) => void;
@@ -39,6 +40,7 @@ export default function ReflectionSession({
   entries,
   corrections,
   apiKey,
+  onContinueByHand,
   onAppendMessage,
   onCompleteEntry,
   onUpdateFollowUp,
@@ -98,7 +100,8 @@ export default function ReflectionSession({
     // Local-only mode: skip the API entirely
     if (isLocalOnlyEnabled()) {
       requestedForRef.current = null;
-      onError("Local-only mode is on — turn it off in Settings to use guided reflection, or complete the trace manually from the summary.");
+      onContinueByHand(entry.id);
+      onError("Local-only mode is on — this reflection has switched to the hand-written five-box flow.");
       return;
     }
     // ReflectJob guardrail: guided AI stays off until 3 hand-written entries.
@@ -106,7 +109,8 @@ export default function ReflectionSession({
     // stale/cached AI session from calling the API before the threshold.
     if (!aiUnlocked(entries ?? [])) {
       requestedForRef.current = null;
-      onError("AI unlocks after 3 hand-written entries — finish this one by hand (offline), nothing leaves your device.");
+      onContinueByHand(entry.id);
+      onError("AI is still locked — this reflection has switched to the hand-written five-box flow.");
       return;
     }
     // This effect owns the request lifecycle; the loading state mirrors the
