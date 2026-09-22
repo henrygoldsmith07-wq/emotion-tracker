@@ -79,6 +79,31 @@ async function seedHandwrittenEntries(page: import("@playwright/test").Page, n =
   await page.reload();
 }
 
+test("local-only mode routes an unlocked reflection into the hand-written flow", async ({ page }) => {
+  await seedHandwrittenEntries(page, 3);
+
+  let apiCalls = 0;
+  await page.route("**/api/reflect", async (route) => {
+    apiCalls += 1;
+    await route.abort();
+  });
+
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const localOnly = page.getByRole("checkbox", { name: "Local-only mode" });
+  await expect(localOnly).not.toBeChecked();
+  await localOnly.check();
+
+  await page.getByRole("button", { name: "Reflect", exact: true }).click();
+  await page.getByRole("button", { name: "Full reflection →" }).click();
+  await expect(page.getByText(/Local-only mode is on/i)).toBeVisible();
+  await page.getByPlaceholder(/What happened/i).fill("I want this reflection to stay entirely on-device.");
+  await page.getByRole("button", { name: "Start by hand →" }).click();
+
+  await expect(page.getByText(/Offline guided reflection/i)).toBeVisible();
+  await expect(page.getByText("Box 1 · Event")).toBeVisible();
+  expect(apiCalls).toBe(0);
+});
+
 test("hand-written reflection resumes from the last completed box", async ({ page }) => {
   await page.getByRole("button", { name: "Full reflection →" }).click();
   const situation = "A friend replied much later than I expected.";
