@@ -196,9 +196,15 @@ export function useEntries(entries: Entry[], setEntries: SetEntries) {
     setEntries((current) => current.map((e) => (e.id === id ? { ...e, longitudinalReview: null } : e)));
   }
 
+  function continueByHand(id: string) {
+    setEntries((current) =>
+      current.map((e) => (e.id === id ? { ...e, reflectionEngine: "local" as const } : e)),
+    );
+  }
+
   function deleteEntry(id: string) {
     setEntries((current) => current.filter((e) => e.id !== id));
   }
 
-  return { startEntry, appendMessage, completeEntry, updateFollowUp, savePrediction, resolvePrediction, updateLongitudinalReview, clearLongitudinalReview, deleteEntry };
+  return { startEntry, appendMessage, completeEntry, updateFollowUp, savePrediction, resolvePrediction, updateLongitudinalReview, clearLongitudinalReview, continueByHand, deleteEntry };
 }
