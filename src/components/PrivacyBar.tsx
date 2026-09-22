@@ -287,7 +287,7 @@ export default function PrivacyBar({
     <div className="rounded-xl border border-border bg-card p-4">
       <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Privacy · Export · Encryption</h3>
       <p className="mt-1 text-xs leading-relaxed text-muted">
-        Stored only in this browser. <span className="font-medium text-foreground">Local-only mode</span> skips the AI reflection API entirely (you still get the structured trace form). Vault uses WebCrypto AES-GCM + PBKDF2 — all client-side — and includes both reflections and correction history.
+        Journal data is stored in this browser. Guided AI sends the current reflection (plus lightweight label hints) through Reflect to the selected provider. <span className="font-medium text-foreground">Local-only mode</span> skips that API path entirely. Vault uses WebCrypto AES-GCM + PBKDF2 — all client-side — and includes both reflections and correction history.
       </p>
 
       <div className="mt-3 flex flex-wrap items-center gap-3">
