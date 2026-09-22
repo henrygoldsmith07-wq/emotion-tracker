@@ -6,7 +6,7 @@ import type { Correction } from "@/lib/corrections";
 import { encryptJson, decryptJson, passphraseStrength, type EncryptedBlob } from "@/lib/crypto";
 import { isPulseOptIn, setPulseOptIn, emitPulseGuarded } from "@/lib/pulse";
 import { requestPulseOptInWithConfirm } from "@/lib/reflectJob";
-import { MAX_IMPORT_BYTES, mergeImportedEntries, parseImport } from "@/lib/importExport";
+import { isEncryptedBlob, MAX_IMPORT_BYTES, mergeImportedEntries, parseImport } from "@/lib/importExport";
 import { buildVaultPayload, mergeVaultData, parseVaultPayload } from "@/lib/vaultPayload";
 import { verifyDeletion, verifyExport } from "@/lib/privacy";
 import { clearContentStores, clearStore, getAll } from "@/lib/db";
@@ -124,8 +124,12 @@ export default function PrivacyBar({
 
   async function handleExportEncrypted() {
     if (passphrase.length < 8) { alert("Enter a passphrase first."); return; }
-    const blob = await encryptJson(passphrase, buildVaultPayload(entries, corrections));
-    downloadJson(`reflect-export-encrypted-${new Date().toISOString().slice(0, 10)}.json`, blob);
+    try {
+      const blob = await encryptJson(passphrase, buildVaultPayload(entries, corrections));
+      downloadJson(`reflect-backup-encrypted-${new Date().toISOString().slice(0, 10)}.json`, blob);
+    } catch (error) {
+      alert(`Encrypted export failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   function handleImport(file: File) {
@@ -135,17 +139,55 @@ export default function PrivacyBar({
     }
     const reader = new FileReader();
     reader.onload = () => {
-      const text = String(reader.result ?? "");
-      const result = parseImport(text);
-      if (!result.ok) {
-        alert(`Import failed: ${result.error}`);
-        return;
-      }
-      const merged = mergeImportedEntries(entries, result.entries);
-      setEntries(merged.entries);
-      const warning = result.warnings.length > 0 ? ` ${result.warnings.join(" ")}` : "";
-      const duplicateNote = merged.keptExisting > 0 ? ` Kept ${merged.keptExisting} current entr${merged.keptExisting === 1 ? "y" : "ies"} instead of overwriting matching IDs.` : "";
-      alert(`Imported ${merged.added} new reflection${merged.added === 1 ? "" : "s"}.${duplicateNote}${warning}`);
+      void (async () => {
+        const text = String(reader.result ?? "");
+        let raw: unknown;
+        try {
+          raw = JSON.parse(text);
+        } catch {
+          alert("Import failed: not valid JSON.");
+          return;
+        }
+
+        if (isEncryptedBlob(raw)) {
+          if (passphrase.length < 8) {
+            alert("This is an encrypted Reflect backup. Enter its passphrase above, then import it again.");
+            return;
+          }
+          try {
+            const decrypted = await decryptJson<unknown>(passphrase, raw as EncryptedBlob);
+            const parsedVault = parseVaultPayload(decrypted);
+            if (!parsedVault.ok) {
+              alert(`Encrypted backup was decrypted but invalid: ${parsedVault.error}`);
+              return;
+            }
+            const merged = mergeVaultData(entries, corrections, parsedVault.entries, parsedVault.corrections);
+            setEntries(merged.entries);
+            setCorrections(merged.corrections);
+            const notes = [
+              parsedVault.legacy ? "Legacy entry-only backup restored." : null,
+              merged.entriesKept ? `Kept ${merged.entriesKept} current reflection${merged.entriesKept === 1 ? "" : "s"}.` : null,
+              merged.correctionsKept ? `Kept ${merged.correctionsKept} current correction${merged.correctionsKept === 1 ? "" : "s"}.` : null,
+              ...parsedVault.warnings,
+            ].filter(Boolean).join(" ");
+            alert(`Imported encrypted backup: ${merged.entriesAdded} reflection${merged.entriesAdded === 1 ? "" : "s"} and ${merged.correctionsAdded} correction${merged.correctionsAdded === 1 ? "" : "s"} added.${notes ? ` ${notes}` : ""}`);
+          } catch {
+            alert("Encrypted backup could not be opened — check the passphrase and file.");
+          }
+          return;
+        }
+
+        const result = parseImport(text);
+        if (!result.ok) {
+          alert(`Import failed: ${result.error}`);
+          return;
+        }
+        const merged = mergeImportedEntries(entries, result.entries);
+        setEntries(merged.entries);
+        const warning = result.warnings.length > 0 ? ` ${result.warnings.join(" ")}` : "";
+        const duplicateNote = merged.keptExisting > 0 ? ` Kept ${merged.keptExisting} current entr${merged.keptExisting === 1 ? "y" : "ies"} instead of overwriting matching IDs.` : "";
+        alert(`Imported ${merged.added} new reflection${merged.added === 1 ? "" : "s"}.${duplicateNote}${warning}`);
+      })();
     };
     reader.onerror = () => alert("Import failed: the file could not be read.");
     reader.readAsText(file);
@@ -290,10 +332,10 @@ export default function PrivacyBar({
       </div>
 
       <div className="mt-3 flex flex-wrap gap-2">
-        <button onClick={handleExport} className="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover">Export JSON</button>
-        <button onClick={handleExportEncrypted} className="rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium hover:bg-card-hover">Export encrypted</button>
+        <button onClick={handleExport} className="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover">Export reflections JSON</button>
+        <button onClick={handleExportEncrypted} className="rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium hover:bg-card-hover">Export encrypted backup</button>
         <label className="cursor-pointer rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium hover:bg-card-hover">
-          Import JSON
+          Import backup
           <input type="file" accept=".json,application/json" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleImport(f); e.currentTarget.value = ""; }} />
         </label>
         <button onClick={() => void handleDeleteAll()} className="rounded-lg border border-danger/30 bg-dangersoft px-3 py-1.5 text-xs font-medium text-danger hover:brightness-95">Delete reflection data</button>
