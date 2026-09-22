@@ -36,8 +36,10 @@ export function isCompletedHandwrittenEntry(entry: Entry): boolean {
   );
   if (!hasUserText) return false;
 
-  if (entry.reflectionEngine === "local" || entry.generation?.engine === "local") return true;
+  // AI provenance wins on disagreement. A corrupt/stale local flag must never
+  // let an AI-assisted entry advance the hand-written unlock threshold.
   if (entry.reflectionEngine === "ai" || entry.generation?.engine === "ai") return false;
+  if (entry.reflectionEngine === "local" || entry.generation?.engine === "local") return true;
 
   // Legacy rows pre-date provenance. A completed reflection with no assistant
   // turns is the best available signal that it was completed by hand.
