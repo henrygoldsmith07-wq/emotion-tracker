@@ -80,8 +80,8 @@ export default function HistoryView({ entries, selectedId, onSelect, onDelete, o
                       <button
                         type="button"
                         onClick={() => {
-                          // Journal entries are unrecoverable — confirm first.
-                          if (window.confirm(`Delete “${entry.title || "Untitled reflection"}”? This cannot be undone.`)) {
+                          // Confirm destructive intent; the parent offers a brief undo window.
+                          if (window.confirm(`Delete “${entry.title || "Untitled reflection"}”? You can undo for a few seconds.`)) {
                             onDelete(entry.id);
                           }
                         }}
