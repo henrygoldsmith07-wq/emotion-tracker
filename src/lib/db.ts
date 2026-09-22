@@ -325,7 +325,18 @@ export async function migrateLocalStorageToIdb(): Promise<{ migrated: Partial<Re
   }
   return { migrated };
 }
-/** Clear the big stores (used by delete-all). Settings are untouched. */
+export const CONTENT_STORES = ["entries", "corrections", "reviewRecords", "studyEvents"] as const;
+
+/** Clear all reflection-content stores in ONE transaction.
+ * A multi-store wipe must be all-or-nothing: four independent clear()
+ * transactions can partially succeed if the browser/storage fails midway. */
 export async function clearContentStores(): Promise<void> {
-  await Promise.all([clearStore("entries"), clearStore("corrections"), clearStore("reviewRecords"), clearStore("studyEvents")]);
+  const db = await openDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction([...CONTENT_STORES], "readwrite");
+    for (const name of CONTENT_STORES) tx.objectStore(name).clear();
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error("Content-store clear failed"));
+    tx.onabort = () => reject(tx.error ?? new Error("Content-store clear aborted"));
+  });
 }
