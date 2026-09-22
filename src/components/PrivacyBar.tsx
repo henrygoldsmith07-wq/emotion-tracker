@@ -23,23 +23,25 @@ export default function PrivacyBar({
   setEntries,
   corrections,
   setCorrections,
+  localOnly,
+  setLocalOnly,
 }: {
   entries: Entry[];
   setEntries: (v: Entry[] | ((c: Entry[]) => Entry[])) => void;
   corrections: Correction[];
   setCorrections: (v: Correction[] | ((c: Correction[]) => Correction[])) => void;
+  localOnly: boolean;
+  setLocalOnly: (value: boolean) => void;
 }) {
   const [passphrase, setPassphrase] = useState("");
   // Storage-backed flags start neutral and sync after mount — reading
   // localStorage during the initial render causes hydration mismatches.
   // Deferred like SettingsView does, so state isn't set synchronously in the effect.
-  const [localOnly, setLocalOnly] = useState(false);
   const [pulseOn, setPulseOn] = useState(false);
   const [hasVault, setHasVault] = useState(false);
   useEffect(() => {
     const timer = window.setTimeout(() => {
       try {
-        setLocalOnly(window.localStorage.getItem("reflectLocalOnly") === "1");
         setPulseOn(isPulseOptIn());
         setHasVault(!!window.localStorage.getItem(VAULT_KEY));
       } catch { /* blocked storage */ }
@@ -47,14 +49,6 @@ export default function PrivacyBar({
     return () => window.clearTimeout(timer);
   }, []);
   const strength = useMemo(() => passphraseStrength(passphrase), [passphrase]);
-
-  function persistLocalOnly(v: boolean) {
-    setLocalOnly(v);
-    try {
-      if (v) window.localStorage.setItem("reflectLocalOnly", "1");
-      else window.localStorage.removeItem("reflectLocalOnly");
-    } catch {}
-  }
 
   async function saveVault(): Promise<boolean> {
     if (passphrase.length < 8) {
@@ -298,7 +292,7 @@ export default function PrivacyBar({
 
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <label className="flex items-center gap-1.5 text-xs">
-          <input type="checkbox" checked={localOnly} onChange={(e) => persistLocalOnly(e.target.checked)} />
+          <input type="checkbox" checked={localOnly} onChange={(e) => setLocalOnly(e.target.checked)} />
           Local-only mode
         </label>
         <label className="flex items-center gap-1.5 text-xs">
