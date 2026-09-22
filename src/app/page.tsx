@@ -26,8 +26,8 @@ import Toast from "@/components/Toast";
 
 export default function Home() {
   // Canonical reflection data lives in IndexedDB; localStorage keeps only tiny settings.
-  const [entries, setEntries] = useDbCollection<Entry>("entries", isValidEntry);
-  const [corrections, setCorrections] = useDbCollection<Correction>("corrections", isValidCorrection);
+  const [entries, setEntries, entriesDb] = useDbCollection<Entry>("entries", isValidEntry);
+  const [corrections, setCorrections, correctionsDb] = useDbCollection<Correction>("corrections", isValidCorrection);
   const [apiKey, setApiKey] = useLocalStorage<string>("geminiApiKey", "");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [creatingNew, setCreatingNew] = useState(false);
@@ -40,13 +40,16 @@ export default function Home() {
   const selectedEntry = entries.find((entry) => entry.id === selectedId) ?? null;
   const unresolved = useMemo(() => unresolvedEntries(entries), [entries]);
   const filteredEntries = useMemo(() => automaticSearch(entries, query, 50), [entries, query]);
+  const storageReady = entriesDb.ready && correctionsDb.ready;
+  const storageError = entriesDb.loadError ?? correctionsDb.loadError;
 
   useEffect(() => {
+    if (!storageReady || storageError) return;
     // Pulse is explicit opt-in only (guarded at the API level) and emits a
     // counts-only snapshot — never bulk history or verbatim text.
     const timer = window.setTimeout(() => { emitPulseGuarded(entries); }, 400);
     return () => window.clearTimeout(timer);
-  }, [entries]);
+  }, [entries, storageReady, storageError]);
 
   function switchView(next: MainView): void {
     setSelectedId(null);
@@ -154,6 +157,33 @@ export default function Home() {
       affectedPatterns: [bias.type],
       replacementUnderstanding: null,
     });
+  }
+
+  if (!storageReady) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
+        <div role="status" className="max-w-md rounded-2xl border border-border bg-card p-6 text-center">
+          <p className="text-sm font-medium">Opening your local journal…</p>
+          <p className="mt-2 text-xs text-muted">Reflect waits for IndexedDB before enabling edits, so an empty loading state can never overwrite saved reflections.</p>
+        </div>
+      </main>
+    );
+  }
+
+  if (storageError) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
+        <div role="alert" className="max-w-lg rounded-2xl border border-danger/30 bg-card p-6">
+          <p className="text-sm font-semibold">Your local journal could not be opened</p>
+          <p className="mt-2 text-sm leading-relaxed text-muted">
+            Reflect has disabled writes instead of starting an empty journal, so this error cannot overwrite existing IndexedDB data. Close other Reflect tabs if an upgrade is blocked, then try again.
+          </p>
+          <button type="button" onClick={() => window.location.reload()} className="mt-4 rounded-xl bg-accent px-4 py-2 text-sm font-medium text-white">
+            Try again
+          </button>
+        </div>
+      </main>
+    );
   }
 
   return (
