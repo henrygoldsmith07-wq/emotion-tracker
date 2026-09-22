@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import { useLocalStorage } from "@/lib/useLocalStorage";
+import { LOCAL_ONLY_KEY } from "@/lib/localOnly";
 import { useDbCollection, isValidEntry, isValidCorrection } from "@/lib/db";
 import { useEntries } from "@/lib/useEntries";
 import type { BiasFlag, Entry, LongitudinalReview, PredictionOutcome, PredictionRecord, ReflectionMode, ReflectionSummary, ToastState } from "@/lib/types";
@@ -36,7 +37,7 @@ export default function Home() {
   const [entries, setEntries, entriesDb] = useDbCollection<Entry>("entries", isValidEntry);
   const [corrections, setCorrections, correctionsDb] = useDbCollection<Correction>("corrections", isValidCorrection);
   const [apiKey, setApiKey] = useLocalStorage<string>("geminiApiKey", "");
-  const [localOnly, setLocalOnly] = useLocalStorage<boolean>("reflectLocalOnly", false);
+  const [localOnly, setLocalOnly] = useLocalStorage<boolean>(LOCAL_ONLY_KEY, false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [creatingNew, setCreatingNew] = useState(false);
   const [newMode, setNewMode] = useState<ReflectionMode>("full");
