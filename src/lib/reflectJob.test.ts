@@ -102,6 +102,30 @@ describe("ReflectJob contract", () => {
     expect(handwrittenCount([handEntry("1"), incomplete, aiEntry])).toBe(1);
   });
 
+  it("does not count an AI-assisted entry that later switches to local", () => {
+    const switched: Entry = {
+      ...handEntry("switched"),
+      reflectionEngine: "local",
+      messages: [
+        { role: "user", content: "Initial situation" },
+        { role: "assistant", content: "One AI question" },
+        { role: "user", content: "Then I finished locally" },
+      ],
+      generation: {
+        engine: "local",
+        provider: null,
+        model: null,
+        promptVersion: null,
+        schemaVersion: 1,
+        startedAt: "2026-01-01T00:00:00.000Z",
+        completedAt: "2026-01-01T00:05:00.000Z",
+        attempts: 1,
+        latencyMs: null,
+      },
+    };
+    expect(isCompletedHandwrittenEntry(switched)).toBe(false);
+  });
+
   it("keeps legacy completed hand-written rows compatible", () => {
     const legacy = { ...handEntry("legacy"), reflectionEngine: undefined, generation: undefined };
     expect(isCompletedHandwrittenEntry(legacy)).toBe(true);
