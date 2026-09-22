@@ -114,9 +114,18 @@ describe("forecastExperimentReport", () => {
     expect(r.note).toContain("no-feedback");
   });
 
-  it("stays honest when not enrolled even if stamped records exist", () => {
+  it("derives analysis enrollment from stamped records, not this browser", () => {
     store.clear();
     const entries = Array.from({ length: 6 }, (_, i) => entryWithArm(`a${i}`, "A_feedback", 0.7, 1));
+    const r = forecastExperimentReport(entries);
+    expect(r.enrolled).toBe(true);
+    expect(r.readable).toBe(false);
+    expect(r.note).toContain("per arm");
+  });
+
+  it("reports not enrolled only when the journal contains no stamped predictions", () => {
+    store.set("reflectCalibrationStudyArm", "A_feedback");
+    const entries = Array.from({ length: 6 }, (_, i) => entryWithArm(`none${i}`, null, 0.7, 1));
     const r = forecastExperimentReport(entries);
     expect(r.enrolled).toBe(false);
     expect(r.note).toContain("Not enrolled");
