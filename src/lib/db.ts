@@ -235,6 +235,20 @@ export async function clearStore(store: StoreName): Promise<void> {
   await withStore(store, "readwrite", (s) => s.clear());
 }
 
+/** Clear a set of stores atomically in one transaction. */
+export async function clearStores(stores: readonly StoreName[]): Promise<void> {
+  const names = [...new Set(stores)];
+  if (names.length === 0) return;
+  const db = await openDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(names, "readwrite");
+    for (const name of names) tx.objectStore(name).clear();
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error("Store clear failed"));
+    tx.onabort = () => reject(tx.error ?? new Error("Store clear aborted"));
+  });
+}
+
 // â”€â”€ schema validation on read â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export function isValidEntry(v: unknown): v is Entry {
@@ -354,12 +368,5 @@ export const CONTENT_STORES = ["entries", "corrections", "reviewRecords", "study
  * A multi-store wipe must be all-or-nothing: four independent clear()
  * transactions can partially succeed if the browser/storage fails midway. */
 export async function clearContentStores(): Promise<void> {
-  const db = await openDatabase();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction([...CONTENT_STORES], "readwrite");
-    for (const name of CONTENT_STORES) tx.objectStore(name).clear();
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error ?? new Error("Content-store clear failed"));
-    tx.onabort = () => reject(tx.error ?? new Error("Content-store clear aborted"));
-  });
+  await clearStores(CONTENT_STORES);
 }
