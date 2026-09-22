@@ -92,7 +92,10 @@ const MIN_PER_ARM = 5;
  */
 export function forecastExperimentReport(entries: Entry[]): ForecastExperimentReport {
   const all = collectPredictions(entries).filter((sp) => sp.record.studyArm != null);
-  const enrolled = getStudyArm() != null && all.length > 0;
+  // Enrollment for ANALYSIS is evidenced by the stamped prediction records,
+  // not this browser's localStorage. That makes exported journals portable
+  // and gives the same report on another device.
+  const enrolled = all.length > 0;
 
   const arms: ArmStats[] = (["A_feedback", "B_no_feedback"] as const).map((arm) => {
     const ids = new Set(all.filter((sp) => sp.record.studyArm === arm).map((sp) => sp.entryId));
