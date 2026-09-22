@@ -108,8 +108,12 @@ export function sanitizeEntry(raw: unknown, index: number): Entry | null {
   // in_progress entries must have messages to be useful; otherwise mark complete
   const finalStatus: Entry["status"] = status === "in_progress" && messages.length === 0 ? "complete" : status;
 
-  const reflectionEngine = r.reflectionEngine === "local" || r.reflectionEngine === "ai" ? r.reflectionEngine : undefined;
+  const explicitEngine = r.reflectionEngine === "local" || r.reflectionEngine === "ai" ? r.reflectionEngine : undefined;
   const generation = sanitizeGeneration(r.generation);
+  // Detailed generation metadata is the stronger provenance signal. If legacy
+  // top-level provenance disagrees, never let a stale "local" flag reclassify
+  // an AI-produced reflection as hand-written.
+  const reflectionEngine = generation?.engine ?? explicitEngine;
   const durationMs =
     typeof r.durationMs === "number" && Number.isFinite(r.durationMs) && r.durationMs >= 0
       ? Math.floor(r.durationMs)
@@ -214,6 +218,7 @@ function sanitizeGeneration(raw: unknown): GenerationMetadata | undefined {
   const startedAt = validDate(g.startedAt) ? g.startedAt : null;
   const completedAt = validDate(g.completedAt) ? g.completedAt : null;
   if (!startedAt || !completedAt) return undefined;
+  if (new Date(completedAt).getTime() < new Date(startedAt).getTime()) return undefined;
   const provider = engine === "ai" && (g.provider === "nvidia" || g.provider === "openrouter") ? g.provider : null;
   const model = engine === "ai" && typeof g.model === "string" && g.model.trim() ? g.model.slice(0, 120) : null;
   const promptVersion = engine === "ai" && typeof g.promptVersion === "string" && g.promptVersion.trim() ? g.promptVersion.slice(0, 120) : null;
