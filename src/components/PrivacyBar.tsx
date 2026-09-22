@@ -151,23 +151,56 @@ export default function PrivacyBar({
     reader.readAsText(file);
   }
 
-  function handleDeleteAll() {
-    if (!confirm("Delete all reflections from this browser? This cannot be undone (export first if needed).")) return;
+  async function handleDeleteAll() {
+    if (!confirm("Delete all reflection data from this browser? This removes reflections, correction history, review records, study events and the saved vault. Connection/settings choices stay in place.")) return;
+
+    const entrySnapshot = entries;
+    const correctionSnapshot = corrections;
     setEntries([]);
-    void clearContentStores(); // IndexedDB: entries/corrections/reviews/events
+    setCorrections([]);
+
+    const legacyKeys = [
+      ENTRIES_KEY,
+      "reflectCorrections",
+      VAULT_KEY,
+      "reflectHumanReviewCorpus",
+      "reflectOutcomeStudyEvents",
+      "reflectIdbMigrated.v1",
+      "reflectIdbMigrated.v2",
+    ];
+
     try {
-      window.localStorage.removeItem(ENTRIES_KEY);
-      window.localStorage.removeItem(VAULT_KEY);
-      // Clear versioned migration flags so a future schema re-runs cleanly.
-      for (const flag of ["reflectIdbMigrated.v1", "reflectIdbMigrated.v2"]) {
-        try { window.localStorage.removeItem(flag); } catch {}
+      await clearContentStores();
+      const [remainingEntries, remainingCorrections, remainingReviews, remainingStudy] = await Promise.all([
+        getAll<Entry>("entries"),
+        getAll<Correction>("corrections"),
+        getAll<unknown>("reviewRecords"),
+        getAll<unknown>("studyEvents"),
+      ]);
+      const remainingCount =
+        remainingEntries.length +
+        remainingCorrections.length +
+        remainingReviews.length +
+        remainingStudy.length;
+      if (remainingCount > 0) {
+        throw new Error(`${remainingCount} IndexedDB record${remainingCount === 1 ? "" : "s"} remained after deletion.`);
+      }
+
+      for (const key of legacyKeys) {
+        try { window.localStorage.removeItem(key); } catch {}
+      }
+      const localCheck = verifyDeletion(legacyKeys);
+      if (!localCheck.ok) {
+        throw new Error(`Local storage still contains: ${localCheck.keysStillPresent.join(", ")}`);
       }
       setHasVault(false);
-    } catch {}
-    // Verify the wipe actually took — a failed removal must not pass silently.
-    const check = verifyDeletion([ENTRIES_KEY, VAULT_KEY]);
-    if (!check.ok) {
-      alert(`Warning: deletion could not be verified for: ${check.keysStillPresent.join(", ")}. Storage may be blocked — check Settings or try again.`);
+      alert("Reflection data deleted and verified. Connection/settings choices were left unchanged.");
+    } catch (error) {
+      // Keep the visible state aligned with reality if the wipe cannot be
+      // verified; the normal IndexedDB state sync will persist the snapshots.
+      setEntries(entrySnapshot);
+      setCorrections(correctionSnapshot);
+      alert(`Deletion could not be fully verified: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
@@ -263,7 +296,7 @@ export default function PrivacyBar({
           Import JSON
           <input type="file" accept=".json,application/json" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleImport(f); e.currentTarget.value = ""; }} />
         </label>
-        <button onClick={handleDeleteAll} className="rounded-lg border border-danger/30 bg-dangersoft px-3 py-1.5 text-xs font-medium text-danger hover:brightness-95">Delete all data</button>
+        <button onClick={() => void handleDeleteAll()} className="rounded-lg border border-danger/30 bg-dangersoft px-3 py-1.5 text-xs font-medium text-danger hover:brightness-95">Delete reflection data</button>
       </div>
       {localOnly && <p className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-700">Local-only is on — new reflections won&apos;t call the AI. You can still use the structured trace and fill summaries manually; rerunning via API requires turning this off.</p>}
     </div>
