@@ -1,5 +1,6 @@
+import "fake-indexeddb/auto";
 import { describe, it, expect } from "vitest";
-import { HUMAN_REVIEW_LABELS, anonymizeInterpretation, createReviewRecord, validateHumanLabels, validateCorpus, corpusContainsVerbatimText, createCorpus, pendingReviews, reviewedRecords } from "./humanReview";
+import { HUMAN_REVIEW_LABELS, anonymizeInterpretation, createReviewRecord, validateHumanLabels, validateCorpus, corpusContainsVerbatimText, createCorpus, pendingReviews, reviewedRecords, loadCorpus, upsertRecord } from "./humanReview";
 import { buildCalibrationReport } from "./confidenceCalibration";
 
 describe("human review corpus", () => {
@@ -51,6 +52,32 @@ describe("human review corpus", () => {
     expect(corpusContainsVerbatimText(corpus, "shame")).toBe(false);
     expect(corpusContainsVerbatimText(corpus, "This private transcript text is very long and should be flagged if leaked")).toBe(false);
   });
+  it("keeps concurrent reviewer upserts instead of losing one corpus snapshot", async () => {
+    const { clearStore } = await import("./db");
+    await clearStore("reviewRecords");
+    const a = createReviewRecord({
+      id: "concurrent-a",
+      interpretationId: "same-interpretation",
+      anonymizedInterpretation: anonymizeInterpretation({ id: "ia" }),
+      labels: ["supported fact"],
+      reviewer: "a",
+      reviewedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const b = createReviewRecord({
+      id: "concurrent-b",
+      interpretationId: "same-interpretation",
+      anonymizedInterpretation: anonymizeInterpretation({ id: "ib" }),
+      labels: ["reasonable observation"],
+      reviewer: "b",
+      reviewedAt: "2026-01-01T00:00:01.000Z",
+    });
+    expect(await Promise.all([upsertRecord(a), upsertRecord(b)])).toEqual([true, true]);
+    const loaded = await loadCorpus();
+    const ids = loaded.records.map((record) => record.id);
+    expect(ids).toContain("concurrent-a");
+    expect(ids).toContain("concurrent-b");
+  });
+
   it("pending vs reviewed partitioning", () => {
     const ai = anonymizeInterpretation({ id:"a" });
     const r1 = createReviewRecord({ interpretationId:"a", anonymizedInterpretation: ai, labels:[] });
