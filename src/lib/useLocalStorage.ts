@@ -11,6 +11,21 @@ export function storedValueMatchesInitialShape(parsed: unknown, initialValue: un
   return typeof parsed === typeof initialValue;
 }
 
+export function parseStoredValue<T>(stored: string, initialValue: T): T | undefined {
+  // Backwards compatibility for older boolean flags that used "1"/"0"
+  // instead of JSON true/false.
+  if (typeof initialValue === "boolean") {
+    if (stored === "1") return true as T;
+    if (stored === "0") return false as T;
+  }
+  try {
+    const parsed: unknown = JSON.parse(stored);
+    return storedValueMatchesInitialShape(parsed, initialValue) ? (parsed as T) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function useLocalStorage<T>(key: string, initialValue: T) {
   const [loaded, setLoaded] = useState(false);
   const [value, setValue] = useState<T>(initialValue);
@@ -22,17 +37,11 @@ export function useLocalStorage<T>(key: string, initialValue: T) {
   useEffect(() => {
     try {
       const stored = window.localStorage.getItem(key);
-      if (stored) {
-        try {
-          const parsed: unknown = JSON.parse(stored);
-          // Guard against corrupt-but-valid JSON of the wrong shape while
-          // still supporting primitive settings such as API-key strings.
-          if (storedValueMatchesInitialShape(parsed, initialValue)) {
-            // eslint-disable-next-line react-hooks/set-state-in-effect
-            setValue(parsed as T);
-          }
-        } catch {
-          // ignore corrupt storage
+      if (stored !== null) {
+        const parsed = parseStoredValue(stored, initialValue);
+        if (parsed !== undefined) {
+          // eslint-disable-next-line react-hooks/set-state-in-effect
+          setValue(parsed);
         }
       }
     } catch {
