@@ -36,6 +36,7 @@ export default function Home() {
   const [entries, setEntries, entriesDb] = useDbCollection<Entry>("entries", isValidEntry);
   const [corrections, setCorrections, correctionsDb] = useDbCollection<Correction>("corrections", isValidCorrection);
   const [apiKey, setApiKey] = useLocalStorage<string>("geminiApiKey", "");
+  const [localOnly, setLocalOnly] = useLocalStorage<boolean>("reflectLocalOnly", false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [creatingNew, setCreatingNew] = useState(false);
   const [newMode, setNewMode] = useState<ReflectionMode>("full");
@@ -76,8 +77,8 @@ export default function Home() {
     // ReflectJob guardrail: guided AI stays off until 3 hand-written entries.
     // The entry form disables the AI path while locked; this is defense in
     // depth — a locked AI request becomes a hand-written (local) entry.
-    const useLocal = offline || !aiUnlocked(entries);
-    if (!offline && !aiUnlocked(entries)) {
+    const useLocal = offline || localOnly || !aiUnlocked(entries);
+    if (!offline && !localOnly && !aiUnlocked(entries)) {
       setToast({ message: "AI unlocks after 3 completed hand-written reflections — this one stays on your device." });
     }
     const entry = startEntry(situation, mode, useLocal ? "local" : "ai");
@@ -257,7 +258,7 @@ export default function Home() {
           <ReflectionSession key={selectedEntry.id} entry={selectedEntry} entries={entries} corrections={corrections} apiKey={apiKey} onAppendMessage={appendMessage} onCompleteEntry={handleCompleteEntry} onUpdateFollowUp={handleUpdateFollowUp} onSaveReview={handleSaveReview} onSavePrediction={handleSavePrediction} onResolvePrediction={handleResolvePrediction} calibrationFeedbackDisabled={calibrationFeedbackDisabled} onClearReview={clearLongitudinalReview} onDismissPattern={handleDismissBias} onError={(message) => setToast({ message })} />
           )
         ) : creatingNew ? (
-          <NewEntryForm initialMode={newMode} allowOffline handwrittenTotal={handwrittenCount(entries)} onSubmit={handleStart} />
+          <NewEntryForm initialMode={newMode} allowOffline handwrittenTotal={handwrittenCount(entries)} forceLocal={localOnly} onSubmit={handleStart} />
         ) : view === "history" ? (
           <>
             <div className="mx-auto max-w-4xl px-5 pt-5 sm:px-8 sm:pt-8"><label className="sr-only" htmlFor="history-search">Search history</label><input id="history-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search your history…" className="w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm outline-none placeholder:text-muted/60 focus:border-accent focus:ring-2 focus:ring-accent/20" />{query.trim() && <p className="mt-1.5 text-xs text-muted">{filteredEntries.length} result{filteredEntries.length === 1 ? "" : "s"} · automatic local relevance search</p>}</div>
@@ -266,7 +267,7 @@ export default function Home() {
         ) : view === "patterns" ? (
           <PatternsView entries={entries} corrections={corrections} onSelect={handleSelect} onDismissPattern={handleDismissCorrection} />
         ) : view === "settings" ? (
-          <SettingsView entries={entries} setEntries={setEntries} corrections={corrections} setCorrections={setCorrections} apiKey={apiKey} setApiKey={setApiKey} />
+          <SettingsView entries={entries} setEntries={setEntries} corrections={corrections} setCorrections={setCorrections} apiKey={apiKey} setApiKey={setApiKey} localOnly={localOnly} setLocalOnly={setLocalOnly} />
         ) : (
           <HomeView entries={entries} onNew={handleNew} onSelect={handleSelect} />
         )}
