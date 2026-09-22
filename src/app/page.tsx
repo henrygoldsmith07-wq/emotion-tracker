@@ -49,6 +49,7 @@ export default function Home() {
   const filteredEntries = useMemo(() => automaticSearch(entries, query, 50), [entries, query]);
   const storageReady = entriesDb.ready && correctionsDb.ready;
   const storageError = entriesDb.loadError ?? correctionsDb.loadError;
+  const storageWriteError = entriesDb.writeError ?? correctionsDb.writeError;
 
   useEffect(() => {
     if (!storageReady || storageError) return;
@@ -219,6 +220,18 @@ export default function Home() {
           <div className="ml-auto"><MainNav view={view} onChange={switchView} /></div>
         </div>
       </header>
+
+      {storageWriteError && (
+        <div role="alert" className="border-b border-danger/25 bg-dangersoft px-4 py-2 text-xs text-danger">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2">
+            <span className="font-medium">Local save failed.</span>
+            <span>Recent changes are still in this tab but may not survive a reload.</span>
+            <button type="button" onClick={() => switchView("settings")} className="ml-auto rounded-lg border border-danger/30 bg-card px-2.5 py-1 font-medium hover:bg-card-hover">
+              Open backup controls
+            </button>
+          </div>
+        </div>
+      )}
 
       {unresolved.length > 0 && <div className="border-b border-amber-500/20 bg-amber-500/10 px-4 py-2 text-xs"><div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2"><span className="font-medium text-amber-800">{unresolved.length} follow-up{unresolved.length === 1 ? "" : "s"} due</span><span className="text-amber-700/80">— compare what you predicted with what actually happened.</span>{unresolved.slice(0, 3).map((entry) => <button key={entry.id} type="button" onClick={() => handleSelect(entry.id)} className="rounded-full border border-amber-500/30 bg-card px-2 py-0.5 hover:bg-card-hover">{entry.title.slice(0, 28)}</button>)}<button type="button" onClick={() => switchView("patterns")} className="ml-auto rounded-lg bg-amber-600 px-2.5 py-1 font-medium text-white hover:bg-amber-700">Review all →</button></div></div>}
 
