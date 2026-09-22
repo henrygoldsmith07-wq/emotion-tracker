@@ -172,7 +172,7 @@ export default function HomeView({ entries, onNew, onSelect }: {
       )}
 
       <p className="text-center text-[11px] leading-relaxed text-muted sm:text-left">
-        predict → test → learn · stored privately in this browser · {FIRST_RUN_COPY} Follow-up reminders are the only notification.
+        predict → test → learn · journal stored privately in this browser; guided AI sends only the current reflection plus lightweight labels · {FIRST_RUN_COPY} Follow-up reminders are the only notification.
       </p>
     </div>
   );
