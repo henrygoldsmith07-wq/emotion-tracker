@@ -1,8 +1,8 @@
 import type { AssumptionVerdict, PredictionOutcome, ReflectionMode } from "./types";
-import { getAll, putMany } from "./db";
+import { getAll, replaceAll } from "./db";
 
 export const OUTCOME_STUDY_OPT_IN_KEY = "reflectOutcomeStudyOptIn";
-const MAX_STUDY_EVENTS = 5000;
+export const MAX_STUDY_EVENTS = 5000;
 
 // prediction_locked / prediction_resolved are the P3 experiment's groundwork:
 // they let a future A/B compare calibration feedback vs no feedback on
@@ -49,6 +49,10 @@ export async function getStudyEvents(): Promise<OutcomeStudyEvent[]> {
   return rows.filter((e) => e && typeof e.id === "string" && typeof e.type === "string" && typeof e.at === "string");
 }
 
+export function capStudyEvents(events: OutcomeStudyEvent[]): OutcomeStudyEvent[] {
+  return events.slice(-MAX_STUDY_EVENTS);
+}
+
 export async function addStudyEvent(
   event: Omit<OutcomeStudyEvent, "id" | "at"> & { at?: string },
 ): Promise<void> {
@@ -58,8 +62,10 @@ export async function addStudyEvent(
     id: typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
     at: event.at ?? new Date().toISOString(),
   };
-  const events = [...(await getStudyEvents()), next].slice(-MAX_STUDY_EVENTS);
-  await putMany("studyEvents", events);
+  const events = capStudyEvents([...(await getStudyEvents()), next]);
+  // Replacement is intentional: putMany cannot remove rows that fell off the
+  // cap, so it would let the supposedly bounded event store grow forever.
+  await replaceAll("studyEvents", events);
 }
 
 export async function clearStudyEvents(): Promise<void> {
