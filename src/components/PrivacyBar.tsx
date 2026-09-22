@@ -6,6 +6,7 @@ import type { Correction } from "@/lib/corrections";
 import { encryptJson, decryptJson, passphraseStrength, type EncryptedBlob } from "@/lib/crypto";
 import { isPulseOptIn, setPulseOptIn, emitPulseGuarded } from "@/lib/pulse";
 import { requestPulseOptInWithConfirm } from "@/lib/reflectJob";
+import { clearOutcomeStudyEvents } from "@/lib/outcomeStudy";
 import { isEncryptedBlob, MAX_IMPORT_BYTES, mergeImportedEntries, parseImport } from "@/lib/importExport";
 import { buildVaultPayload, mergeVaultData, parseVaultPayload } from "@/lib/vaultPayload";
 import { verifyDeletion, verifyExport } from "@/lib/privacy";
@@ -211,6 +212,9 @@ export default function PrivacyBar({
 
     try {
       await clearContentStores();
+      // Any fire-and-forget study write that started before deletion is queued
+      // ahead of this clear, so it cannot repopulate the store afterwards.
+      await clearOutcomeStudyEvents();
       const [remainingEntries, remainingCorrections, remainingReviews, remainingStudy] = await Promise.all([
         getAll<Entry>("entries"),
         getAll<Correction>("corrections"),
