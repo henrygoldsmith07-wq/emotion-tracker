@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import type { Entry } from "@/lib/types";
+import type { Correction } from "@/lib/corrections";
 import ApiKeyBar from "./ApiKeyBar";
 import PrivacyBar from "./PrivacyBar";
 import {
@@ -21,7 +22,21 @@ async function downloadStudyData(events: import("@/lib/outcomeStudy").OutcomeStu
   );
 }
 
-export default function SettingsView({ entries, setEntries, apiKey, setApiKey }: { entries: Entry[]; setEntries: Dispatch<SetStateAction<Entry[]>>; apiKey: string; setApiKey: (value: string) => void }) {
+export default function SettingsView({
+  entries,
+  setEntries,
+  corrections,
+  setCorrections,
+  apiKey,
+  setApiKey,
+}: {
+  entries: Entry[];
+  setEntries: Dispatch<SetStateAction<Entry[]>>;
+  corrections: Correction[];
+  setCorrections: Dispatch<SetStateAction<Correction[]>>;
+  apiKey: string;
+  setApiKey: (value: string) => void;
+}) {
   const [studyOn, setStudyOn] = useState(false);
   const [, refreshMetrics] = useState(0);
   const [retentionDays, setRetentionDaysState] = useState(0);
@@ -71,7 +86,7 @@ export default function SettingsView({ entries, setEntries, apiKey, setApiKey }:
           <div className="mt-3"><ApiKeyBar apiKey={apiKey} onChange={setApiKey} /></div>
         </section>
 
-        <PrivacyBar entries={entries} setEntries={setEntries} />
+        <PrivacyBar entries={entries} setEntries={setEntries} corrections={corrections} setCorrections={setCorrections} />
 
         <section className="rounded-2xl border border-border bg-card p-4" aria-labelledby="retention-title">
           <h2 id="retention-title" className="text-sm font-semibold">Data retention</h2>
