@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { outcomeStudySummary, type OutcomeStudyEvent } from "./outcomeStudy";
+import { capStudyEvents, MAX_STUDY_EVENTS, outcomeStudySummary, type OutcomeStudyEvent } from "./outcomeStudy";
 
 describe("outcome study summary", () => {
   it("measures outcomes without needing reflection content", () => {
@@ -19,5 +19,20 @@ describe("outcome study summary", () => {
       predictionsLocked: 1,
       predictionsResolved: 1,
     });
+  });
+});
+
+
+describe("outcome study event cap", () => {
+  it("keeps only the newest MAX_STUDY_EVENTS rows", () => {
+    const events: OutcomeStudyEvent[] = Array.from({ length: MAX_STUDY_EVENTS + 3 }, (_, i) => ({
+      id: String(i),
+      type: "reflection_started",
+      at: new Date(2026, 0, 1, 0, 0, i).toISOString(),
+    }));
+    const capped = capStudyEvents(events);
+    expect(capped).toHaveLength(MAX_STUDY_EVENTS);
+    expect(capped[0].id).toBe("3");
+    expect(capped.at(-1)?.id).toBe(String(MAX_STUDY_EVENTS + 2));
   });
 });
