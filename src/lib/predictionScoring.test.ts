@@ -245,6 +245,40 @@ describe("normalizePredictionRecord", () => {
     expect(normalizePredictionRecord({ statement: "  " }, "e", "2026-08-30T00:00:00.000Z")).toBeNull();
   });
 
+  it("drops impossible resolution and withdrawal chronology", () => {
+    const earlyOutcome = normalizePredictionRecord({
+      schemaVersion: 2,
+      id: "early",
+      statement: "They will reply",
+      createdAt: "2026-08-01T10:00:00.000Z",
+      windowEndsAt: "2026-08-10T00:00:00.000Z",
+      outcome: "happened",
+      resolvedAt: "2026-08-05T00:00:00.000Z",
+      withdrawnAt: null,
+    }, "e", "2026-08-01T10:00:00.000Z")!;
+    expect(earlyOutcome.outcome).toBeNull();
+    expect(earlyOutcome.resolvedAt).toBeNull();
+
+    const lateWithdrawal = normalizePredictionRecord({
+      schemaVersion: 2,
+      id: "late",
+      statement: "They will reply",
+      createdAt: "2026-08-01T10:00:00.000Z",
+      windowEndsAt: "2026-08-10T00:00:00.000Z",
+      withdrawnAt: "2026-08-10T00:00:00.000Z",
+    }, "e", "2026-08-01T10:00:00.000Z")!;
+    expect(lateWithdrawal.withdrawnAt).toBeNull();
+  });
+
+  it("drops a forecast window that predates the commitment", () => {
+    const r = normalizePredictionRecord({
+      statement: "They will reply",
+      createdAt: "2026-08-10T10:00:00.000Z",
+      windowEndsAt: "2026-08-09T00:00:00.000Z",
+    }, "e", "2026-08-10T10:00:00.000Z")!;
+    expect(r.windowEndsAt).toBeNull();
+  });
+
   it("binaryPairs prefers record outcomes, falls back to legacy ratings", () => {
     const v2Entry = entryWithPrediction("v2", {
       schemaVersion: 2, id: "r1", entryId: "v2", createdAt: "2026-08-01T00:00:00.000Z", statement: "s",
