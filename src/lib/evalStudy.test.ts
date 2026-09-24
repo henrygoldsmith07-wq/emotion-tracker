@@ -167,10 +167,27 @@ describe("study evaluation over ingested reviews", () => {
     expect(report.segments.byMode[0]!.n).toBe(1);
   });
 
+  it("reattaches hidden model confidence only during local evaluation", () => {
+    const items = buildEvalDataset([entry("blind-confidence")]);
+    const item = items[0]!;
+    const returned = createReviewRecord({
+      interpretationId: item.interpretationId,
+      anonymizedInterpretation: { ...item.anonymized, confidence: null },
+      confidence: null,
+      labels: ["supported fact"],
+      reviewer: "rA",
+      reviewedAt: NOW,
+    });
+    expect(returned.confidence).toBeNull();
+    const report = evaluateStudy(items, [returned]);
+    expect(report.calibration.totalReviewed).toBe(1);
+  });
+
   it("emits blinded reviewer packets with pending rows only", () => {
     const items = buildEvalDataset([entry("p1"), entry("p2")]);
     const packet = pendingPacketRecords(items, "reviewer-x");
     expect(packet).toHaveLength(2);
     expect(packet.every((r) => r.labels.length === 0 && r.reviewer === "reviewer-x" && !r.reviewedAt)).toBe(true);
+    expect(packet.every((r) => r.confidence === null && r.anonymizedInterpretation.confidence === null)).toBe(true);
   });
 });
