@@ -241,6 +241,22 @@ describe("sanitizeEntry", () => {
     expect(e.reflectionEngine).toBe("ai");
   });
 
+  it("drops review timestamps that predate the reflection", () => {
+    const e = sanitizeEntry({
+      ...validEntry(),
+      createdAt: "2026-01-10T00:00:00.000Z",
+      longitudinalReview: {
+        actualActionTaken: "Asked",
+        actualOutcome: "It was fine",
+        assumptionVerdict: "supported",
+        calibrationNote: null,
+        reviewedAt: "2026-01-05T00:00:00.000Z",
+      },
+    }, 0)!;
+    expect(e.longitudinalReview?.assumptionVerdict).toBe("supported");
+    expect(e.longitudinalReview?.reviewedAt).toBeNull();
+  });
+
   it("does not fabricate a review timestamp from an empty review object", () => {
     const e = sanitizeEntry({ id: "r0", createdAt: "2026-01-01T00:00:00.000Z", longitudinalReview: {} }, 0)!;
     expect(e.longitudinalReview).toBeUndefined();
