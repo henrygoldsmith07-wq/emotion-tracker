@@ -84,12 +84,16 @@ export function buildEvalDataset(entries: Entry[], opts: { max?: number; minConf
     if (!s) continue;
     const confidence = entryConfidence(e);
     const assistantTurns = e.messages.filter((m) => m.role === "assistant").length;
+    const anonymousId = `ev-${hash(e.id).toString(36)}`;
     items.push({
-      itemId: `ev-${hash(e.id).toString(36)}`,
-      interpretationId: e.id,
+      itemId: anonymousId,
+      // External-review joins use only the pseudonymous evaluation id. Keeping
+      // the raw journal entry id here would make an "anonymised" corpus
+      // linkable straight back to the user's local journal.
+      interpretationId: anonymousId,
       createdAt: e.createdAt,
       anonymized: anonymizeInterpretation({
-        id: e.id,
+        id: anonymousId,
         coreEmotion: s.coreEmotion ?? null,
         observations: s.trace.observations,
         assumptions: s.trace.assumptions,
