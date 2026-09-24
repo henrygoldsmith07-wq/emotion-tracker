@@ -40,7 +40,6 @@ export function useDbCollection<T>(
   const [state, setState] = useState<DbCollectionState>({ ready: false, loadError: null, writeError: null });
   const mutationVersion = useRef(0);
   const queuedVersion = useRef(0);
-  const writeChain = useRef<Promise<void>>(Promise.resolve());
 
   // Hydration below intentionally calls setItems directly. Only user/app
   // mutations pass through this setter and become eligible for persistence.
@@ -87,18 +86,18 @@ export function useDbCollection<T>(
     queuedVersion.current = version;
     const snapshot = items;
 
-    // Full-store replacements are serialized so rapid edits cannot commit out
-    // of order and let an older snapshot overwrite a newer one.
-    writeChain.current = writeChain.current.then(async () => {
-      try {
-        await replaceAll(store, snapshot);
+    // All writes for a store share the module-level mutation queue, including
+    // privacy clears and non-React writers. That prevents a delayed older
+    // snapshot from landing after a later destructive operation.
+    void replaceAll(store, snapshot)
+      .then(() => {
         setState((current) => current.writeError ? { ...current, writeError: null } : current);
-      } catch (error) {
+      })
+      .catch((error) => {
         const message = error instanceof Error ? error.message : "IndexedDB write failed";
         console.warn(`IndexedDB write failed for "${store}":`, error);
         setState((current) => ({ ...current, writeError: message }));
-      }
-    });
+      });
   }, [items, state.ready, state.loadError, store]);
 
   return [items, setCollection, state];
@@ -193,6 +192,33 @@ async function withStore<T>(store: StoreName, mode: IDBTransactionMode, fn: (s: 
 
 // â”€â”€ public API â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
+// All write operations for a store are serialized through one queue. This is
+// broader than React state sync: privacy clears, study writes and direct
+// record mutations must share the same ordering boundary too.
+const storeMutationChains = new Map<StoreName, Promise<unknown>>();
+
+function enqueueStoreMutation<T>(store: StoreName, operation: () => Promise<T>): Promise<T> {
+  const previous = storeMutationChains.get(store) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(operation);
+  storeMutationChains.set(store, next);
+  void next.finally(() => {
+    if (storeMutationChains.get(store) === next) storeMutationChains.delete(store);
+  }).catch(() => {
+    // The returned promise carries the real error; suppress only cleanup noise.
+  });
+  return next;
+}
+
+export async function flushStoreMutations(stores: readonly StoreName[]): Promise<void> {
+  for (const store of [...new Set(stores)]) {
+    while (true) {
+      const pending = storeMutationChains.get(store);
+      if (!pending) break;
+      try { await pending; } catch { /* a later destructive op still gets a chance */ }
+      if (storeMutationChains.get(store) === pending) break;
+    }
+  }
+}
 export async function getAll<T>(store: StoreName): Promise<T[]> {
   return withStore<T[]>(store, "readonly", (s) => s.getAll() as IDBRequest<T[]>);
 }
@@ -230,41 +256,46 @@ export async function get<T>(store: StoreName, key: IDBValidKey): Promise<T | un
 }
 
 export async function put<T>(store: StoreName, value: T): Promise<void> {
-  await withStore(store, "readwrite", (s) => s.put(value as unknown as Record<string, unknown>));
+  await enqueueStoreMutation(store, () =>
+    withStore(store, "readwrite", (s) => s.put(value as unknown as Record<string, unknown>)),
+  );
 }
 
 export async function remove(store: StoreName, key: IDBValidKey): Promise<void> {
-  await withStore(store, "readwrite", (s) => s.delete(key));
+  await enqueueStoreMutation(store, () => withStore(store, "readwrite", (s) => s.delete(key)));
 }
 
-/** Atomic multi-row write â€” all rows commit or none do. */
+/** Atomic multi-row write — all rows commit or none do. */
 export async function putMany<T>(store: StoreName, values: T[]): Promise<void> {
   if (values.length === 0) return;
-  await withStore(store, "readwrite", (s) => {
-    for (const v of values) s.put(v as unknown as Record<string, unknown>);
-  });
+  await enqueueStoreMutation(store, () =>
+    withStore(store, "readwrite", (s) => {
+      for (const v of values) s.put(v as unknown as Record<string, unknown>);
+    }),
+  );
 }
 
-/** Atomic REPLACEMENT: clears the store then writes exactly `values`, inside
- *  one transaction. This is what collection-style state sync must use â€”
- *  putMany alone cannot remove records that disappeared from React state,
- *  which made deleted reflections resurrect on reload. An empty array clears
- *  the store rather than being a no-op. */
+/** Atomic replacement: clears the store then writes exactly values, inside
+ * one transaction. All callers share the per-store mutation queue. */
 export async function replaceAll<T>(store: StoreName, values: T[]): Promise<void> {
-  await withStore(store, "readwrite", (s) => {
-    s.clear();
-    for (const v of values) s.put(v as unknown as Record<string, unknown>);
-  });
+  await enqueueStoreMutation(store, () =>
+    withStore(store, "readwrite", (s) => {
+      s.clear();
+      for (const v of values) s.put(v as unknown as Record<string, unknown>);
+    }),
+  );
 }
 
 export async function clearStore(store: StoreName): Promise<void> {
-  await withStore(store, "readwrite", (s) => s.clear());
+  await enqueueStoreMutation(store, () => withStore(store, "readwrite", (s) => s.clear()));
 }
-
 /** Clear a set of stores atomically in one transaction. */
 export async function clearStores(stores: readonly StoreName[]): Promise<void> {
   const names = [...new Set(stores)];
   if (names.length === 0) return;
+  // Drain delayed writes first. Otherwise an older snapshot that has not yet
+  // opened its IDB transaction could run after this clear and resurrect data.
+  await flushStoreMutations(names);
   const db = await openDatabase();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(names, "readwrite");
