@@ -123,6 +123,25 @@ function dayDiff(fromIso: string, toIso: string): number {
   return (Date.parse(toIso) - Date.parse(fromIso)) / 86_400_000;
 }
 
+function followUpDue(followUpAt: string | null | undefined, createdAt: string, now: Date): boolean {
+  if (!followUpAt) return false;
+  const raw = followUpAt.trim().toLowerCase();
+  let dueMs = Date.parse(followUpAt);
+  const createdMs = Date.parse(createdAt);
+  if (!Number.isFinite(dueMs) && Number.isFinite(createdMs)) {
+    if (raw === "tomorrow") dueMs = createdMs + 86_400_000;
+    else if (raw === "in a week" || raw === "in one week") dueMs = createdMs + 7 * 86_400_000;
+    else {
+      const match = raw.match(/^in\s+(\d{1,3})\s+days?$/);
+      if (match) dueMs = createdMs + Number(match[1]) * 86_400_000;
+    }
+  }
+  if (!Number.isFinite(dueMs)) return false;
+  const due = new Date(dueMs); due.setHours(0, 0, 0, 0);
+  const today = new Date(now); today.setHours(0, 0, 0, 0);
+  return due.getTime() <= today.getTime();
+}
+
 function reviewed(entry: Entry): boolean {
   return entry.longitudinalReview?.assumptionVerdict != null;
 }
@@ -190,6 +209,7 @@ export function studyReportForUser(
 ): UserStudyReport | null {
   if (entries.length === 0) return null;
   const binDays = opts.binDays ?? 14;
+  const now = opts.now ?? new Date();
 
   const sorted = [...entries].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const origin = sorted[0]!.createdAt;
@@ -243,7 +263,7 @@ export function studyReportForUser(
     const trace = entry.summary?.trace;
     const review = entry.longitudinalReview;
 
-    if (trace?.followUpAt) {
+    if (trace?.followUpAt && followUpDue(trace.followUpAt, entry.createdAt, now)) {
       createdBin.followUpsDue += 1;
       if (review?.reviewedAt || review?.actualOutcome) createdBin.followUpsCompleted += 1;
     }
