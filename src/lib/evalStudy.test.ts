@@ -3,6 +3,7 @@ import type { Entry } from "./types";
 import {
   assignReviewers,
   buildEvalDataset,
+  buildReviewerItems,
   evaluateStudy,
   EVAL_TARGET_MIN,
   pendingPacketRecords,
@@ -68,6 +69,13 @@ describe("eval dataset construction", () => {
     const cut = buildEvalDataset(entries, { max: 5 });
     expect(cut).toHaveLength(5);
     expect(buildEvalDataset(entries, { max: 5 }).map((i) => i.itemId)).toEqual(cut.map((i) => i.itemId));
+  });
+
+  it("skips incomplete rows when building reviewer packets", () => {
+    const incomplete = entry("draft", { status: "in_progress", summary: null });
+    const packet = buildReviewerItems([incomplete, entry("complete")]);
+    expect(packet).toHaveLength(1);
+    expect(packet[0]!.itemId).not.toContain("draft");
   });
 
   it("flags the shortfall against the 300-item minimum", () => {
