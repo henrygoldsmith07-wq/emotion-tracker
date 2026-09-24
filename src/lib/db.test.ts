@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { describe, expect, it } from "vitest";
-import { clearContentStores, getAll, put, validateCollectionRows } from "./db";
+import { clearContentStores, clearStores, getAll, put, replaceAll, validateCollectionRows } from "./db";
 
 describe("content-store deletion", () => {
   it("clears every reflection-content store but leaves settings alone", async () => {
@@ -18,8 +18,15 @@ describe("content-store deletion", () => {
     expect(await getAll("studyEvents")).toHaveLength(0);
     expect(await getAll("settings")).toEqual([{ key: "theme", value: "dark" }]);
   });
+  it("orders a privacy clear after already-queued collection replacements", async () => {
+    const pending = replaceAll("entries", [
+      { id: "old", createdAt: "2026-01-01", messages: [], summary: null, status: "complete", title: "old" },
+    ]);
+    const clearing = clearStores(["entries"]);
+    await Promise.all([pending, clearing]);
+    expect(await getAll("entries")).toEqual([]);
+  });
 });
-
 
 describe("collection read validation", () => {
   it("reports malformed rows instead of silently filtering them away", () => {
