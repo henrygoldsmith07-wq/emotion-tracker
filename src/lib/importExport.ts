@@ -353,7 +353,7 @@ export function parseImport(text: string): ImportOutcome {
     return { ok: false, entries: [], warnings: [], error: "Not valid JSON — nothing was imported." };
   }
   if (isEncryptedBlob(parsed)) {
-    return { ok: false, entries: [], warnings: [], error: "That looks like an encrypted vault export. Restore it with its passphrase (Settings → Restore vault) instead of importing it as plaintext." };
+    return { ok: false, entries: [], warnings: [], error: "That looks like an encrypted Reflect backup. Use Settings → Import backup with its passphrase instead of treating it as plaintext reflections." };
   }
   if (!Array.isArray(parsed)) {
     return { ok: false, entries: [], warnings: [], error: "Expected a JSON array of reflections." };
