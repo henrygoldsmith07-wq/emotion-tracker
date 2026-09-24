@@ -1,11 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { decryptJson, encryptJson, passphraseStrength, rekeyVault, verifyPassphrase } from "./crypto";
+import { __encryptLegacyV1ForTest, decryptJson, encryptJson, passphraseStrength, rekeyVault, verifyPassphrase } from "./crypto";
 
 describe("crypto vault", () => {
   it("encrypts and decrypts JSON", async () => {
     const payload = [{ id: "1", text: "hello" }];
     const blob = await encryptJson("correct horse battery staple", payload);
-    expect(blob.v).toBe(1);
+    expect(blob.v).toBe(2);
+    expect(blob.iterations).toBeGreaterThan(120_000);
     expect(blob.ct).toBeTruthy();
     const out = await decryptJson<typeof payload>("correct horse battery staple", blob);
     expect(out).toEqual(payload);
@@ -29,7 +30,20 @@ describe("crypto vault", () => {
 
   it("rejects unsupported vault version", async () => {
     const blob = await encryptJson("correct horse battery staple", { x: 1 });
-    await expect(decryptJson("correct horse battery staple", { ...blob, v: 2 } as unknown as typeof blob)).rejects.toThrow(/Unsupported/);
+    await expect(decryptJson("correct horse battery staple", { ...blob, v: 3 } as unknown as typeof blob)).rejects.toThrow(/Unsupported/);
+  });
+
+  it("still decrypts legacy v1 vaults after the KDF upgrade", async () => {
+    const legacy = await __encryptLegacyV1ForTest("legacy passphrase", { old: true });
+    expect(legacy.v).toBe(1);
+    await expect(decryptJson("legacy passphrase", legacy)).resolves.toEqual({ old: true });
+  });
+
+  it("rejects malicious v2 KDF work factors before expensive derivation", async () => {
+    const blob = await encryptJson("correct horse battery staple", { x: 1 });
+    await expect(
+      decryptJson("correct horse battery staple", { ...blob, iterations: 50_000_000 }),
+    ).rejects.toThrow(/KDF/);
   });
 
   it("verifyPassphrase distinguishes right from wrong key", async () => {
