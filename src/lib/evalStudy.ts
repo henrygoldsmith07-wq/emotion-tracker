@@ -264,13 +264,27 @@ export function evaluateStudy(items: EvalItem[], records: HumanReviewRecord[]): 
   // those locally to the new pseudonymous id so existing real reviews remain
   // usable without re-exporting raw journal identifiers.
   const normalizedRecords = records.map((record) => {
-    if (itemsById.has(record.interpretationId)) return record;
-    const anonymousId = `ev-${hash(record.interpretationId).toString(36)}`;
-    if (!itemsById.has(anonymousId)) return record;
+    const directItem = itemsById.get(record.interpretationId);
+    const anonymousId = directItem
+      ? record.interpretationId
+      : `ev-${hash(record.interpretationId).toString(36)}`;
+    const item = directItem ?? itemsById.get(anonymousId);
+    if (!item) return record;
+
+    // Reviewer-facing packets intentionally hide model confidence. Reattach it
+    // only inside the local evaluation step, after labels are back, so the
+    // reviewer cannot anchor on the model's own certainty.
+    const confidence = record.confidence ?? item.anonymized.confidence ?? null;
     return {
       ...record,
       interpretationId: anonymousId,
-      anonymizedInterpretation: { ...record.anonymizedInterpretation, id: anonymousId },
+      confidence,
+      confidenceBand: bandFor(confidence),
+      anonymizedInterpretation: {
+        ...record.anonymizedInterpretation,
+        id: anonymousId,
+        confidence,
+      },
     };
   });
   const groups = groupByInterpretation(normalizedRecords);
@@ -347,8 +361,10 @@ export function pendingPacketRecords(items: EvalItem[], reviewer: ReviewerId): H
   return items.map((item) =>
     createReviewRecord({
       interpretationId: item.interpretationId,
-      anonymizedInterpretation: item.anonymized,
-      confidence: item.anonymized.confidence,
+      // Blind the reviewer to the model's confidence. evaluateStudy() restores
+      // it locally from the retained EvalItem only after reviewer labels return.
+      anonymizedInterpretation: { ...item.anonymized, confidence: null },
+      confidence: null,
       labels: [],
       reviewer,
       reviewedAt: null,
