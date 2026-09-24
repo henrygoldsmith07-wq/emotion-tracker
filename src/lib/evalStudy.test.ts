@@ -159,6 +159,14 @@ describe("study evaluation over ingested reviews", () => {
     expect(report.calibration.totalReviewed).toBe(3); // s1,s2,s3 all scored rows carry confidence .8 → high band
   });
 
+  it("keeps legacy raw-id review corpora usable after pseudonymisation", () => {
+    const items = buildEvalDataset([entry("legacy-entry")]);
+    const legacyRecord = reviewed("legacy-entry", "rA", ["supported fact"]);
+    const report = evaluateStudy(items, [legacyRecord]);
+    expect(report.quality.reviewed).toBe(1);
+    expect(report.segments.byMode[0]!.n).toBe(1);
+  });
+
   it("emits blinded reviewer packets with pending rows only", () => {
     const items = buildEvalDataset([entry("p1"), entry("p2")]);
     const packet = pendingPacketRecords(items, "reviewer-x");
