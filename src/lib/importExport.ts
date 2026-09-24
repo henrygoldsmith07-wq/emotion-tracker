@@ -159,12 +159,20 @@ function sanitizePrediction(raw: unknown, entryId: string, fallbackDate: string)
   const direction: PredictionDirection | null = PREDICTION_ENUMS.directions.includes(p.direction as never)
     ? (p.direction as PredictionDirection)
     : null;
-  const windowEndsAt =
+  const rawWindowEndsAt =
     typeof p.windowEndsAt === "string" && validDate(p.windowEndsAt)
       ? p.windowEndsAt
       : typeof p.horizonAt === "string" && validDate(p.horizonAt)
         ? (p.horizonAt as string)
         : null;
+  const createdAtMs = new Date(createdAt).getTime();
+  const rawWindowEndMs = rawWindowEndsAt ? new Date(rawWindowEndsAt).getTime() : NaN;
+  // A forecast window must close AFTER the commitment was made. Imported
+  // records that claim an already-ended window are not prospective evidence.
+  const windowEndsAt =
+    rawWindowEndsAt && Number.isFinite(rawWindowEndMs) && rawWindowEndMs > createdAtMs
+      ? rawWindowEndsAt
+      : null;
   const contextTag = typeof p.contextTag === "string" && p.contextTag.trim() ? p.contextTag.slice(0, 60) : null;
   const rawOutcome: PredictionOutcome | null = PREDICTION_ENUMS.outcomes.includes(p.outcome as never) ? (p.outcome as PredictionOutcome) : null;
   const rawResolvedAt = typeof p.resolvedAt === "string" && validDate(p.resolvedAt) ? p.resolvedAt : null;
@@ -186,7 +194,9 @@ function sanitizePrediction(raw: unknown, entryId: string, fallbackDate: string)
   // A superseded forecast must have been withdrawn strictly before maturity.
   const withdrawnAt =
     rawWithdrawnAt &&
-    (!Number.isFinite(windowEndMs) || (Number.isFinite(withdrawnMs) && withdrawnMs < windowEndMs))
+    Number.isFinite(withdrawnMs) &&
+    withdrawnMs >= createdAtMs &&
+    (!Number.isFinite(windowEndMs) || withdrawnMs < windowEndMs)
       ? rawWithdrawnAt
       : null;
   return {
