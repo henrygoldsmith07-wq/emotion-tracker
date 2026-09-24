@@ -86,6 +86,12 @@ describe("eval dataset construction", () => {
 });
 
 describe("blinded double-review assignment", () => {
+  it("rejects reviewer pools that cannot provide independent double review", () => {
+    const items = buildEvalDataset([entry("e1")]);
+    expect(() => assignReviewers(items, [])).toThrow(/two distinct reviewers/i);
+    expect(() => assignReviewers(items, ["only-one"])).toThrow(/two distinct reviewers/i);
+  });
+
   it("gives each item to exactly two distinct reviewers", () => {
     const items = buildEvalDataset(Array.from({ length: 30 }, (_, i) => entry(`e${i}`)));
     const packs = assignReviewers(items, ["r1", "r2", "r3"]);
