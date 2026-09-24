@@ -81,7 +81,10 @@ export function sanitizeEntry(raw: unknown, index: number): Entry | null {
           actualOutcome: typeof outcome === "string" && outcome.trim() ? outcome.slice(0, MAX_MESSAGE_CHARS) : null,
           assumptionVerdict: (["supported", "unsupported", "partial", "unclear"] as const).includes(verdict as never) ? (verdict as LongitudinalReview["assumptionVerdict"]) : null,
           calibrationNote: typeof calNote === "string" && calNote.trim() ? calNote.slice(0, MAX_MESSAGE_CHARS) : null,
-          reviewedAt: validDate(reviewedAt) ? reviewedAt : null,
+          reviewedAt:
+            validDate(reviewedAt) && new Date(reviewedAt).getTime() >= new Date(createdAt).getTime()
+              ? reviewedAt
+              : null,
           predictionRating: validatePredictionRating(predictionRating as PredictionRating) ? ((predictionRating ?? null) as PredictionRating | null) : null,
           nextTimePrediction: typeof nextTimePrediction === "string" && nextTimePrediction.trim() ? nextTimePrediction.slice(0, MAX_MESSAGE_CHARS) : null,
         }
