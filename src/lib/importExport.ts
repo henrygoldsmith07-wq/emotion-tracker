@@ -19,15 +19,18 @@ export interface ImportOutcome {
   error?: string;
 }
 
-/** Encrypted vault blobs (v:1 + ct) must be decrypted, not imported raw. */
+/** Encrypted vault blobs must be decrypted, not imported as plaintext.
+ * v1 is the historical fixed-KDF format; v2 carries explicit KDF parameters. */
 export function isEncryptedBlob(raw: unknown): boolean {
-  return (
-    typeof raw === "object" &&
-    raw !== null &&
-    !Array.isArray(raw) &&
-    (raw as Record<string, unknown>).v === 1 &&
-    typeof (raw as Record<string, unknown>).ct === "string"
-  );
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return false;
+  const blob = raw as Record<string, unknown>;
+  if ((blob.v !== 1 && blob.v !== 2) || typeof blob.ct !== "string" || typeof blob.salt !== "string" || typeof blob.iv !== "string") {
+    return false;
+  }
+  if (blob.v === 2) {
+    return blob.kdf === "PBKDF2-SHA256" && typeof blob.iterations === "number";
+  }
+  return true;
 }
 
 function validDate(s: unknown): s is string {
