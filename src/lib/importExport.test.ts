@@ -27,7 +27,9 @@ function validEntry(overrides: Partial<Entry> = {}): Entry {
 describe("isEncryptedBlob", () => {
   it("recognises vault blobs", () => {
     expect(isEncryptedBlob({ v: 1, salt: "a", iv: "b", ct: "c" })).toBe(true);
+    expect(isEncryptedBlob({ v: 2, kdf: "PBKDF2-SHA256", iterations: 310000, salt: "a", iv: "b", ct: "c" })).toBe(true);
     expect(isEncryptedBlob({ v: 2, ct: "c" })).toBe(false);
+    expect(isEncryptedBlob({ v: 3, salt: "a", iv: "b", ct: "c" })).toBe(false);
     expect(isEncryptedBlob([{ v: 1, ct: "c" }])).toBe(false);
     expect(isEncryptedBlob(null)).toBe(false);
   });
