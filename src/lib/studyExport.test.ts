@@ -121,6 +121,28 @@ describe("studyReportForUser", () => {
     expect(report.totals.actionFollowThroughRate).toBeCloseTo(0.333, 2);
   });
 
+  it("does not count future follow-ups as already due", () => {
+    const future = new Date(Date.parse(START) + 30 * DAY).toISOString();
+    const report = studyReportForUser(
+      "future-follow-up",
+      [entry({ dayOffset: 0, followUpAt: future })],
+      [],
+      { now: new Date(Date.parse(START) + 10 * DAY) },
+    )!;
+    expect(report.bins[0]!.followUpsDue).toBe(0);
+    expect(report.totals.followUpCompletionRate).toBeNull();
+  });
+
+  it("resolves relative follow-up labels against the reflection start", () => {
+    const report = studyReportForUser(
+      "relative-follow-up",
+      [entry({ dayOffset: 0, followUpAt: "tomorrow" })],
+      [],
+      { now: new Date(Date.parse(START) + 2 * DAY) },
+    )!;
+    expect(report.bins[0]!.followUpsDue).toBe(1);
+  });
+
   it("computes quick vs full split and confidence accuracy per bin", () => {
     const entries = [
       entry({ dayOffset: 0, mode: "quick", verdict: "supported", confidence: 0.9, durationMs: 30_000 }),
