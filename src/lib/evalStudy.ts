@@ -173,6 +173,9 @@ export function assignReviewers(
   reviewers: ReviewerId[],
   opts: { reviewsPerItem?: number } = {},
 ): Map<ReviewerId, EvalItem[]> {
+  if (reviewers.length < 2) {
+    throw new Error("At least two distinct reviewers are required for blinded double review.");
+  }
   const per = Math.min(Math.max(2, opts.reviewsPerItem ?? 2), reviewers.length);
   const packs = new Map<ReviewerId, EvalItem[]>(reviewers.map((r) => [r, []]));
   for (const item of items) {
