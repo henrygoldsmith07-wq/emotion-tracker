@@ -271,6 +271,57 @@ describe("sanitizeEntry", () => {
     expect(e.prediction?.resolvedAt).toBeNull();
   });
 
+  it("drops non-prospective imported forecast windows", () => {
+    const e = sanitizeEntry({
+      id: "pred-backdated-window",
+      createdAt: "2026-01-10T00:00:00.000Z",
+      prediction: {
+        schemaVersion: 2,
+        id: "p-backdated",
+        entryId: "pred-backdated-window",
+        createdAt: "2026-01-10T00:00:00.000Z",
+        statement: "A reply will arrive",
+        targetOutcome: "A reply arrives",
+        windowEndsAt: "2026-01-05T00:00:00.000Z",
+        confidence: 0.8,
+        resolutionRule: null,
+        direction: null,
+        contextTag: null,
+        outcome: "happened",
+        resolvedAt: "2026-01-11T00:00:00.000Z",
+        notes: null,
+      },
+    }, 0)!;
+    expect(e.prediction?.windowEndsAt).toBeNull();
+    expect(e.prediction?.outcome).toBeNull();
+    expect(e.prediction?.resolvedAt).toBeNull();
+  });
+
+  it("drops withdrawals that predate the forecast commitment", () => {
+    const e = sanitizeEntry({
+      id: "pred-early-withdraw",
+      createdAt: "2026-01-10T00:00:00.000Z",
+      predictionHistory: [{
+        schemaVersion: 2,
+        id: "old-early-withdraw",
+        entryId: "pred-early-withdraw",
+        createdAt: "2026-01-10T00:00:00.000Z",
+        statement: "A reply will arrive",
+        targetOutcome: "A reply arrives",
+        windowEndsAt: "2026-01-20T00:00:00.000Z",
+        confidence: 0.8,
+        resolutionRule: null,
+        direction: null,
+        contextTag: null,
+        outcome: null,
+        resolvedAt: null,
+        notes: null,
+        withdrawnAt: "2026-01-09T00:00:00.000Z",
+      }],
+    }, 0)!;
+    expect(e.predictionHistory?.[0].withdrawnAt).toBeNull();
+  });
+
   it("drops a forged withdrawal that occurs after the forecast window", () => {
     const e = sanitizeEntry({
       id: "pred-withdraw",
