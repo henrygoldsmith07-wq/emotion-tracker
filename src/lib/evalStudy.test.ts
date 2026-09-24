@@ -64,6 +64,13 @@ describe("eval dataset construction", () => {
     expect(item.provenance.synthetic).toBe(false);
   });
 
+  it("does not expose raw journal entry ids in the reviewer dataset", () => {
+    const [item] = buildEvalDataset([entry("private-entry-id-123")]);
+    expect(item.interpretationId).toBe(item.itemId);
+    expect(item.interpretationId).not.toContain("private-entry-id-123");
+    expect(item.anonymized.id).toBe(item.itemId);
+  });
+
   it("caps the dataset and keeps order deterministic across builds", () => {
     const entries = Array.from({ length: 12 }, (_, i) => entry(`e${i}`));
     const cut = buildEvalDataset(entries, { max: 5 });
@@ -127,13 +134,16 @@ describe("study evaluation over ingested reviews", () => {
 
   it("computes six-label rates, agreement and adjudication state end-to-end", () => {
     const items = buildEvalDataset([entry("s1"), entry("s2"), entry("s3")]);
+    const s1 = buildEvalDataset([entry("s1")])[0]!.interpretationId;
+    const s2 = buildEvalDataset([entry("s2")])[0]!.interpretationId;
+    const s3 = buildEvalDataset([entry("s3")])[0]!.interpretationId;
     const records = [
-      reviewed("s1", "rA", ["supported fact"]),
-      reviewed("s1", "rB", ["reasonable observation"]), // agrees in pole → consensus
-      reviewed("s2", "rA", ["plausible hypothesis"]),
-      reviewed("s2", "rB", ["misleading interpretation"]), // conflict
-      reviewed("s2", "chief", ["unsupported interpretation"], { role: "adjudicator" }), // adjudicated
-      reviewed("s3", "rC", ["weak inference"]),
+      reviewed(s1, "rA", ["supported fact"]),
+      reviewed(s1, "rB", ["reasonable observation"]), // agrees in pole → consensus
+      reviewed(s2, "rA", ["plausible hypothesis"]),
+      reviewed(s2, "rB", ["misleading interpretation"]), // conflict
+      reviewed(s2, "chief", ["unsupported interpretation"], { role: "adjudicator" }), // adjudicated
+      reviewed(s3, "rC", ["weak inference"]),
     ];
     const report = evaluateStudy(items, records);
     expect(report.items).toBe(3);
