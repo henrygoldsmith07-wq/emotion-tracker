@@ -4,6 +4,18 @@ import { canResolvePrediction, canSupersedePrediction, isFuturePredictionWindow 
 
 type SetEntries = (value: Entry[] | ((current: Entry[]) => Entry[])) => void;
 
+export const MAX_CONTINUOUS_REFLECTION_MS = 2 * 60 * 60 * 1000;
+
+/** Wall-clock completion time is only meaningful for a continuous session.
+ * If a reflection was left open and resumed much later, omit the sample rather
+ * than claiming the idle gap was time spent reflecting. */
+export function reflectionDurationMs(createdAt: string, completedAtMs = Date.now()): number | undefined {
+  const startedAtMs = Date.parse(createdAt);
+  const elapsed = completedAtMs - startedAtMs;
+  if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed > MAX_CONTINUOUS_REFLECTION_MS) return undefined;
+  return elapsed;
+}
+
 function newId(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
@@ -39,13 +51,12 @@ export function useEntries(entries: Entry[], setEntries: SetEntries) {
     setEntries((current) =>
       current.map((e) => {
         if (e.id !== id) return e;
-        // Wall-clock reflection time, for longitudinal time-per-reflection metrics.
-        const durationMs = Date.now() - Date.parse(e.createdAt);
+        const durationMs = reflectionDurationMs(e.createdAt);
         return {
           ...e,
           summary,
           status: "complete" as const,
-          durationMs: Number.isFinite(durationMs) && durationMs >= 0 ? durationMs : undefined,
+          durationMs,
           generation: generation ?? e.generation,
         };
       }),
