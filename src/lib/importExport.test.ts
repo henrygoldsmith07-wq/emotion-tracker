@@ -63,6 +63,19 @@ describe("parseImport — hostile / malformed payloads", () => {
     expect(out.entries).toEqual([]);
   });
 
+  it("rejects v2 encrypted backup exports as plaintext too", () => {
+    const out = parseImport(JSON.stringify({
+      v: 2,
+      kdf: "PBKDF2-SHA256",
+      iterations: 310000,
+      salt: "s",
+      iv: "i",
+      ct: "ciphertext",
+    }));
+    expect(out.ok).toBe(false);
+    expect(out.error).toMatch(/encrypted/i);
+  });
+
   it("rejects non-JSON text", () => {
     const out = parseImport("not json at all {");
     expect(out.ok).toBe(false);
