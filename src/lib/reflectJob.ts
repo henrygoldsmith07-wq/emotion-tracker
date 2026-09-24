@@ -25,17 +25,36 @@ export const FIRST_RUN_COPY = "this is a notebook, not a clinician.";
 /** Hand-written entries required before guided AI unlocks. */
 export const HANDWRITTEN_THRESHOLD = 3;
 
-/** Entries the user authored by hand: at least one non-empty user message.
- *  Every entry starts with a hand-typed situation, so this is the count of
- *  user-written reflections regardless of AI/local completion. */
-export function handwrittenCount(entries: Entry[]): number {
-  return entries.filter((e) =>
-    Array.isArray(e.messages) &&
-    e.messages.some((m) => m.role === "user" && typeof m.content === "string" && m.content.trim().length > 0),
-  ).length;
+/** Completed reflections genuinely done by hand/local-only.
+ *  An entry must be complete and contain real user-written text. New entries
+ *  use explicit local provenance; legacy entries fall back to the absence of
+ *  assistant turns, which distinguishes old hand-written rows from AI chats. */
+export function isCompletedHandwrittenEntry(entry: Entry): boolean {
+  if (entry.status !== "complete" || !Array.isArray(entry.messages)) return false;
+  const hasUserText = entry.messages.some(
+    (m) => m.role === "user" && typeof m.content === "string" && m.content.trim().length > 0,
+  );
+  if (!hasUserText) return false;
+
+  // Any assistant turn means the entry received AI assistance, even if the
+  // user later switched to local-only and finished the remaining boxes by hand.
+  if (entry.messages.some((m) => m.role === "assistant")) return false;
+
+  // AI provenance wins on disagreement. A corrupt/stale local flag must never
+  // let an AI-assisted entry advance the hand-written unlock threshold.
+  if (entry.reflectionEngine === "ai" || entry.generation?.engine === "ai") return false;
+  if (entry.reflectionEngine === "local" || entry.generation?.engine === "local") return true;
+
+  // Legacy rows pre-date provenance; with no assistant turns, completion by
+  // hand is the best available signal.
+  return true;
 }
 
-/** Guided AI is off until the user has written HANDWRITTEN_THRESHOLD entries. */
+export function handwrittenCount(entries: Entry[]): number {
+  return entries.filter(isCompletedHandwrittenEntry).length;
+}
+
+/** Guided AI is off until the user has completed HANDWRITTEN_THRESHOLD hand-written entries. */
 export function aiUnlocked(entries: Entry[]): boolean {
   return handwrittenCount(entries) >= HANDWRITTEN_THRESHOLD;
 }
@@ -48,7 +67,7 @@ export function remainingForUnlock(entries: Entry[]): number {
 /** Copy shown while AI is still locked. */
 export function aiLockedCopy(entries: Entry[]): string {
   const n = remainingForUnlock(entries);
-  return `AI is off until you've written ${HANDWRITTEN_THRESHOLD} entries by hand (${n} to go). Your first entries stay on this device — fill the five boxes yourself.`;
+  return `AI is off until you've completed ${HANDWRITTEN_THRESHOLD} entries by hand (${n} to go). Your first entries stay on this device — fill the five boxes yourself.`;
 }
 
 /** The five-box view over the richer internal trace. Mapping (back-compat):

@@ -45,8 +45,10 @@ export function auditEncryption(passphrase: string | null, vaultPresent: boolean
 export function auditKeyHandling(apiKey: string | null): PrivacySurface {
   if (!apiKey) return { area: "keyHandling", status: "pass", detail: "No API key stored — local-only mode sends nothing" };
   if (apiKey.length < 10) return { area: "keyHandling", status: "warn", detail: "Stored key looks short — may be invalid" };
-  // key is stored in localStorage only, never logged, never in telemetry
-  return { area: "keyHandling", status: "pass", detail: "Key stored in localStorage only, sent only as Authorization to AI provider per user message, never in logs/telemetry" };
+  // Stored at rest only in localStorage. During a guided request it transits
+  // the Reflect server, which forwards it as provider authorization and does
+  // not persist it in app storage/telemetry.
+  return { area: "keyHandling", status: "pass", detail: "Key stored at rest in localStorage; on guided requests it transits the Reflect server only for that provider call, is not persisted server-side, and is never included in app telemetry" };
 }
 
 export function auditLogs(entries: Entry[], logLines: string[]): PrivacySurface {

@@ -3,6 +3,8 @@ import { getNextReflectionStep, ProviderContractError } from "@/lib/gemini";
 import { checkRateLimit } from "@/lib/rateLimit";
 import type { Message, ReflectionMode } from "@/lib/types";
 import { detectAdversarial } from "@/lib/adversarial";
+import { readRequestTextLimited, RequestBodyTooLargeError } from "@/lib/requestBody";
+import { safeProviderLabel, safeProviderLabels } from "@/lib/providerHints";
 
 // Cap the conversation so a single request can't send an unbounded history
 // and drive up token usage (and cost) on the server fallback key.
@@ -18,10 +20,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Request body too large" }, { status: 413 });
   }
 
-  let body: { messages?: Message[]; apiKey?: string; entries?: unknown; mode?: ReflectionMode; corrections?: unknown };
+  let body: { messages?: Message[]; apiKey?: string; entries?: unknown; mode?: ReflectionMode };
   try {
-    body = await request.json();
-  } catch {
+    const rawBody = await readRequestTextLimited(request, MAX_BODY_BYTES);
+    body = JSON.parse(rawBody) as typeof body;
+  } catch (error) {
+    if (error instanceof RequestBodyTooLargeError) {
+      return NextResponse.json({ error: "Request body too large" }, { status: 413 });
+    }
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
@@ -75,8 +81,8 @@ export async function POST(request: Request) {
           if (typeof raw !== "object" || raw === null) return [];
           const e = raw as Record<string, unknown>;
           if (typeof e.id !== "string" || !e.id.trim()) return [];
-          const coreEmotion = typeof e.coreEmotion === "string" ? e.coreEmotion : null;
-          const triggers = Array.isArray(e.triggers) ? e.triggers.filter((t): t is string => typeof t === "string") : [];
+          const coreEmotion = safeProviderLabel(e.coreEmotion);
+          const triggers = safeProviderLabels(e.triggers, 3);
           return [{
             id: e.id.slice(0, 80),
             createdAt: new Date().toISOString(),
@@ -86,33 +92,14 @@ export async function POST(request: Request) {
             summary: coreEmotion || triggers.length ? {
               trace: { event: "", observations: [], assumptions: [], namedEmotion: coreEmotion ?? "", alternativeInterpretations: [], intendedOutcome: "", intendedAction: "", predictedOutcome: "", followUpAt: null, followUpNote: null },
               coreEmotion: coreEmotion ?? "",
-              underlyingTriggers: triggers.slice(0, 3),
+              underlyingTriggers: triggers,
               possibleBiases: [],
               otherPerspective: "", balancedAssessment: "", cautionFlags: [], suggestedNextSteps: [], hedgedDisclaimer: null,
             } : null,
           }];
         })
       : undefined;
-    const corrections = Array.isArray(body.corrections)
-      ? body.corrections.slice(0, 10).flatMap((raw): import("@/lib/corrections").Correction[] => {
-          if (typeof raw !== "object" || raw === null) return [];
-          const c = raw as Record<string, unknown>;
-          const kind = typeof c.kind === "string" && ["pattern", "assumption", "contradiction", "calibration", "unresolved"].includes(c.kind)
-            ? (c.kind as import("@/lib/corrections").CorrectionKind)
-            : "pattern";
-          return [{
-            key: String(c.key ?? "").slice(0, 180),
-            kind,
-            rejectedAt: String(c.rejectedAt ?? new Date().toISOString()),
-            reason: typeof c.reason === "string" ? String(c.reason).slice(0, 300) : undefined,
-            rejectedInterpretation: typeof c.rejectedInterpretation === "string" ? String(c.rejectedInterpretation).slice(0, 300) : undefined,
-            affectedFacts: Array.isArray(c.affectedFacts) ? c.affectedFacts.slice(0, 6).map((s) => String(s).slice(0, 120)) : undefined,
-            affectedPatterns: Array.isArray(c.affectedPatterns) ? c.affectedPatterns.slice(0, 6).map((s) => String(s).slice(0, 120)) : undefined,
-            replacementUnderstanding: typeof c.replacementUnderstanding === "string" ? String(c.replacementUnderstanding).slice(0, 300) : null,
-          }];
-        })
-      : undefined;
-    const result = await getNextReflectionStep(messages, body.apiKey, { entries: entryHints, mode, corrections });
+    const result = await getNextReflectionStep(messages, body.apiKey, { entries: entryHints, mode });
     return NextResponse.json(result);
   } catch (error) {
     // Contract failures (key handling, hedging rules, correction enforcement)

@@ -21,7 +21,7 @@ export default function ApiKeyBar({ apiKey, onChange }: Props) {
         className="w-full max-w-md rounded-lg border border-border bg-background px-2.5 py-1 text-sm outline-none transition-colors placeholder:text-muted/50 focus:border-accent focus:ring-1 focus:ring-accent/20"
       />
       <span className="hidden text-[10px] text-muted sm:inline">
-        NVIDIA (nvapi-) or OpenRouter (sk-or-) key · stored in this browser · sent only with each reflection request
+        NVIDIA (nvapi-) or OpenRouter (sk-or-) · stored at rest in this browser · transits Reflect only for each provider request
       </span>
     </div>
   );

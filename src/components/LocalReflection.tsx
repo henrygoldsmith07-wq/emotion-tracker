@@ -1,75 +1,260 @@
 "use client";
 
-import { useState } from "react";
-import type { AssumptionCheck, Entry, Message, ReflectionSummary } from "@/lib/types";
+import { useRef, useState } from "react";
+import type {
+  BiasFlag,
+  Entry,
+  LongitudinalReview,
+  Message,
+  PredictionOutcome,
+  PredictionRecord,
+  ReflectionSummary,
+} from "@/lib/types";
+import type { Correction } from "@/lib/corrections";
 import { dateAfterDays } from "@/lib/followUp";
+import { REFLECT_JOB_PIPELINE_LABEL } from "@/lib/reflectJob";
+import SummaryView from "./SummaryView";
 
 // LocalReflection — completely AI-free guided reflection.
-// The model is an enhancement, not a dependency: this walks the same
-// structured pipeline with static prompts and assembles a valid summary
-// locally. Nothing leaves the device, ever.
+// The richer trace remains intact internally, but the user-facing structure is
+// the product contract: event → assumptions → alternatives → action → follow-up.
+// Supporting fields (emotion, outcome, prediction) live inside those boxes
+// rather than appearing as extra top-level steps.
 
-const STEPS: { key: string; prompt: string; hint: string; multiline?: boolean; kind: "text" | "lines" | "date" }[] = [
-  { key: "event", prompt: "What happened?", hint: "One or two sentences, facts first.", kind: "text" },
-  { key: "observations", prompt: "What can you verify actually happened?", hint: "One verifiable fact per line — what was said or done.", multiline: true, kind: "lines" },
-  { key: "assumptions", prompt: "What are you assuming?", hint: "The inferences you're treating as fact. One per line — it's fine to write 'none'.", multiline: true, kind: "lines" },
-  { key: "namedEmotion", prompt: "What emotion best describes your reaction?", hint: "e.g. hurt, anxiety, anger, relief.", kind: "text" },
-  { key: "alternatives", prompt: "What's another plausible explanation?", hint: "A different reading of the same facts. One per line.", multiline: true, kind: "lines" },
-  { key: "intendedOutcome", prompt: "What outcome do you want?", hint: "What you actually want to happen.", kind: "text" },
-  { key: "intendedAction", prompt: "What action would help?", hint: "The single next step.", kind: "text" },
-  { key: "predictedOutcome", prompt: "What do you predict will happen?", hint: "This becomes the check-in anchor.", kind: "text" },
+type FieldKey =
+  | "observations"
+  | "assumptions"
+  | "namedEmotion"
+  | "alternatives"
+  | "intendedOutcome"
+  | "intendedAction"
+  | "predictedOutcome";
+
+interface FieldDef {
+  key: FieldKey;
+  prompt: string;
+  hint: string;
+  multiline?: boolean;
+}
+
+const FIELDS: FieldDef[] = [
+  { key: "observations", prompt: "What can you verify actually happened?", hint: "Facts only — what was said or done. One per line.", multiline: true },
+  { key: "namedEmotion", prompt: "What emotion best describes your reaction?", hint: "A short label is enough, e.g. hurt, anxiety, anger, relief." },
+  { key: "assumptions", prompt: "What are you assuming?", hint: "The inferences you're treating as fact. One per line — 'none' is okay.", multiline: true },
+  { key: "alternatives", prompt: "What's another plausible explanation?", hint: "A different reading of the same facts. One per line.", multiline: true },
+  { key: "intendedOutcome", prompt: "What outcome do you want?", hint: "What you actually want to happen." },
+  { key: "intendedAction", prompt: "What action would help?", hint: "Choose one concrete next step." },
+  { key: "predictedOutcome", prompt: "What do you predict will happen?", hint: "Make it observable enough to check later." },
 ];
 
-export default function LocalReflection({ entry, onAppendMessage, onComplete }: {
+const FIELD_BY_KEY = Object.fromEntries(FIELDS.map((field) => [field.key, field])) as Record<FieldKey, FieldDef>;
+const FOLLOW_UP_PROMPT = "When should you check back?";
+
+const BOXES: {
+  id: "event" | "assumptions" | "alternatives" | "action" | "follow-up";
+  title: string;
+  description: string;
+  fields: FieldKey[];
+}[] = [
+  {
+    id: "event",
+    title: "Event",
+    description: "Separate the situation you entered from what you can actually verify.",
+    fields: ["observations", "namedEmotion"],
+  },
+  {
+    id: "assumptions",
+    title: "Assumptions",
+    description: "Name the story or inference your mind added.",
+    fields: ["assumptions"],
+  },
+  {
+    id: "alternatives",
+    title: "Alternatives",
+    description: "Generate at least one other reading that also fits the facts.",
+    fields: ["alternatives"],
+  },
+  {
+    id: "action",
+    title: "Action",
+    description: "Choose what you want, one next move, and what you expect that move to produce.",
+    fields: ["intendedOutcome", "intendedAction", "predictedOutcome"],
+  },
+  {
+    id: "follow-up",
+    title: "Follow-up",
+    description: "Pick when you will compare the prediction with what actually happened.",
+    fields: [],
+  },
+];
+
+function restoreProgress(entry: Entry): { answers: Record<string, string>; box: number; followUpAt: string | null } {
+  const answers: Record<string, string> = {};
+  let followUpAt: string | null = null;
+
+  for (const message of entry.messages) {
+    if (message.role !== "user") continue;
+    let matchedField = false;
+    for (const field of FIELDS) {
+      const prefix = `${field.prompt}\n`;
+      if (!message.content.startsWith(prefix)) continue;
+      answers[field.key] = message.content.slice(prefix.length).trim();
+      matchedField = true;
+      break;
+    }
+    if (matchedField) continue;
+    const followUpPrefix = `${FOLLOW_UP_PROMPT}\n`;
+    if (message.content.startsWith(followUpPrefix)) {
+      const savedDate = message.content.slice(followUpPrefix.length).trim();
+      if (savedDate) followUpAt = savedDate;
+    }
+  }
+
+  const firstIncomplete = BOXES.findIndex((box) =>
+    box.fields.some((key) => !(answers[key] ?? "").trim()),
+  );
+  return {
+    answers,
+    box: firstIncomplete === -1 ? BOXES.length - 1 : firstIncomplete,
+    followUpAt,
+  };
+}
+
+export default function LocalReflection({
+  entry,
+  entries = [],
+  corrections = [],
+  onAppendMessage,
+  onComplete,
+  onUpdateFollowUp,
+  onSaveReview,
+  onSavePrediction,
+  onResolvePrediction,
+  calibrationFeedbackDisabled = false,
+  onClearReview,
+  onDismissPattern,
+}: {
   entry: Entry;
+  entries?: Entry[];
+  corrections?: Correction[];
   onAppendMessage: (id: string, message: Message) => void;
   onComplete: (id: string, summary: ReflectionSummary, generation?: import("@/lib/types").GenerationMetadata) => void;
+  onUpdateFollowUp?: (id: string, at: string | null, note: string | null) => void;
+  onSaveReview?: (id: string, patch: Partial<LongitudinalReview>) => void;
+  onSavePrediction?: (id: string, patch: Partial<Pick<PredictionRecord, "statement" | "confidence" | "direction" | "contextTag" | "targetOutcome" | "windowEndsAt" | "resolutionRule" | "studyArm">>) => void;
+  onResolvePrediction?: (id: string, outcome: PredictionOutcome, notes?: string | null) => void;
+  calibrationFeedbackDisabled?: boolean;
+  onClearReview?: (id: string) => void;
+  onDismissPattern?: (bias: BiasFlag) => void;
 }) {
-  const [step, setStep] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [followUpAt, setFollowUpAt] = useState(dateAfterDays(5));
+  const restored = restoreProgress(entry);
+  const [boxIndex, setBoxIndex] = useState(restored.box);
+  const [answers, setAnswers] = useState<Record<string, string>>(restored.answers);
+  const persistedAnswers = useRef<Record<string, string>>({ ...restored.answers });
+  const persistedFollowUp = useRef(restored.followUpAt ?? "");
+  const [followUpAt, setFollowUpAt] = useState(entry.summary?.trace.followUpAt ?? restored.followUpAt ?? dateAfterDays(entry.mode === "quick" ? 3 : 5));
 
-  const current = STEPS[step];
-  const value = answers[current.key] ?? "";
-  const canAdvance = current.kind === "date" || value.trim().length > 0;
+  if (entry.status === "complete" && entry.summary) {
+    return (
+      <div className="flex h-full flex-col">
+        <div className="flex-1 overflow-y-auto p-6">
+          <div className="mx-auto flex max-w-2xl flex-col gap-4">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Hand-written reflection</p>
+              <p className="mt-1 text-xs text-muted">Reflection complete · prediction ready for follow-up</p>
+            </div>
+            <div className="rounded-2xl border border-border bg-card p-6 shadow-sm animate-fade-in">
+              <SummaryView
+                summary={entry.summary}
+                longitudinalReview={entry.longitudinalReview ?? null}
+                prediction={entry.prediction ?? null}
+                corrections={corrections}
+                allEntries={entries}
+                withdrawnCount={entry.predictionHistory?.length ?? 0}
+                calibrationFeedbackDisabled={calibrationFeedbackDisabled}
+                onFollowUp={onUpdateFollowUp ? (at, note) => onUpdateFollowUp(entry.id, at, note) : undefined}
+                onSaveReview={onSaveReview ? (patch) => onSaveReview(entry.id, patch) : undefined}
+                onSavePrediction={onSavePrediction ? (patch) => onSavePrediction(entry.id, patch) : undefined}
+                onResolvePrediction={onResolvePrediction ? (outcome, notes) => onResolvePrediction(entry.id, outcome, notes) : undefined}
+                onClearReview={onClearReview ? () => onClearReview(entry.id) : undefined}
+                onDismissPattern={onDismissPattern}
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
-  function record(advance: boolean): void {
-    onAppendMessage(entry.id, { role: "user", content: `${current.prompt}\n${value.trim()}` });
-    if (advance) setStep((s) => s + 1);
+  const currentBox = BOXES[boxIndex];
+  const eventText = entry.messages[0]?.role === "user" ? entry.messages[0].content.trim() : entry.title;
+  const canAdvance = currentBox.id === "follow-up"
+    ? Boolean(followUpAt)
+    : currentBox.fields.every((key) => Boolean((answers[key] ?? "").trim()));
+
+  function persistField(key: FieldKey): void {
+    const value = (answers[key] ?? "").trim();
+    if (!value || persistedAnswers.current[key] === value) return;
+    persistedAnswers.current[key] = value;
+    const field = FIELD_BY_KEY[key];
+    onAppendMessage(entry.id, { role: "user", content: `${field.prompt}\n${value}` });
+  }
+
+  function persistFollowUp(): void {
+    if (!followUpAt || persistedFollowUp.current === followUpAt) return;
+    persistedFollowUp.current = followUpAt;
+    onAppendMessage(entry.id, { role: "user", content: `${FOLLOW_UP_PROMPT}\n${followUpAt}` });
+  }
+
+  function recordCurrentBox(): void {
+    for (const key of currentBox.fields) persistField(key);
+    if (currentBox.id === "follow-up") persistFollowUp();
+  }
+
+  function goNext(): void {
+    if (!canAdvance || boxIndex >= BOXES.length - 1) return;
+    recordCurrentBox();
+    setBoxIndex((index) => Math.min(index + 1, BOXES.length - 1));
   }
 
   function complete(): void {
+    if (!canAdvance) return;
+    recordCurrentBox();
+
     const now = new Date().toISOString();
     const lines = (k: string) => (answers[k] ?? "").split("\n").map((s) => s.trim()).filter(Boolean);
     const assumptions = lines("assumptions").filter((a) => !/^none$/i.test(a));
-    const checks: AssumptionCheck[] = assumptions.map((a) => ({
-      assumption: a,
-      falsifier: `Review at the follow-up date — if ${lines("observations")[0] ?? "the observable facts"} read differently than expected, this reading weakens.`,
+    const observations = lines("observations");
+    const checks = assumptions.map((assumption) => ({
+      assumption,
+      falsifier: `Review at the follow-up date — if ${observations[0] ?? "the observable facts"} read differently than expected, this reading weakens.`,
     }));
+
     const summary: ReflectionSummary = {
       trace: {
-        event: answers.event ?? "",
-        observations: lines("observations"),
+        event: eventText,
+        observations,
         assumptions,
         namedEmotion: (answers.namedEmotion ?? "").trim(),
         alternativeInterpretations: lines("alternatives"),
-        intendedOutcome: answers.intendedOutcome ?? "",
-        intendedAction: answers.intendedAction ?? "",
-        predictedOutcome: answers.predictedOutcome ?? "",
+        intendedOutcome: (answers.intendedOutcome ?? "").trim(),
+        intendedAction: (answers.intendedAction ?? "").trim(),
+        predictedOutcome: (answers.predictedOutcome ?? "").trim(),
         followUpAt,
         followUpNote: null,
         assumptionChecks: checks,
       },
       coreEmotion: (answers.namedEmotion ?? "").trim(),
       underlyingTriggers: [],
-      possibleBiases: [], // no AI inference offline — patterns surface later, locally
+      possibleBiases: [],
       otherPerspective: lines("alternatives")[0] ?? "",
       balancedAssessment: "Recorded without AI interpretation. At the follow-up, compare your prediction with what actually happened — that comparison is where insight comes from.",
       cautionFlags: [],
-      suggestedNextSteps: [answers.intendedAction ?? ""].filter(Boolean),
+      suggestedNextSteps: [(answers.intendedAction ?? "").trim()].filter(Boolean),
       hedgedDisclaimer: null,
       overallConfidence: null,
     };
+
     onComplete(
       entry.id,
       summary,
@@ -81,32 +266,93 @@ export default function LocalReflection({ entry, onAppendMessage, onComplete }: 
     <div className="flex h-full flex-col">
       <div className="flex-1 overflow-y-auto p-6">
         <div className="mx-auto flex max-w-2xl flex-col gap-4">
-          <div className="rounded-2xl border border-border bg-card px-5 py-4 self-start max-w-[90%]">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-accent">Offline guided reflection · step {step + 1} of {STEPS.length}</p>
-            <p className="mt-2 text-base font-medium">{current.prompt}</p>
-            <p className="mt-1 text-xs text-muted">{current.hint}</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">{entry.mode === "quick" ? "Quick" : "Full"} hand-written reflection</p>
+              <p className="mt-1 text-xs text-muted">{REFLECT_JOB_PIPELINE_LABEL}</p>
+            </div>
+            <span className="rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-muted">Box {boxIndex + 1} of {BOXES.length}</span>
           </div>
-          <textarea
-            aria-label={current.prompt}
-            autoFocus
-            rows={current.multiline ? 4 : 2}
-            value={value}
-            onChange={(e) => setAnswers((a) => ({ ...a, [current.key]: e.target.value }))}
-            onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && canAdvance) { record(step < STEPS.length - 1); } }}
-            className="self-end w-full max-w-[85%] resize-none rounded-2xl border border-border bg-card px-4 py-3 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
-          />
-          {step === STEPS.length - 1 && (
-            <label className="self-end flex items-center gap-2 text-xs text-muted">
-              Ask me again on
-              <input type="date" value={followUpAt} min={dateAfterDays(1)} onChange={(e) => setFollowUpAt(e.target.value)} className="rounded-lg border border-border bg-card px-2 py-1" />
-            </label>
-          )}
-          <div className="self-end flex gap-2">
-            {step > 0 && <button type="button" onClick={() => setStep((s) => s - 1)} className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-card-hover">Back</button>}
-            {step < STEPS.length - 1 ? (
-              <button type="button" disabled={!canAdvance} onClick={() => record(true)} className="rounded-xl bg-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-40">Next →</button>
+
+          <div className="rounded-xl border border-border bg-card/60 px-4 py-3 text-xs text-muted">
+            <span className="font-medium text-foreground">Situation:</span> {eventText}
+          </div>
+
+          <section className="rounded-2xl border border-border bg-card p-5" aria-labelledby={`local-box-${currentBox.id}`}>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-accent">Box {boxIndex + 1} · {currentBox.title}</p>
+            <h1 id={`local-box-${currentBox.id}`} className="mt-1 text-lg font-semibold">{currentBox.title}</h1>
+            <p className="mt-1 text-xs leading-relaxed text-muted">{currentBox.description}</p>
+            {entry.mode === "quick" && currentBox.id !== "follow-up" && (
+              <p className="mt-2 text-[11px] text-muted">Quick mode: one short line per field is enough.</p>
+            )}
+
+            {currentBox.id === "follow-up" ? (
+              <div className="mt-5 rounded-xl border border-border bg-background p-4">
+                <label className="flex flex-col gap-2 text-sm font-medium">
+                  When should you check what actually happened?
+                  <input
+                    aria-label="Follow-up date"
+                    type="date"
+                    value={followUpAt}
+                    min={dateAfterDays(1)}
+                    onChange={(e) => setFollowUpAt(e.target.value)}
+                    onBlur={persistFollowUp}
+                    className="w-fit rounded-lg border border-border bg-card px-3 py-2 text-sm font-normal outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
+                  />
+                </label>
+                <p className="mt-2 text-xs text-muted">This anchors the prediction to a real check-in. Follow-up reminders are the only notification Reflect uses.</p>
+              </div>
             ) : (
-              <button type="button" disabled={!canAdvance} onClick={() => { record(false); complete(); }} className="rounded-xl bg-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-40">Complete reflection ✓</button>
+              <div className="mt-5 flex flex-col gap-4">
+                {currentBox.fields.map((key, fieldIndex) => {
+                  const field = FIELD_BY_KEY[key];
+                  return (
+                    <label key={key} className="flex flex-col gap-1.5">
+                      <span className="text-sm font-medium">{field.prompt}</span>
+                      <span className="text-xs text-muted">{field.hint}</span>
+                      <textarea
+                        aria-label={field.prompt}
+                        autoFocus={fieldIndex === 0}
+                        rows={entry.mode === "quick" ? (field.multiline ? 2 : 1) : (field.multiline ? 4 : 2)}
+                        value={answers[key] ?? ""}
+                        onChange={(e) => setAnswers((current) => ({ ...current, [key]: e.target.value }))}
+                        onBlur={() => persistField(key)}
+                        className="resize-none rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
+                      />
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              disabled={boxIndex === 0}
+              onClick={() => { recordCurrentBox(); setBoxIndex((index) => Math.max(0, index - 1)); }}
+              className="rounded-lg border border-border px-3 py-2 text-xs font-medium hover:bg-card-hover disabled:invisible"
+            >
+              ← Back
+            </button>
+            {boxIndex < BOXES.length - 1 ? (
+              <button
+                type="button"
+                disabled={!canAdvance}
+                onClick={goNext}
+                className="rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-white disabled:opacity-40"
+              >
+                Next box →
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={!canAdvance}
+                onClick={complete}
+                className="rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-white disabled:opacity-40"
+              >
+                Complete reflection ✓
+              </button>
             )}
           </div>
         </div>

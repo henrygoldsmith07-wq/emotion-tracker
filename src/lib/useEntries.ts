@@ -1,7 +1,20 @@
 import type { Entry, LongitudinalReview, Message, PredictionDirection, PredictionOutcome, PredictionRecord, ReflectionMode, ReflectionSummary } from "./types";
 import { SCORING_VERSION } from "./predictionScoring";
+import { canResolvePrediction, canSupersedePrediction, isFuturePredictionWindow } from "./predictionPolicy";
 
 type SetEntries = (value: Entry[] | ((current: Entry[]) => Entry[])) => void;
+
+export const MAX_CONTINUOUS_REFLECTION_MS = 2 * 60 * 60 * 1000;
+
+/** Wall-clock completion time is only meaningful for a continuous session.
+ * If a reflection was left open and resumed much later, omit the sample rather
+ * than claiming the idle gap was time spent reflecting. */
+export function reflectionDurationMs(createdAt: string, completedAtMs = Date.now()): number | undefined {
+  const startedAtMs = Date.parse(createdAt);
+  const elapsed = completedAtMs - startedAtMs;
+  if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed > MAX_CONTINUOUS_REFLECTION_MS) return undefined;
+  return elapsed;
+}
 
 function newId(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -38,13 +51,12 @@ export function useEntries(entries: Entry[], setEntries: SetEntries) {
     setEntries((current) =>
       current.map((e) => {
         if (e.id !== id) return e;
-        // Wall-clock reflection time, for longitudinal time-per-reflection metrics.
-        const durationMs = Date.now() - Date.parse(e.createdAt);
+        const durationMs = reflectionDurationMs(e.createdAt);
         return {
           ...e,
           summary,
           status: "complete" as const,
-          durationMs: Number.isFinite(durationMs) && durationMs >= 0 ? durationMs : undefined,
+          durationMs,
           generation: generation ?? e.generation,
         };
       }),
@@ -66,10 +78,6 @@ export function useEntries(entries: Entry[], setEntries: SetEntries) {
     );
   }
 
-  function parseDay(s: string | null | undefined): number {
-    const t = s ? new Date(s).getTime() : NaN;
-    return Number.isNaN(t) ? Infinity : t; // no window ⇒ treated as far future, never "matured"
-  }
 
   /**
    * Lock a forecast, or supersede one. Immutability rules (deliberate):
@@ -114,12 +122,12 @@ export function useEntries(entries: Entry[], setEntries: SetEntries) {
             studyArm: patch.studyArm ?? null,
           };
           if (!next.statement || !next.targetOutcome) return e; // a lock without content is not a lock
+          if (!isFuturePredictionWindow(next.windowEndsAt)) return e; // prospective forecasts need a real future horizon
           return { ...e, prediction: next };
         }
 
         // ── immutability guards ──
-        if (cur.resolvedAt) return e;
-        if (parseDay(cur.windowEndsAt) <= Date.now()) return e;
+        if (!canSupersedePrediction(cur)) return e;
 
         // ── CHANGE OF MIND → new record, old one preserved & withdrawn ──
         const statement = (patch.statement ?? cur.statement).trim();
@@ -143,6 +151,7 @@ export function useEntries(entries: Entry[], setEntries: SetEntries) {
           withdrawnAt: null,
           scoringVersion: SCORING_VERSION,
         };
+        if (!isFuturePredictionWindow(next.windowEndsAt)) return e;
         const history = [...(e.predictionHistory ?? []), withdrawn];
         return { ...e, prediction: next, predictionHistory: history };
       }),
@@ -157,7 +166,7 @@ export function useEntries(entries: Entry[], setEntries: SetEntries) {
   function resolvePrediction(id: string, result: { outcome: PredictionOutcome; notes?: string | null }) {
     setEntries((current) =>
       current.map((e) => {
-        if (e.id !== id || !e.prediction || e.prediction.resolvedAt) return e;
+        if (e.id !== id || !e.prediction || !canResolvePrediction(e.prediction)) return e;
         return {
           ...e,
           prediction: {
@@ -198,9 +207,15 @@ export function useEntries(entries: Entry[], setEntries: SetEntries) {
     setEntries((current) => current.map((e) => (e.id === id ? { ...e, longitudinalReview: null } : e)));
   }
 
+  function continueByHand(id: string) {
+    setEntries((current) =>
+      current.map((e) => (e.id === id ? { ...e, reflectionEngine: "local" as const } : e)),
+    );
+  }
+
   function deleteEntry(id: string) {
     setEntries((current) => current.filter((e) => e.id !== id));
   }
 
-  return { startEntry, appendMessage, completeEntry, updateFollowUp, savePrediction, resolvePrediction, updateLongitudinalReview, clearLongitudinalReview, deleteEntry };
+  return { startEntry, appendMessage, completeEntry, updateFollowUp, savePrediction, resolvePrediction, updateLongitudinalReview, clearLongitudinalReview, continueByHand, deleteEntry };
 }

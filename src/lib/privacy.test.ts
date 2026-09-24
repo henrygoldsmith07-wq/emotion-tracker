@@ -43,6 +43,11 @@ describe("whatLeavesDevice", () => {
     expect(fields.length).toBe(2);
     expect(fields[1]).toMatch(/no event text, no assumptions/i);
   });
+  it("discloses browser API-key transit when BYOK is active", () => {
+    const fields = whatLeavesDevice(entry(), { usingBrowserApiKey: true });
+    expect(fields.some((field) => /API key/i.test(field))).toBe(true);
+    expect(fields.some((field) => /server/i.test(field))).toBe(true);
+  });
   it("local-only session (no messages) sends nothing", () => {
     const e = entry({ messages: [] });
     expect(whatLeavesDevice(e)).toEqual(["Nothing — local-only mode, no API call."]);

@@ -9,6 +9,7 @@ import type { StorageLike } from "./modelRouter";
 
 const KEY = "reflectModelQuality.v1";
 let warned = false;
+let latencySeq = 0;
 
 function env(name: string): string | undefined {
   try {
@@ -25,23 +26,37 @@ function configured(): boolean {
 const memory = new Map<string, string>();
 let hydrated = false;
 
-/** Execute Redis REST command(s). Multi-command batches use the /pipeline
- *  endpoint and return results in order; single commands return one result. */
-async function exec(commands: (string | number)[][]): Promise<unknown[]> {
-  const url = `${env("UPSTASH_REDIS_REST_URL")!.replace(/\/$/, "")}${commands.length > 1 ? "/pipeline" : ""}`;
+export function redisRestShape(
+  commands: (string | number)[][],
+  atomic = false,
+): { suffix: "" | "/pipeline" | "/multi-exec"; body: (string | number)[] | (string | number)[][] } {
+  if (commands.length === 0) throw new Error("at least one Redis command is required");
+  if (commands.length === 1) return { suffix: "", body: commands[0]! };
+  return {
+    suffix: atomic ? "/multi-exec" : "/pipeline",
+    body: commands,
+  };
+}
+
+/** Execute Redis REST command(s). Single commands use the base endpoint with
+ * a 1-D command body; batches use pipeline or atomic multi-exec explicitly. */
+async function exec(commands: (string | number)[][], opts: { atomic?: boolean } = {}): Promise<unknown[]> {
+  const shape = redisRestShape(commands, opts.atomic ?? false);
+  const url = `${env("UPSTASH_REDIS_REST_URL")!.replace(/\/$/, "")}${shape.suffix}`;
   const token = env("UPSTASH_REDIS_REST_TOKEN")!;
   const res = await fetch(url, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify(commands),
+    body: JSON.stringify(shape.body),
     signal: AbortSignal.timeout(5000),
   });
   if (!res.ok) throw new Error(`upstash ${res.status}`);
   const data = (await res.json()) as { result?: unknown } | { result?: unknown }[];
   if (commands.length > 1) {
-    if (!Array.isArray(data)) throw new Error("upstash pipeline returned non-array");
+    if (!Array.isArray(data)) throw new Error("upstash batch returned non-array");
     return data.map((d) => (d as { result?: unknown })?.result ?? null);
   }
+  if (Array.isArray(data)) throw new Error("upstash single command returned array");
   return [(data as { result?: unknown })?.result ?? null];
 }
 
@@ -73,9 +88,14 @@ export async function durableRecordAttempt(provider: string, model: string, atte
     case "unknown": cmds.push(["INCR", `${base}:unknownFailures`]); break;
   }
   if (typeof attempt.latencyMs === "number" && Number.isFinite(attempt.latencyMs)) {
-    cmds.push(["ZADD", `${base}:lat`, Date.now(), String(attempt.latencyMs)]);
+    const at = Date.now();
+    const member = `${at}:${latencySeq++}:${Math.round(attempt.latencyMs)}`;
+    cmds.push(["ZADD", `${base}:lat`, at, member]);
+    // Keep only the newest 100 samples by timestamp. Older deployments stored
+    // raw latency values as members; the reader below remains compatible.
+    cmds.push(["ZREMRANGEBYRANK", `${base}:lat`, 0, -101]);
   }
-  await exec(cmds);
+  await exec(cmds, { atomic: true });
 }
 
 /** Atomic validation-failure counter (post-parse contract rejects). */
@@ -91,8 +111,8 @@ function p50(sorted: number[]): number | null {
 export async function durableReadAllModels(): Promise<{ model: string; attempts: number; successes: number; failures: Record<string, number>; p50LatencyMs: number | null }[]> {
   if (!configured()) return [];
   await ensureHydrated();
-  const index = (await exec([["SMEMBERS", "quality:index"]])) as unknown as string[] | null;
-  const ids = Array.isArray(index) ? index : [];
+  const [indexRaw] = await exec([["SMEMBERS", "quality:index"]]);
+  const ids = Array.isArray(indexRaw) ? indexRaw.filter((id): id is string => typeof id === "string") : [];
   const out: { model: string; attempts: number; successes: number; failures: Record<string, number>; p50LatencyMs: number | null }[] = [];
   for (const id of ids) {
     const base = `quality:${id}`;
@@ -109,8 +129,15 @@ export async function durableReadAllModels(): Promise<{ model: string; attempts:
     ])) as unknown[] | null;
     if (!res) continue;
     const num = (i: number) => Number(res[i] ?? 0) || 0;
-    const latRaw = (res[15] as unknown as string[] | null) ?? [];
-    const lat = latRaw.map(Number).sort((a, b) => a - b);
+    const latRaw = Array.isArray(res[15]) ? (res[15] as unknown[]) : [];
+    const lat = latRaw
+      .flatMap((value) => {
+        if (typeof value !== "string" && typeof value !== "number") return [];
+        const text = String(value);
+        const encoded = Number(text.split(":").at(-1));
+        return Number.isFinite(encoded) ? [encoded] : [];
+      })
+      .sort((a, b) => a - b);
     out.push({
       model: id,
       attempts: num(0),
@@ -130,7 +157,7 @@ export async function durableReadAllModels(): Promise<{ model: string; attempts:
 export async function durableRateLimit(key: string, limit: number, windowMs: number): Promise<{ ok: boolean; remaining: number; retryAfterSeconds: number }> {
   const bucket = Math.floor(Date.now() / windowMs);
   const k = `rl:${key}:${bucket}`;
-  const res = await exec([["INCR", k], ["PEXPIRE", k, windowMs]]) as unknown[] | null;
+  const res = await exec([["INCR", k], ["PEXPIRE", k, windowMs]], { atomic: true }) as unknown[] | null;
   const count = Number(Array.isArray(res) ? res[0] : res ?? 1);
   return { ok: count <= limit, remaining: Math.max(0, limit - count), retryAfterSeconds: count > limit ? Math.ceil((windowMs - (Date.now() % windowMs)) / 1000) : 0 };
 }
@@ -144,12 +171,10 @@ export function ensureHydrated(): Promise<void> {
     .then((results) => {
       const raw = results[0];
       if (!raw || typeof raw !== "string") return;
-      try {
-        const entries = Object.entries(JSON.parse(raw) as Record<string, string>);
-        for (const [k, v] of entries) memory.set(k, v);
-      } catch {
-        /* corrupt remote — keep local view */
-      }
+      // StorageLike expects the whole serialized QualityStore under KEY.
+      // Earlier code incorrectly exploded its JSON fields into memory keys
+      // ("version", "providers"), so loadQualityStore could never see it.
+      memory.set(KEY, raw);
     })
     .catch(() => {
       hydrated = false; // retry next attempt
@@ -163,7 +188,7 @@ export const serverStorage: StorageLike = {
   setItem(key, value) {
     memory.set(key, value);
     if (configured()) {
-      void exec([["SET", KEY, value]]).catch(() => {
+      void exec([["SET", key, value]]).catch(() => {
         if (!warned) {
           warned = true;
           console.warn("[provider-metrics] durable write failed — stats stay instance-local");

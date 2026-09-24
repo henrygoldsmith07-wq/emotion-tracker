@@ -84,12 +84,16 @@ export function buildEvalDataset(entries: Entry[], opts: { max?: number; minConf
     if (!s) continue;
     const confidence = entryConfidence(e);
     const assistantTurns = e.messages.filter((m) => m.role === "assistant").length;
+    const anonymousId = `ev-${hash(e.id).toString(36)}`;
     items.push({
-      itemId: `ev-${hash(e.id).toString(36)}`,
-      interpretationId: e.id,
+      itemId: anonymousId,
+      // External-review joins use only the pseudonymous evaluation id. Keeping
+      // the raw journal entry id here would make an "anonymised" corpus
+      // linkable straight back to the user's local journal.
+      interpretationId: anonymousId,
       createdAt: e.createdAt,
       anonymized: anonymizeInterpretation({
-        id: e.id,
+        id: anonymousId,
         coreEmotion: s.coreEmotion ?? null,
         observations: s.trace.observations,
         assumptions: s.trace.assumptions,
@@ -150,14 +154,18 @@ export interface ReviewerItem {
 export function buildReviewerItems(entries: Entry[], now: Date = new Date()): ReviewerItem[] {
   const names = new Map<string, string>();
   void now;
-  return entries.map((e) => {
-    const t = e.summary!.trace;
-    return {
+  // Raw journal collections also contain in-progress/legacy rows. Reviewer
+  // packet generation must skip entries without a completed structured summary
+  // rather than crashing on a non-null assertion.
+  return entries.flatMap((e) => {
+    const t = e.summary?.trace;
+    if (!t) return [];
+    return [{
       itemId: `ev-${hash(e.id).toString(36)}`,
       evidence: t.observations.map((o) => pseudonymize(o, names)),
-      claims: [...t.assumptions, ...t.alternativeInterpretations].map((c) => pseudonymize(c, names)),
+      claims: [...t.assumptions, ...t.alternativeInterpretations].map((claim) => pseudonymize(claim, names)),
       question: "How well is each claim supported by the evidence?",
-    };
+    }];
   });
 }
 export type ReviewerId = string;
@@ -169,12 +177,16 @@ export function assignReviewers(
   reviewers: ReviewerId[],
   opts: { reviewsPerItem?: number } = {},
 ): Map<ReviewerId, EvalItem[]> {
-  const per = Math.min(Math.max(2, opts.reviewsPerItem ?? 2), reviewers.length);
-  const packs = new Map<ReviewerId, EvalItem[]>(reviewers.map((r) => [r, []]));
+  const uniqueReviewers = [...new Set(reviewers.map((reviewer) => reviewer.trim()).filter(Boolean))];
+  if (uniqueReviewers.length < 2) {
+    throw new Error("At least two distinct reviewers are required for blinded double review.");
+  }
+  const per = Math.min(Math.max(2, opts.reviewsPerItem ?? 2), uniqueReviewers.length);
+  const packs = new Map<ReviewerId, EvalItem[]>(uniqueReviewers.map((r) => [r, []]));
   for (const item of items) {
-    const start = hash(item.interpretationId) % reviewers.length;
+    const start = hash(item.interpretationId) % uniqueReviewers.length;
     for (let k = 0; k < per; k++) {
-      const reviewer = reviewers[(start + k) % reviewers.length];
+      const reviewer = uniqueReviewers[(start + k) % uniqueReviewers.length]!;
       packs.get(reviewer)!.push(item);
     }
   }
@@ -248,7 +260,34 @@ function segmentRows(
 /** Full report over ingested reviewer records + the dataset's provenance. */
 export function evaluateStudy(items: EvalItem[], records: HumanReviewRecord[]): EvaluationReport {
   const itemsById = new Map(items.map((i) => [i.interpretationId, i]));
-  const groups = groupByInterpretation(records);
+  // v1 reviewer corpora used raw entry ids as interpretationId. Normalize
+  // those locally to the new pseudonymous id so existing real reviews remain
+  // usable without re-exporting raw journal identifiers.
+  const normalizedRecords = records.map((record) => {
+    const directItem = itemsById.get(record.interpretationId);
+    const anonymousId = directItem
+      ? record.interpretationId
+      : `ev-${hash(record.interpretationId).toString(36)}`;
+    const item = directItem ?? itemsById.get(anonymousId);
+    if (!item) return record;
+
+    // Reviewer-facing packets intentionally hide model confidence. Reattach it
+    // only inside the local evaluation step, after labels are back, so the
+    // reviewer cannot anchor on the model's own certainty.
+    const confidence = record.confidence ?? item.anonymized.confidence ?? null;
+    return {
+      ...record,
+      interpretationId: anonymousId,
+      confidence,
+      confidenceBand: bandFor(confidence),
+      anonymizedInterpretation: {
+        ...record.anonymizedInterpretation,
+        id: anonymousId,
+        confidence,
+      },
+    };
+  });
+  const groups = groupByInterpretation(normalizedRecords);
   let doubleReviewed = 0;
   let adjudicated = 0;
   for (const [, g] of groups) {
@@ -260,7 +299,7 @@ export function evaluateStudy(items: EvalItem[], records: HumanReviewRecord[]): 
   const { resolved } = (function () {
     // inline resolution reusing reviewAgreement-compatible semantics via
     // humanReview exports keeps one source of truth for conflict handling
-    return { resolved: resolveInline(records) };
+    return { resolved: resolveInline(normalizedRecords) };
   })();
 
   const scored = resolved.filter((r) => r.humanSupport !== "insufficient");
@@ -279,7 +318,7 @@ export function evaluateStudy(items: EvalItem[], records: HumanReviewRecord[]): 
     rate: total ? (labelCounts.get(label) ?? 0) / total : null,
   }));
 
-  const reliability = interRaterReliability(records);
+  const reliability = interRaterReliability(normalizedRecords);
   const quality = interpretationQuality(resolved);
   const attribution = evidenceAttribution(resolved);
   // Calibration is per INTERPRETATION (adjudicated/consensus support vs the
@@ -322,8 +361,10 @@ export function pendingPacketRecords(items: EvalItem[], reviewer: ReviewerId): H
   return items.map((item) =>
     createReviewRecord({
       interpretationId: item.interpretationId,
-      anonymizedInterpretation: item.anonymized,
-      confidence: item.anonymized.confidence,
+      // Blind the reviewer to the model's confidence. evaluateStudy() restores
+      // it locally from the retained EvalItem only after reviewer labels return.
+      anonymizedInterpretation: { ...item.anonymized, confidence: null },
+      confidence: null,
       labels: [],
       reviewer,
       reviewedAt: null,

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import type { Entry } from "@/lib/types";
+import type { Correction } from "@/lib/corrections";
 import ApiKeyBar from "./ApiKeyBar";
 import PrivacyBar from "./PrivacyBar";
 import {
@@ -21,7 +22,25 @@ async function downloadStudyData(events: import("@/lib/outcomeStudy").OutcomeStu
   );
 }
 
-export default function SettingsView({ entries, setEntries, apiKey, setApiKey }: { entries: Entry[]; setEntries: Dispatch<SetStateAction<Entry[]>>; apiKey: string; setApiKey: (value: string) => void }) {
+export default function SettingsView({
+  entries,
+  setEntries,
+  corrections,
+  setCorrections,
+  apiKey,
+  setApiKey,
+  localOnly,
+  setLocalOnly,
+}: {
+  entries: Entry[];
+  setEntries: Dispatch<SetStateAction<Entry[]>>;
+  corrections: Correction[];
+  setCorrections: Dispatch<SetStateAction<Correction[]>>;
+  apiKey: string;
+  setApiKey: (value: string) => void;
+  localOnly: boolean;
+  setLocalOnly: (value: boolean) => void;
+}) {
   const [studyOn, setStudyOn] = useState(false);
   const [, refreshMetrics] = useState(0);
   const [retentionDays, setRetentionDaysState] = useState(0);
@@ -67,11 +86,11 @@ export default function SettingsView({ entries, setEntries, apiKey, setApiKey }:
       <div className="mt-8 flex flex-col gap-5">
         <section className="rounded-2xl border border-border bg-card p-4" aria-labelledby="connection-title">
           <h2 id="connection-title" className="text-sm font-semibold">AI connection</h2>
-          <p className="mt-1 text-xs text-muted">Your key stays in this browser and is only used when you send a guided reflection step.</p>
+          <p className="mt-1 text-xs text-muted">Your key is stored only in this browser. When you send a guided AI step, it is sent to the Reflect server for that request and forwarded to the selected provider; Reflect does not persist it server-side.</p>
           <div className="mt-3"><ApiKeyBar apiKey={apiKey} onChange={setApiKey} /></div>
         </section>
 
-        <PrivacyBar entries={entries} setEntries={setEntries} />
+        <PrivacyBar entries={entries} setEntries={setEntries} corrections={corrections} setCorrections={setCorrections} localOnly={localOnly} setLocalOnly={setLocalOnly} />
 
         <section className="rounded-2xl border border-border bg-card p-4" aria-labelledby="retention-title">
           <h2 id="retention-title" className="text-sm font-semibold">Data retention</h2>

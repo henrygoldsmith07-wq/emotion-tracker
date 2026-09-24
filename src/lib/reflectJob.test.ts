@@ -6,6 +6,7 @@ import {
   FIRST_RUN_COPY,
   HANDWRITTEN_THRESHOLD,
   handwrittenCount,
+  isCompletedHandwrittenEntry,
   aiUnlocked,
   remainingForUnlock,
   aiLockedCopy,
@@ -22,8 +23,9 @@ function handEntry(id: string, content = "what happened by hand"): Entry {
     createdAt: new Date().toISOString(),
     title: content.slice(0, 30),
     messages: [{ role: "user", content }],
-    status: "in_progress",
+    status: "complete",
     summary: null,
+    reflectionEngine: "local",
   };
 }
 
@@ -57,7 +59,7 @@ describe("ReflectJob contract", () => {
     expect(FIRST_RUN_COPY).toBe("this is a notebook, not a clinician.");
   });
 
-  it("keeps AI off until three hand-written entries", () => {
+  it("keeps AI off until three completed hand-written entries", () => {
     expect(HANDWRITTEN_THRESHOLD).toBe(3);
     expect(aiUnlocked([])).toBe(false);
     expect(aiUnlocked([handEntry("1"), handEntry("2")])).toBe(false);
@@ -66,9 +68,72 @@ describe("ReflectJob contract", () => {
     expect(remainingForUnlock([handEntry("1"), handEntry("2"), handEntry("3"), handEntry("4")])).toBe(0);
   });
 
-  it("counts only entries the user actually wrote", () => {
+  it("never counts conflicting AI provenance as hand-written", () => {
+    const conflicted: Entry = {
+      ...handEntry("conflicted"),
+      reflectionEngine: "local",
+      generation: {
+        engine: "ai",
+        provider: "openrouter",
+        model: "model",
+        promptVersion: "v1",
+        schemaVersion: 1,
+        startedAt: "2026-01-01T00:00:00.000Z",
+        completedAt: "2026-01-01T00:00:01.000Z",
+        attempts: 1,
+        latencyMs: 100,
+      },
+    };
+    expect(isCompletedHandwrittenEntry(conflicted)).toBe(false);
+  });
+
+  it("does not let incomplete or AI-assisted entries satisfy the hand-written gate", () => {
+    const incomplete = { ...handEntry("incomplete"), status: "in_progress" as const };
+    const aiEntry = {
+      ...handEntry("ai"),
+      reflectionEngine: "ai" as const,
+      messages: [
+        { role: "user" as const, content: "I typed the situation" },
+        { role: "assistant" as const, content: "AI question" },
+      ],
+    };
+    expect(isCompletedHandwrittenEntry(incomplete)).toBe(false);
+    expect(isCompletedHandwrittenEntry(aiEntry)).toBe(false);
+    expect(handwrittenCount([handEntry("1"), incomplete, aiEntry])).toBe(1);
+  });
+
+  it("does not count an AI-assisted entry that later switches to local", () => {
+    const switched: Entry = {
+      ...handEntry("switched"),
+      reflectionEngine: "local",
+      messages: [
+        { role: "user", content: "Initial situation" },
+        { role: "assistant", content: "One AI question" },
+        { role: "user", content: "Then I finished locally" },
+      ],
+      generation: {
+        engine: "local",
+        provider: null,
+        model: null,
+        promptVersion: null,
+        schemaVersion: 1,
+        startedAt: "2026-01-01T00:00:00.000Z",
+        completedAt: "2026-01-01T00:05:00.000Z",
+        attempts: 1,
+        latencyMs: null,
+      },
+    };
+    expect(isCompletedHandwrittenEntry(switched)).toBe(false);
+  });
+
+  it("keeps legacy completed hand-written rows compatible", () => {
+    const legacy = { ...handEntry("legacy"), reflectionEngine: undefined, generation: undefined };
+    expect(isCompletedHandwrittenEntry(legacy)).toBe(true);
+    expect(handwrittenCount([legacy])).toBe(1);
+  });
+
+  it("rejects empty completed rows", () => {
     expect(handwrittenCount([handEntry("1", "   "), { ...handEntry("2"), messages: [] }])).toBe(0);
-    expect(handwrittenCount([handEntry("1"), handEntry("2", "second")])).toBe(2);
   });
 
   it("explains the lock with a remaining count", () => {

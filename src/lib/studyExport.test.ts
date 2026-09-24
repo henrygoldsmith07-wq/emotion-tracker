@@ -121,6 +121,28 @@ describe("studyReportForUser", () => {
     expect(report.totals.actionFollowThroughRate).toBeCloseTo(0.333, 2);
   });
 
+  it("does not count future follow-ups as already due", () => {
+    const future = new Date(Date.parse(START) + 30 * DAY).toISOString();
+    const report = studyReportForUser(
+      "future-follow-up",
+      [entry({ dayOffset: 0, followUpAt: future })],
+      [],
+      { now: new Date(Date.parse(START) + 10 * DAY) },
+    )!;
+    expect(report.bins[0]!.followUpsDue).toBe(0);
+    expect(report.totals.followUpCompletionRate).toBeNull();
+  });
+
+  it("resolves relative follow-up labels against the reflection start", () => {
+    const report = studyReportForUser(
+      "relative-follow-up",
+      [entry({ dayOffset: 0, followUpAt: "tomorrow" })],
+      [],
+      { now: new Date(Date.parse(START) + 2 * DAY) },
+    )!;
+    expect(report.bins[0]!.followUpsDue).toBe(1);
+  });
+
   it("computes quick vs full split and confidence accuracy per bin", () => {
     const entries = [
       entry({ dayOffset: 0, mode: "quick", verdict: "supported", confidence: 0.9, durationMs: 30_000 }),
@@ -160,6 +182,20 @@ describe("studyReportForUser", () => {
     expect(row.bins[0]!.correctionsMade).toBe(1);
     // The correction said "stop asserting X"; the next review confirmed X held.
     expect(row.bins[0]!.correctionsResurfacingIncorrectly).toBe(1);
+  });
+
+  it("extends the activity timeline through late reviews and corrections", () => {
+    const lateCorrectionAt = new Date(Date.parse(START) + 24 * DAY).toISOString();
+    const report = studyReportForUser(
+      "late-activity",
+      [entry({ dayOffset: 0, verdict: "supported", reviewDayOffset: 19 })],
+      [{ key: "late-correction", kind: "assumption", rejectedAt: lateCorrectionAt }],
+      { binDays: 7 },
+    )!;
+    expect(report.lastActivityAt).toBe(lateCorrectionAt);
+    expect(report.bins).toHaveLength(4);
+    expect(report.bins[2]!.reviewedWithVerdict).toBe(1);
+    expect(report.bins[3]!.correctionsMade).toBe(1);
   });
 
   it("returns null for a user with no entries and keeps bins aligned in cohorts", () => {

@@ -181,8 +181,9 @@ export interface Entry {
   status: "in_progress" | "complete";
   // Existing entries default to full mode when this field is absent.
   mode?: ReflectionMode;
-  // Wall-clock time from reflection start to completion, when the UI tracks it.
-  // Absent on legacy entries; time-per-reflection metrics treat null as missing.
+  // Wall-clock time for a continuous reflection session. Long abandoned/resumed
+  // sessions are deliberately left undefined so idle time is not reported as
+  // "time per reflection". Absent on legacy entries too.
   durationMs?: number;
   // Full longitudinal loop — filled after followUpAt, separate from the original trace
   longitudinalReview?: LongitudinalReview | null;

@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { BiasFlag, Entry, LongitudinalReview, Message, PredictionOutcome, PredictionRecord, ReflectionSummary } from "@/lib/types";
-import type { Correction } from "@/lib/corrections";
+import { patternKey, violatesCorrection, type Correction } from "@/lib/corrections";
 import { logOutcomeStudyEvent } from "@/lib/outcomeStudy";
 import { buildProviderContext } from "@/lib/memory";
 import { containsSensitiveData } from "@/lib/adversarial";
+import { isLocalOnlyEnabled } from "@/lib/localOnly";
 import { aiUnlocked } from "@/lib/reflectJob";
 import { warmup, getLearnedEmbeddingFn } from "@/lib/localEmbedder";
 import { setSemanticEmbedder } from "@/lib/semantic";
@@ -16,6 +17,7 @@ interface Props {
   entries?: Entry[];
   corrections?: Correction[];
   apiKey: string;
+  onContinueByHand: (id: string) => void;
   onAppendMessage: (id: string, message: Message) => void;
   onCompleteEntry: (id: string, summary: ReflectionSummary, generation?: import("@/lib/types").GenerationMetadata) => void;
   onUpdateFollowUp?: (id: string, at: string | null, note: string | null) => void;
@@ -38,6 +40,7 @@ export default function ReflectionSession({
   entries,
   corrections,
   apiKey,
+  onContinueByHand,
   onAppendMessage,
   onCompleteEntry,
   onUpdateFollowUp,
@@ -95,9 +98,10 @@ export default function ReflectionSession({
     requestedForRef.current = requestKey;
 
     // Local-only mode: skip the API entirely
-    if (typeof window !== "undefined" && window.localStorage.getItem("reflectLocalOnly") === "1") {
+    if (isLocalOnlyEnabled()) {
       requestedForRef.current = null;
-      onError("Local-only mode is on — turn it off in Settings to use guided reflection, or complete the trace manually from the summary.");
+      onContinueByHand(entry.id);
+      onError("Local-only mode is on — this reflection has switched to the hand-written five-box flow.");
       return;
     }
     // ReflectJob guardrail: guided AI stays off until 3 hand-written entries.
@@ -105,7 +109,8 @@ export default function ReflectionSession({
     // stale/cached AI session from calling the API before the threshold.
     if (!aiUnlocked(entries ?? [])) {
       requestedForRef.current = null;
-      onError("AI unlocks after 3 hand-written entries — finish this one by hand (offline), nothing leaves your device.");
+      onContinueByHand(entry.id);
+      onError("AI is still locked — this reflection has switched to the hand-written five-box flow.");
       return;
     }
     // This effect owns the request lifecycle; the loading state mirrors the
@@ -132,7 +137,6 @@ export default function ReflectionSession({
         apiKey: apiKey || undefined,
         mode: entry.mode ?? "full",
         entries: providerContext.entryHints,
-        corrections: corrections?.slice(-10) ?? undefined,
       }),
       signal: controller.signal,
     })
@@ -140,12 +144,29 @@ export default function ReflectionSession({
         const data = await res.json();
         if (!res.ok) throw new Error(data.error ?? "Something went wrong");
         if (data.step === "question") {
+          const correctionHit = violatesCorrection(data.question, corrections ?? []);
+          if (correctionHit) {
+            throw new Error("That AI question repeated an interpretation you previously rejected. Try again for a different question.");
+          }
           onAppendMessage(entry.id, {
             role: "assistant",
             content: data.question,
           });
         } else {
-          onCompleteEntry(entry.id, data.summary, data.generation);
+          const summary = data.summary as ReflectionSummary;
+          for (const assumption of summary.trace?.assumptions ?? []) {
+            const correctionHit = violatesCorrection(assumption, corrections ?? []);
+            if (correctionHit) {
+              throw new Error("That AI summary repeated an interpretation you previously rejected. Try again without reintroducing it.");
+            }
+          }
+          const repeatedBias = (summary.possibleBiases ?? []).find((bias) =>
+            (corrections ?? []).some((correction) => correction.key === patternKey({ kind: "bias", label: bias.type })),
+          );
+          if (repeatedBias) {
+            throw new Error("That AI summary repeated a pattern you previously hid. Try again for a corrected summary.");
+          }
+          onCompleteEntry(entry.id, summary, data.generation);
         }
       })
       .catch((err) => {
@@ -173,7 +194,7 @@ export default function ReflectionSession({
   function submitAnswer() {
     if (!answer.trim()) return;
     // Local-only mode never transmits, so no provider-warning is needed there.
-    const localOnly = typeof window !== "undefined" && window.localStorage.getItem("reflectLocalOnly") === "1";
+    const localOnly = isLocalOnlyEnabled();
     if (!localOnly && containsSensitiveData(answer)) {
       const proceed = window.confirm(
         "This answer looks like it contains personal data (an email, phone number or credential).\n" +

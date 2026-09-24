@@ -3,6 +3,7 @@ import type { Entry } from "./types";
 import {
   assignReviewers,
   buildEvalDataset,
+  buildReviewerItems,
   evaluateStudy,
   EVAL_TARGET_MIN,
   pendingPacketRecords,
@@ -63,11 +64,25 @@ describe("eval dataset construction", () => {
     expect(item.provenance.synthetic).toBe(false);
   });
 
+  it("does not expose raw journal entry ids in the reviewer dataset", () => {
+    const [item] = buildEvalDataset([entry("private-entry-id-123")]);
+    expect(item.interpretationId).toBe(item.itemId);
+    expect(item.interpretationId).not.toContain("private-entry-id-123");
+    expect(item.anonymized.id).toBe(item.itemId);
+  });
+
   it("caps the dataset and keeps order deterministic across builds", () => {
     const entries = Array.from({ length: 12 }, (_, i) => entry(`e${i}`));
     const cut = buildEvalDataset(entries, { max: 5 });
     expect(cut).toHaveLength(5);
     expect(buildEvalDataset(entries, { max: 5 }).map((i) => i.itemId)).toEqual(cut.map((i) => i.itemId));
+  });
+
+  it("skips incomplete rows when building reviewer packets", () => {
+    const incomplete = entry("draft", { status: "in_progress", summary: null });
+    const packet = buildReviewerItems([incomplete, entry("complete")]);
+    expect(packet).toHaveLength(1);
+    expect(packet[0]!.itemId).not.toContain("draft");
   });
 
   it("flags the shortfall against the 300-item minimum", () => {
@@ -78,6 +93,13 @@ describe("eval dataset construction", () => {
 });
 
 describe("blinded double-review assignment", () => {
+  it("rejects reviewer pools that cannot provide independent double review", () => {
+    const items = buildEvalDataset([entry("e1")]);
+    expect(() => assignReviewers(items, [])).toThrow(/two distinct reviewers/i);
+    expect(() => assignReviewers(items, ["only-one"])).toThrow(/two distinct reviewers/i);
+    expect(() => assignReviewers(items, ["same", "same"])).toThrow(/two distinct reviewers/i);
+  });
+
   it("gives each item to exactly two distinct reviewers", () => {
     const items = buildEvalDataset(Array.from({ length: 30 }, (_, i) => entry(`e${i}`)));
     const packs = assignReviewers(items, ["r1", "r2", "r3"]);
@@ -112,13 +134,16 @@ describe("study evaluation over ingested reviews", () => {
 
   it("computes six-label rates, agreement and adjudication state end-to-end", () => {
     const items = buildEvalDataset([entry("s1"), entry("s2"), entry("s3")]);
+    const s1 = buildEvalDataset([entry("s1")])[0]!.interpretationId;
+    const s2 = buildEvalDataset([entry("s2")])[0]!.interpretationId;
+    const s3 = buildEvalDataset([entry("s3")])[0]!.interpretationId;
     const records = [
-      reviewed("s1", "rA", ["supported fact"]),
-      reviewed("s1", "rB", ["reasonable observation"]), // agrees in pole → consensus
-      reviewed("s2", "rA", ["plausible hypothesis"]),
-      reviewed("s2", "rB", ["misleading interpretation"]), // conflict
-      reviewed("s2", "chief", ["unsupported interpretation"], { role: "adjudicator" }), // adjudicated
-      reviewed("s3", "rC", ["weak inference"]),
+      reviewed(s1, "rA", ["supported fact"]),
+      reviewed(s1, "rB", ["reasonable observation"]), // agrees in pole → consensus
+      reviewed(s2, "rA", ["plausible hypothesis"]),
+      reviewed(s2, "rB", ["misleading interpretation"]), // conflict
+      reviewed(s2, "chief", ["unsupported interpretation"], { role: "adjudicator" }), // adjudicated
+      reviewed(s3, "rC", ["weak inference"]),
     ];
     const report = evaluateStudy(items, records);
     expect(report.items).toBe(3);
@@ -134,10 +159,35 @@ describe("study evaluation over ingested reviews", () => {
     expect(report.calibration.totalReviewed).toBe(3); // s1,s2,s3 all scored rows carry confidence .8 → high band
   });
 
+  it("keeps legacy raw-id review corpora usable after pseudonymisation", () => {
+    const items = buildEvalDataset([entry("legacy-entry")]);
+    const legacyRecord = reviewed("legacy-entry", "rA", ["supported fact"]);
+    const report = evaluateStudy(items, [legacyRecord]);
+    expect(report.quality.reviewed).toBe(1);
+    expect(report.segments.byMode[0]!.n).toBe(1);
+  });
+
+  it("reattaches hidden model confidence only during local evaluation", () => {
+    const items = buildEvalDataset([entry("blind-confidence")]);
+    const item = items[0]!;
+    const returned = createReviewRecord({
+      interpretationId: item.interpretationId,
+      anonymizedInterpretation: { ...item.anonymized, confidence: null },
+      confidence: null,
+      labels: ["supported fact"],
+      reviewer: "rA",
+      reviewedAt: NOW,
+    });
+    expect(returned.confidence).toBeNull();
+    const report = evaluateStudy(items, [returned]);
+    expect(report.calibration.totalReviewed).toBe(1);
+  });
+
   it("emits blinded reviewer packets with pending rows only", () => {
     const items = buildEvalDataset([entry("p1"), entry("p2")]);
     const packet = pendingPacketRecords(items, "reviewer-x");
     expect(packet).toHaveLength(2);
     expect(packet.every((r) => r.labels.length === 0 && r.reviewer === "reviewer-x" && !r.reviewedAt)).toBe(true);
+    expect(packet.every((r) => r.confidence === null && r.anonymizedInterpretation.confidence === null)).toBe(true);
   });
 });

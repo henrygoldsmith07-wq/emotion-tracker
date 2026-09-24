@@ -39,6 +39,18 @@ test.beforeEach(async ({ page }) => {
   await page.reload();
 });
 
+test("first reflection keeps the primary start action usable", async ({ page }) => {
+  await page.getByRole("button", { name: "Full reflection →" }).click();
+  const box = page.getByPlaceholder(/What happened/i);
+  await box.fill("A friend replied much later than I expected.");
+
+  const startByHand = page.getByRole("button", { name: "Start by hand →" });
+  await expect(startByHand).toBeEnabled();
+  await startByHand.click();
+
+  await expect(page.getByText(/Offline guided reflection/i)).toBeVisible();
+});
+
 async function startReflection(page: import("@playwright/test").Page) {
   // Home CTA opens NewEntryForm
   await page.getByRole("button", { name: "Full reflection →" }).click();
@@ -60,11 +72,131 @@ async function seedHandwrittenEntries(page: import("@playwright/test").Page, n =
       messages: [{ role: "user", content: `Hand-written situation ${i + 1}: what happened by hand` }],
       status: "complete",
       summary: null,
+      reflectionEngine: "local",
     }));
     localStorage.setItem("reflectEntries", JSON.stringify(rows));
   }, n);
   await page.reload();
 }
+
+test("local-only mode routes an unlocked reflection into the hand-written flow", async ({ page }) => {
+  await seedHandwrittenEntries(page, 3);
+
+  let apiCalls = 0;
+  await page.route("**/api/reflect", async (route) => {
+    apiCalls += 1;
+    await route.abort();
+  });
+
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const localOnly = page.getByRole("checkbox", { name: "Local-only mode" });
+  await expect(localOnly).not.toBeChecked();
+  await localOnly.check();
+
+  await page.getByRole("button", { name: "Reflect", exact: true }).click();
+  await page.getByRole("button", { name: "Full reflection →" }).click();
+  await expect(page.getByText(/Local-only mode is on/i)).toBeVisible();
+  await page.getByPlaceholder(/What happened/i).fill("I want this reflection to stay entirely on-device.");
+  await page.getByRole("button", { name: "Start by hand →" }).click();
+
+  await expect(page.getByText(/Offline guided reflection/i)).toBeVisible();
+  await expect(page.getByText("Box 1 · Event")).toBeVisible();
+  expect(apiCalls).toBe(0);
+});
+
+test("guided intake warns before sending sensitive initial text", async ({ page }) => {
+  await seedHandwrittenEntries(page, 3);
+
+  let apiCalls = 0;
+  await page.route("**/api/reflect", async (route) => {
+    apiCalls += 1;
+    await route.abort();
+  });
+
+  await page.getByRole("button", { name: "Full reflection →" }).click();
+  const box = page.getByPlaceholder(/What happened/i);
+  const sensitive = "Please email me at private.person@example.com about what happened.";
+  await box.fill(sensitive);
+
+  page.once("dialog", async (dialog) => {
+    expect(dialog.message()).toMatch(/send this text/i);
+    await dialog.dismiss();
+  });
+  await page.getByRole("button", { name: "Start full reflection →" }).click();
+
+  await expect(box).toHaveValue(sensitive);
+  expect(apiCalls).toBe(0);
+});
+
+test("hand-written reflection resumes from the last completed box", async ({ page }) => {
+  await page.getByRole("button", { name: "Full reflection →" }).click();
+  const situation = "A friend replied much later than I expected.";
+  await page.getByPlaceholder(/What happened/i).fill(situation);
+  await page.getByRole("button", { name: "Start by hand →" }).click();
+
+  await expect(page.getByText(`Situation: ${situation}`)).toBeVisible();
+  await expect(page.getByText("Box 1 · Event")).toBeVisible();
+  await page.getByRole("textbox", { name: "What can you verify actually happened?" }).fill("They replied the next afternoon.");
+  await page.getByRole("textbox", { name: "What emotion best describes your reaction?" }).fill("worried");
+  await page.getByRole("button", { name: "Next box →" }).click();
+  await expect(page.getByText("Box 2 · Assumptions")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "What are you assuming?" })).toBeVisible();
+
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await page.getByRole("button", { name: "Reflect", exact: true }).click();
+  await expect(page.getByTestId("continue-reflection")).toBeVisible();
+  await page.getByRole("button", { name: "Continue →" }).click();
+
+  await expect(page.getByText("Box 2 · Assumptions")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "What are you assuming?" })).toBeVisible();
+});
+
+test("completed hand-written reflection opens its five-box summary instead of restarting", async ({ page }) => {
+  await page.getByRole("button", { name: "Full reflection →" }).click();
+  const situation = "I got short feedback on a piece of work.";
+  await page.getByPlaceholder(/What happened/i).fill(situation);
+  await page.getByRole("button", { name: "Start by hand →" }).click();
+
+  // Event box
+  await page.getByRole("textbox", { name: "What can you verify actually happened?" }).fill("They said the introduction needs more evidence.");
+  await page.getByRole("textbox", { name: "What emotion best describes your reaction?" }).fill("disappointed");
+  await page.getByRole("button", { name: "Next box →" }).click();
+
+  // Assumptions box
+  await page.getByRole("textbox", { name: "What are you assuming?" }).fill("They think the whole piece is poor.");
+  await page.getByRole("button", { name: "Next box →" }).click();
+
+  // Alternatives box
+  await page.getByRole("textbox", { name: "What's another plausible explanation?" }).fill("They may only be commenting on the introduction.");
+  await page.getByRole("button", { name: "Next box →" }).click();
+
+  // Action box keeps the richer trace as supporting fields inside one top-level box.
+  await page.getByRole("textbox", { name: "What outcome do you want?" }).fill("Know exactly what to improve.");
+  await page.getByRole("textbox", { name: "What action would help?" }).fill("Ask which evidence would strengthen the introduction.");
+  await page.getByRole("textbox", { name: "What do you predict will happen?" }).fill("They will give one or two concrete examples.");
+  await page.getByRole("button", { name: "Next box →" }).click();
+
+  await expect(page.getByText("Box 5 · Follow-up")).toBeVisible();
+  await page.getByRole("button", { name: "Complete reflection ✓" }).click();
+
+  await expect(page.getByText("Five boxes — structured trace")).toBeVisible();
+  await expect(page.getByText(situation)).toBeVisible();
+  await expect(page.getByText("Ask which evidence would strengthen the introduction.")).toBeVisible();
+});
+
+test("history deletion offers a working undo", async ({ page }) => {
+  await seedHandwrittenEntries(page, 1);
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await expect(page.getByText("Hand-written seed 1")).toBeVisible();
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Delete Hand-written seed 1" }).click();
+  await expect(page.getByText("Hand-written seed 1")).toHaveCount(0);
+  await expect(page.getByText("Reflection deleted.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByText("Hand-written seed 1")).toBeVisible();
+});
 
 test("create reflection → receive structured output → inspect evidence", async ({ page }) => {
   await seedHandwrittenEntries(page, 3);

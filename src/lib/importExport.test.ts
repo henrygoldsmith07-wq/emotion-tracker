@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Entry } from "./types";
-import { parseImport, sanitizeEntry, isEncryptedBlob, MAX_IMPORT_ENTRIES } from "./importExport";
+import { parseImport, sanitizeEntry, isEncryptedBlob, mergeImportedEntries, MAX_IMPORT_ENTRIES } from "./importExport";
 
 function validEntry(overrides: Partial<Entry> = {}): Entry {
   return {
@@ -27,7 +27,9 @@ function validEntry(overrides: Partial<Entry> = {}): Entry {
 describe("isEncryptedBlob", () => {
   it("recognises vault blobs", () => {
     expect(isEncryptedBlob({ v: 1, salt: "a", iv: "b", ct: "c" })).toBe(true);
+    expect(isEncryptedBlob({ v: 2, kdf: "PBKDF2-SHA256", iterations: 310000, salt: "a", iv: "b", ct: "c" })).toBe(true);
     expect(isEncryptedBlob({ v: 2, ct: "c" })).toBe(false);
+    expect(isEncryptedBlob({ v: 3, salt: "a", iv: "b", ct: "c" })).toBe(false);
     expect(isEncryptedBlob([{ v: 1, ct: "c" }])).toBe(false);
     expect(isEncryptedBlob(null)).toBe(false);
   });
@@ -59,6 +61,19 @@ describe("parseImport — hostile / malformed payloads", () => {
     expect(out.ok).toBe(false);
     expect(out.error).toMatch(/encrypted/i);
     expect(out.entries).toEqual([]);
+  });
+
+  it("rejects v2 encrypted backup exports as plaintext too", () => {
+    const out = parseImport(JSON.stringify({
+      v: 2,
+      kdf: "PBKDF2-SHA256",
+      iterations: 310000,
+      salt: "s",
+      iv: "i",
+      ct: "ciphertext",
+    }));
+    expect(out.ok).toBe(false);
+    expect(out.error).toMatch(/encrypted/i);
   });
 
   it("rejects non-JSON text", () => {
@@ -93,6 +108,22 @@ describe("parseImport — hostile / malformed payloads", () => {
     const out = parseImport(JSON.stringify(many));
     expect(out.entries.length).toBe(MAX_IMPORT_ENTRIES);
     expect(out.warnings.some((w) => /capped/i.test(w))).toBe(true);
+  });
+});
+
+describe("import merge safety", () => {
+  it("keeps current entries when an imported backup has the same id", () => {
+    const current = [validEntry({ id: "same", title: "Current version" })];
+    const incoming = [
+      validEntry({ id: "same", title: "Older backup" }),
+      validEntry({ id: "new", title: "New from backup" }),
+    ];
+    const merged = mergeImportedEntries(current, incoming);
+    expect(merged.entries).toHaveLength(2);
+    expect(merged.entries.find((entry) => entry.id === "same")?.title).toBe("Current version");
+    expect(merged.entries.find((entry) => entry.id === "new")?.title).toBe("New from backup");
+    expect(merged.added).toBe(1);
+    expect(merged.keptExisting).toBe(1);
   });
 });
 
@@ -144,6 +175,192 @@ describe("sanitizeEntry", () => {
     expect(a.id).toMatch(/^import-/);
     expect(b.id).toMatch(/^import-/);
     expect(a.id).not.toBe(b.id);
+  });
+
+  it("preserves provenance, engine and duration when safe", () => {
+    const raw = validEntry({
+      reflectionEngine: "ai",
+      durationMs: 12345,
+      generation: {
+        engine: "ai",
+        provider: "openrouter",
+        model: "example/model",
+        promptVersion: "v7",
+        schemaVersion: 2,
+        startedAt: "2026-01-05T12:00:00.000Z",
+        completedAt: "2026-01-05T12:00:12.000Z",
+        attempts: 1,
+        latencyMs: 850,
+      },
+    });
+    const e = sanitizeEntry(raw, 0)!;
+    expect(e.reflectionEngine).toBe("ai");
+    expect(e.durationMs).toBe(12345);
+    expect(e.generation?.engine).toBe("ai");
+    expect(e.generation?.provider).toBe("openrouter");
+    expect(e.generation?.model).toBe("example/model");
+  });
+
+  it("lets generation provenance override a conflicting top-level engine", () => {
+    const raw = validEntry({
+      reflectionEngine: "local",
+      generation: {
+        engine: "ai",
+        provider: "openrouter",
+        model: "example/model",
+        promptVersion: "v1",
+        schemaVersion: 1,
+        startedAt: "2026-01-05T12:00:00.000Z",
+        completedAt: "2026-01-05T12:00:03.000Z",
+        attempts: 1,
+        latencyMs: 500,
+      },
+    });
+    const e = sanitizeEntry(raw, 0)!;
+    expect(e.reflectionEngine).toBe("ai");
+    expect(e.generation?.engine).toBe("ai");
+  });
+
+  it("drops generation metadata with impossible timestamps", () => {
+    const raw = validEntry({
+      reflectionEngine: "ai",
+      generation: {
+        engine: "ai",
+        provider: "openrouter",
+        model: "example/model",
+        promptVersion: "v1",
+        schemaVersion: 1,
+        startedAt: "2026-01-05T12:00:05.000Z",
+        completedAt: "2026-01-05T12:00:03.000Z",
+        attempts: 1,
+        latencyMs: 500,
+      },
+    });
+    const e = sanitizeEntry(raw, 0)!;
+    expect(e.generation).toBeUndefined();
+    expect(e.reflectionEngine).toBe("ai");
+  });
+
+  it("drops review timestamps that predate the reflection", () => {
+    const e = sanitizeEntry({
+      ...validEntry(),
+      createdAt: "2026-01-10T00:00:00.000Z",
+      longitudinalReview: {
+        actualActionTaken: "Asked",
+        actualOutcome: "It was fine",
+        assumptionVerdict: "supported",
+        calibrationNote: null,
+        reviewedAt: "2026-01-05T00:00:00.000Z",
+      },
+    }, 0)!;
+    expect(e.longitudinalReview?.assumptionVerdict).toBe("supported");
+    expect(e.longitudinalReview?.reviewedAt).toBeNull();
+  });
+
+  it("does not fabricate a review timestamp from an empty review object", () => {
+    const e = sanitizeEntry({ id: "r0", createdAt: "2026-01-01T00:00:00.000Z", longitudinalReview: {} }, 0)!;
+    expect(e.longitudinalReview).toBeUndefined();
+  });
+
+  it("drops an imported prediction outcome resolved before maturity", () => {
+    const e = sanitizeEntry({
+      id: "pred-early",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      prediction: {
+        schemaVersion: 2,
+        id: "p1",
+        entryId: "pred-early",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        statement: "They will reply",
+        targetOutcome: "A reply arrives",
+        windowEndsAt: "2026-01-10T00:00:00.000Z",
+        confidence: 0.8,
+        resolutionRule: null,
+        direction: null,
+        contextTag: null,
+        outcome: "happened",
+        resolvedAt: "2026-01-05T00:00:00.000Z",
+        notes: null,
+      },
+    }, 0)!;
+    expect(e.prediction?.outcome).toBeNull();
+    expect(e.prediction?.resolvedAt).toBeNull();
+  });
+
+  it("drops non-prospective imported forecast windows", () => {
+    const e = sanitizeEntry({
+      id: "pred-backdated-window",
+      createdAt: "2026-01-10T00:00:00.000Z",
+      prediction: {
+        schemaVersion: 2,
+        id: "p-backdated",
+        entryId: "pred-backdated-window",
+        createdAt: "2026-01-10T00:00:00.000Z",
+        statement: "A reply will arrive",
+        targetOutcome: "A reply arrives",
+        windowEndsAt: "2026-01-05T00:00:00.000Z",
+        confidence: 0.8,
+        resolutionRule: null,
+        direction: null,
+        contextTag: null,
+        outcome: "happened",
+        resolvedAt: "2026-01-11T00:00:00.000Z",
+        notes: null,
+      },
+    }, 0)!;
+    expect(e.prediction?.windowEndsAt).toBeNull();
+    expect(e.prediction?.outcome).toBeNull();
+    expect(e.prediction?.resolvedAt).toBeNull();
+  });
+
+  it("drops withdrawals that predate the forecast commitment", () => {
+    const e = sanitizeEntry({
+      id: "pred-early-withdraw",
+      createdAt: "2026-01-10T00:00:00.000Z",
+      predictionHistory: [{
+        schemaVersion: 2,
+        id: "old-early-withdraw",
+        entryId: "pred-early-withdraw",
+        createdAt: "2026-01-10T00:00:00.000Z",
+        statement: "A reply will arrive",
+        targetOutcome: "A reply arrives",
+        windowEndsAt: "2026-01-20T00:00:00.000Z",
+        confidence: 0.8,
+        resolutionRule: null,
+        direction: null,
+        contextTag: null,
+        outcome: null,
+        resolvedAt: null,
+        notes: null,
+        withdrawnAt: "2026-01-09T00:00:00.000Z",
+      }],
+    }, 0)!;
+    expect(e.predictionHistory?.[0].withdrawnAt).toBeNull();
+  });
+
+  it("drops a forged withdrawal that occurs after the forecast window", () => {
+    const e = sanitizeEntry({
+      id: "pred-withdraw",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      predictionHistory: [{
+        schemaVersion: 2,
+        id: "old",
+        entryId: "pred-withdraw",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        statement: "They will reply",
+        targetOutcome: "A reply arrives",
+        windowEndsAt: "2026-01-10T00:00:00.000Z",
+        confidence: 0.8,
+        resolutionRule: null,
+        direction: null,
+        contextTag: null,
+        outcome: null,
+        resolvedAt: null,
+        notes: null,
+        withdrawnAt: "2026-01-11T00:00:00.000Z",
+      }],
+    }, 0)!;
+    expect(e.predictionHistory?.[0].withdrawnAt).toBeNull();
   });
 
   it("normalises the verdict field", () => {

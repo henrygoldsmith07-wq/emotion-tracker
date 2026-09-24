@@ -33,7 +33,8 @@ export function localOnlyAudit(): PrivacyAudit {
     ],
     network: [
       { what: "Reflect API conversation — the current reflection's messages only (when a key is present and the user sends a message)", when: "per user message" },
-      { what: "Lightweight entry hints — id + core emotion + trigger labels only, max 8, no verbatim text (optional)", when: "per user message" },
+      { what: "Lightweight entry hints — id + short sanitized emotion/trigger labels only, max 5; no event, assumption or note text (optional)", when: "per user message" },
+      { what: "BYOK API key — sent to the Reflect server with the request, used only to authenticate that provider call, and not persisted server-side", when: "only when using a browser-saved key" },
     ],
   };
 }
@@ -42,12 +43,15 @@ export function localOnlyAudit(): PrivacyAudit {
  * What leaves the device for a given entry — the exact fields, not a vague
  * promise. Used by the Privacy panel to state boundaries concretely.
  */
-export function whatLeavesDevice(entry: Entry, opts: { includeEntryHints?: boolean } = {}): string[] {
+export function whatLeavesDevice(entry: Entry, opts: { includeEntryHints?: boolean; usingBrowserApiKey?: boolean } = {}): string[] {
   const fields = [
     "Conversation messages for this reflection only (capped at 40 messages, 8k chars each)",
   ];
   if (opts.includeEntryHints) {
-    fields.push("Entry hints: id + core emotion + trigger labels (max 8 entries, no event text, no assumptions, no notes)");
+    fields.push("Entry hints: id + short sanitized emotion/trigger labels (max 5 entries; no event text, assumptions, or notes)");
+  }
+  if (opts.usingBrowserApiKey) {
+    fields.push("Browser-saved API key: sent transiently to the Reflect server for this provider request; not stored server-side");
   }
   // Local-only mode sends nothing at all — no key, no API call:
   if (entry.messages.length === 0) return ["Nothing — local-only mode, no API call."];
