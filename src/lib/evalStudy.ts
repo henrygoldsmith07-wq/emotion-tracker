@@ -260,7 +260,20 @@ function segmentRows(
 /** Full report over ingested reviewer records + the dataset's provenance. */
 export function evaluateStudy(items: EvalItem[], records: HumanReviewRecord[]): EvaluationReport {
   const itemsById = new Map(items.map((i) => [i.interpretationId, i]));
-  const groups = groupByInterpretation(records);
+  // v1 reviewer corpora used raw entry ids as interpretationId. Normalize
+  // those locally to the new pseudonymous id so existing real reviews remain
+  // usable without re-exporting raw journal identifiers.
+  const normalizedRecords = records.map((record) => {
+    if (itemsById.has(record.interpretationId)) return record;
+    const anonymousId = `ev-${hash(record.interpretationId).toString(36)}`;
+    if (!itemsById.has(anonymousId)) return record;
+    return {
+      ...record,
+      interpretationId: anonymousId,
+      anonymizedInterpretation: { ...record.anonymizedInterpretation, id: anonymousId },
+    };
+  });
+  const groups = groupByInterpretation(normalizedRecords);
   let doubleReviewed = 0;
   let adjudicated = 0;
   for (const [, g] of groups) {
@@ -272,7 +285,7 @@ export function evaluateStudy(items: EvalItem[], records: HumanReviewRecord[]): 
   const { resolved } = (function () {
     // inline resolution reusing reviewAgreement-compatible semantics via
     // humanReview exports keeps one source of truth for conflict handling
-    return { resolved: resolveInline(records) };
+    return { resolved: resolveInline(normalizedRecords) };
   })();
 
   const scored = resolved.filter((r) => r.humanSupport !== "insufficient");
@@ -291,7 +304,7 @@ export function evaluateStudy(items: EvalItem[], records: HumanReviewRecord[]): 
     rate: total ? (labelCounts.get(label) ?? 0) / total : null,
   }));
 
-  const reliability = interRaterReliability(records);
+  const reliability = interRaterReliability(normalizedRecords);
   const quality = interpretationQuality(resolved);
   const attribution = evidenceAttribution(resolved);
   // Calibration is per INTERPRETATION (adjudicated/consensus support vs the
