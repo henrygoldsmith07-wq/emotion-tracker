@@ -51,6 +51,8 @@ export interface WeekBinMetrics {
    * told us to stop asserting something reality kept confirming.
    */
   correctionsResurfacingIncorrectly: number;
+  /** Mean continuous wall-clock completion time. Long resumed sessions are
+   * excluded at capture time rather than counting idle gaps as reflection. */
   meanTimePerReflectionMs: number | null;
   timeSamples: number;
   quickStarted: number;
