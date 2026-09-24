@@ -90,6 +90,7 @@ describe("blinded double-review assignment", () => {
     const items = buildEvalDataset([entry("e1")]);
     expect(() => assignReviewers(items, [])).toThrow(/two distinct reviewers/i);
     expect(() => assignReviewers(items, ["only-one"])).toThrow(/two distinct reviewers/i);
+    expect(() => assignReviewers(items, ["same", "same"])).toThrow(/two distinct reviewers/i);
   });
 
   it("gives each item to exactly two distinct reviewers", () => {
