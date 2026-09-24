@@ -193,12 +193,21 @@ export function studyReportForUser(
 
   const sorted = [...entries].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const origin = sorted[0]!.createdAt;
-  const lastActivity = sorted.reduce((latest, e) => (e.createdAt > latest ? e.createdAt : latest), origin);
-  const maxDay = Math.max(
-    dayDiff(origin, lastActivity),
-    ...sorted.map((e) => (e.longitudinalReview?.reviewedAt ? dayDiff(origin, e.longitudinalReview.reviewedAt) : 0)),
-    0,
+  // Study activity continues after the reflection is created: reviews,
+  // prediction resolutions and corrections must extend the timeline too.
+  // Otherwise late activity is clamped into an earlier bin and lastActivityAt
+  // falsely reports the last journal-start date.
+  const activityTimes = [
+    ...sorted.map((e) => e.createdAt),
+    ...sorted.flatMap((e) => e.longitudinalReview?.reviewedAt ? [e.longitudinalReview.reviewedAt] : []),
+    ...sorted.flatMap((e) => e.prediction?.resolvedAt ? [e.prediction.resolvedAt] : []),
+    ...corrections.map((correction) => correction.rejectedAt),
+  ].filter((iso) => Number.isFinite(Date.parse(iso)));
+  const lastActivity = activityTimes.reduce(
+    (latest, iso) => Date.parse(iso) > Date.parse(latest) ? iso : latest,
+    origin,
   );
+  const maxDay = Math.max(...activityTimes.map((iso) => dayDiff(origin, iso)), 0);
   const binCount = Math.floor(maxDay / binDays) + 1;
   const bins: WeekBinMetrics[] = Array.from({ length: binCount }, (_, i) => emptyBin(i, binDays, origin));
 
