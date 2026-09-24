@@ -150,14 +150,18 @@ export interface ReviewerItem {
 export function buildReviewerItems(entries: Entry[], now: Date = new Date()): ReviewerItem[] {
   const names = new Map<string, string>();
   void now;
-  return entries.map((e) => {
-    const t = e.summary!.trace;
-    return {
+  // Raw journal collections also contain in-progress/legacy rows. Reviewer
+  // packet generation must skip entries without a completed structured summary
+  // rather than crashing on a non-null assertion.
+  return entries.flatMap((e) => {
+    const t = e.summary?.trace;
+    if (!t) return [];
+    return [{
       itemId: `ev-${hash(e.id).toString(36)}`,
       evidence: t.observations.map((o) => pseudonymize(o, names)),
-      claims: [...t.assumptions, ...t.alternativeInterpretations].map((c) => pseudonymize(c, names)),
+      claims: [...t.assumptions, ...t.alternativeInterpretations].map((claim) => pseudonymize(claim, names)),
       question: "How well is each claim supported by the evidence?",
-    };
+    }];
   });
 }
 export type ReviewerId = string;
