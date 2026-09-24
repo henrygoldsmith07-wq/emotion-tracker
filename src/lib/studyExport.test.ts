@@ -162,6 +162,20 @@ describe("studyReportForUser", () => {
     expect(row.bins[0]!.correctionsResurfacingIncorrectly).toBe(1);
   });
 
+  it("extends the activity timeline through late reviews and corrections", () => {
+    const lateCorrectionAt = new Date(Date.parse(START) + 24 * DAY).toISOString();
+    const report = studyReportForUser(
+      "late-activity",
+      [entry({ dayOffset: 0, verdict: "supported", reviewDayOffset: 19 })],
+      [{ key: "late-correction", kind: "assumption", rejectedAt: lateCorrectionAt }],
+      { binDays: 7 },
+    )!;
+    expect(report.lastActivityAt).toBe(lateCorrectionAt);
+    expect(report.bins).toHaveLength(4);
+    expect(report.bins[2]!.reviewedWithVerdict).toBe(1);
+    expect(report.bins[3]!.correctionsMade).toBe(1);
+  });
+
   it("returns null for a user with no entries and keeps bins aligned in cohorts", () => {
     expect(studyReportForUser("empty", [])).toBeNull();
     const active = studyReportForUser("u1", [entry({ dayOffset: 0, verdict: "unsupported", reviewDayOffset: 25 })])!;
