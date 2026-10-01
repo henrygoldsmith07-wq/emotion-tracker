@@ -71,41 +71,6 @@ export const inputClass =
 export const inputClassShort =
   "rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm text-foreground outline-none placeholder:text-muted/50 focus:border-accent focus:ring-2 focus:ring-accent/20";
 
-/** One of the five boxes. Numbers are rendered so the model is readable at a
- *  glance rather than being five unlabelled paragraphs. */
-export function FiveBox({
-  index,
-  label,
-  hint,
-  children,
-  muted = false,
-}: {
-  index: number;
-  label: string;
-  hint?: string;
-  children: React.ReactNode;
-  muted?: boolean;
-}) {
-  return (
-    <li className={`rounded-xl border px-3.5 py-3 ${muted ? "border-border bg-background" : "border-border bg-card"}`}>
-      <div className="flex items-baseline gap-2">
-        <span
-          aria-hidden="true"
-          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent/15 text-[11px] font-semibold tabular-nums text-accent"
-        >
-          {index}
-        </span>
-        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-          <span className="sr-only">Step {index}: </span>
-          {label}
-        </h4>
-      </div>
-      {hint && <p className="mt-0.5 pl-7 text-[11px] text-muted">{hint}</p>}
-      <div className="mt-1.5 pl-7 text-sm leading-relaxed">{children}</div>
-    </li>
-  );
-}
-
 /** Progressive-disclosure container. Everything Reflect can reason about —
  *  evidence, bias readings, calibration numbers — lives inside one of these,
  *  so the everyday screen stays five boxes. */
