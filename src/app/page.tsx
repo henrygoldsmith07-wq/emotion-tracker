@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import { useLocalStorage } from "@/lib/useLocalStorage";
 import { LOCAL_ONLY_KEY } from "@/lib/localOnly";
-import { useDbCollection, isValidEntry, isValidCorrection } from "@/lib/db";
+import { useApiKey } from "@/lib/apiKey";
+import { coerceStoredEntry, useDbCollection, isValidEntry, isValidCorrection } from "@/lib/db";
 import { useEntries } from "@/lib/useEntries";
 import type { BiasFlag, Entry, LongitudinalReview, PredictionOutcome, PredictionRecord, ReflectionMode, ReflectionSummary, ToastState } from "@/lib/types";
 import { unresolvedEntries } from "@/lib/longitudinal";
@@ -34,9 +35,11 @@ import Toast from "@/components/Toast";
 
 export default function Home() {
   // Canonical reflection data lives in IndexedDB; localStorage keeps only tiny settings.
-  const [entries, setEntries, entriesDb] = useDbCollection<Entry>("entries", isValidEntry);
+  const [entries, setEntries, entriesDb] = useDbCollection<Entry>("entries", isValidEntry, coerceStoredEntry);
   const [corrections, setCorrections, correctionsDb] = useDbCollection<Correction>("corrections", isValidCorrection);
-  const [apiKey, setApiKey] = useLocalStorage<string>("geminiApiKey", "");
+  // Session-first: the key stays in memory unless the user explicitly asks for
+  // it to be remembered on this device (Settings → Guided AI key).
+  const { apiKey, setApiKey } = useApiKey();
   const [localOnly, setLocalOnly] = useLocalStorage<boolean>(LOCAL_ONLY_KEY, false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [creatingNew, setCreatingNew] = useState(false);
