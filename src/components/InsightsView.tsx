@@ -7,10 +7,8 @@ import { patternKey } from "@/lib/corrections";
 import { buildPredictionCalibrationReport } from "@/lib/predictionCalibration";
 import { calibrationFeedbackEnabled } from "@/lib/experiment";
 import { learningSnapshot, MIN_INSTANCES_FOR_CLAIM } from "@/lib/learningSignals";
-import { emotionStats, describeVariants, type EmotionOverrides } from "@/lib/emotions";
-import { useLocalStorage } from "@/lib/useLocalStorage";
-
-const EMOTION_OVERRIDES_KEY = "reflectEmotionOverrides";
+import { emotionStats, describeVariants } from "@/lib/emotions";
+import { useEmotionOverrides } from "@/lib/emotionOverrides";
 
 /** Null-aware percentage for the small stat tiles. */
 function pct(value: number | null): string {
@@ -37,7 +35,7 @@ export default function InsightsView({ entries, onBack, corrections = [], onDism
   // Raw wording is preserved on every entry; aggregation folds synonyms into a
   // canonical family at read time and reports which words it merged, so the
   // user can see (and correct) what happened to their own vocabulary.
-  const [overrides] = useLocalStorage<EmotionOverrides>(EMOTION_OVERRIDES_KEY, {});
+  const { overrides } = useEmotionOverrides();
   const emotions = emotionStats(completed, overrides).stats.slice(0, 8);
   const maxEmotion = emotions[0]?.count || 1;
 

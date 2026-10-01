@@ -14,6 +14,7 @@ import {
 } from "@/lib/outcomeStudy";
 import { applyRetention, getRetentionDays, RETENTION_CHOICES, setRetentionDays } from "@/lib/retention";
 import { downloadText } from "@/lib/download";
+import EmotionMappings from "./EmotionMappings";
 
 async function downloadStudyData(events: import("@/lib/outcomeStudy").OutcomeStudyEvent[]): Promise<void> {
   downloadText(
@@ -91,6 +92,8 @@ export default function SettingsView({
         </section>
 
         <PrivacyBar entries={entries} setEntries={setEntries} corrections={corrections} setCorrections={setCorrections} localOnly={localOnly} setLocalOnly={setLocalOnly} />
+
+        <EmotionMappings entries={entries} />
 
         <section className="rounded-2xl border border-border bg-card p-4" aria-labelledby="retention-title">
           <h2 id="retention-title" className="text-sm font-semibold">Data retention</h2>
