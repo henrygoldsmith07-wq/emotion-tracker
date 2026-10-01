@@ -83,12 +83,24 @@ export function useApiKey(): ApiKeyState {
   const [rememberOnDevice, setRememberState] = useState<boolean | null>(null);
   const hydrated = useRef(false);
 
+  // This effect is the one place an external store (Web Storage) is read
+  // into React state after mount, and it has to stay an effect:
+  //
+  //   - reading during render breaks SSR and produces a hydration mismatch,
+  //     because `window` does not exist while this module is prerendered;
+  //   - useSyncExternalStore is not applicable, because when the user has NOT
+  //     opted into device storage the key lives in memory only. Storage is then
+  //     not the source of truth, so React state cannot be derived from it.
+  //
+  // React batches both writes into a single re-render, so this is one extra
+  // render on mount and not a cascading update.
   useEffect(() => {
     migrateLegacyApiKey();
     const stored = readStorage(API_KEY_STORAGE_KEY);
-    if (stored) setApiKeyState(stored);
-    setRememberState(Boolean(stored));
     hydrated.current = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setApiKeyState(stored ?? "");
+    setRememberState(Boolean(stored));
   }, []);
 
   const setApiKey = useCallback((value: string) => {

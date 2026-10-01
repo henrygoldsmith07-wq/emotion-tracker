@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { PredictionDirection, PredictionOutcome, PredictionRecord, ReflectionSummary } from "@/lib/types";
+import type { PredictionDirection, PredictionRecord, ReflectionSummary } from "@/lib/types";
 import { confidenceLanguage } from "@/lib/confidence";
 import { vaguePredictionReason } from "@/lib/validation";
 import { predictionFeedback } from "@/lib/predictionCalibration";

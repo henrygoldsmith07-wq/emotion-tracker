@@ -222,7 +222,10 @@ export function useDbCollection<T>(
         console.warn(`IndexedDB write failed for "${store}":`, error);
         setState((current) => ({ ...current, writeError: message }));
       });
-  }, [items, state.ready, state.loadError, store]);
+    // keyOf is memoised from `store` alone, which is already listed, so this
+    // entry can never re-fire the write on its own — it is here because the
+    // effect genuinely reads it and the hook rule cannot see through useMemo.
+  }, [items, state.ready, state.loadError, store, keyOf]);
 
   return [items, setCollection, state];
 }
