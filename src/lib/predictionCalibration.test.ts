@@ -9,6 +9,20 @@ import { SCORING_VERSION } from "./predictionScoring";
 
 // ── fixtures ─────────────────────────────────────────────────────────────
 
+/** An ISO day `days` from now, in local time.
+ *
+ * Fixtures that must still be lockable have to sit in the FUTURE. A hardcoded
+ * "2020-09-01" made this suite time-bombed: once the real clock passed that
+ * day, savePrediction correctly refused to lock a window already in the past,
+ * and the immutability test failed with a null dereference rather than saying
+ * anything useful. Scoring fixtures below stay pinned in 2020 on purpose —
+ * "the window closed long ago" is the state under test there. */
+function futureDay(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
 let seq = 0;
 function makeRecord(overrides: Partial<PredictionRecord> = {}): PredictionRecord {
   return {
@@ -50,7 +64,7 @@ function makeEntry(overrides: Partial<Entry> = {}): Entry {
         intendedOutcome: "clarity",
         intendedAction: "ask",
         predictedOutcome: "If I ask directly, they will clarify the deadline",
-        followUpAt: "2020-09-01",
+        followUpAt: futureDay(7),
         followUpNote: null,
       },
       coreEmotion: "anxiety",
@@ -276,7 +290,14 @@ describe("buildPredictionCalibrationReport stages", () => {
   it("shows the resolution funnel — rates cannot hide an unresolved denominator (#12)", () => {
     const entries = [
       scored(0.8, "happened", 1),
-      scored(0.8, null, 2, { windowEndsAt: "2020-01-01" }), // matured, unresolved
+      // overdue: created 2020-08-03, window closed 2020-09-05, still no
+      // outcome recorded. The window must be a real one — a windowEndsAt that
+      // PREDATES the commitment (the old "2020-01-01") is not a valid
+      // commitment at all, so normalizePredictionRecord discards it and the
+      // record is then counted as open instead of matured-unresolved. That
+      // would make the headline coverage rate improve by ignoring exactly the
+      // predictions this row exists to keep visible.
+      scored(0.8, null, 2, { windowEndsAt: "2020-09-05" }), // matured, unresolved
       scored(null as unknown as number, null, 3, { windowEndsAt: "2099-01-01" }), // made, no probability, still open
     ];
     entries[2].prediction!.confidence = null;

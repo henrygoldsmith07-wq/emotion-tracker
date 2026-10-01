@@ -1,0 +1,286 @@
+"use client";
+
+import { useState } from "react";
+import type { PredictionDirection, PredictionOutcome, PredictionRecord, ReflectionSummary } from "@/lib/types";
+import { confidenceLanguage } from "@/lib/confidence";
+import { vaguePredictionReason } from "@/lib/validation";
+import { predictionFeedback } from "@/lib/predictionCalibration";
+import { isFuturePredictionWindow, predictionWindowMatured } from "@/lib/predictionPolicy";
+import { dateAfterDays } from "@/lib/followUp";
+import { DIRECTION_LABELS, displayDate, inputClass, inputClassShort } from "./summaryUi";
+
+/**
+ * The commitment card: what was predicted, at what probability, frozen when.
+ *
+ * Everything probabilistic is behind an explicit "add my own probability"
+ * action. Defaulting a confidence slider to 70% and silently writing it to a
+ * frozen record would manufacture calibration data the user never chose, which
+ * would quietly poison the very measurement Reflect is built around.
+ */
+export default function PredictionCard({
+  summary,
+  prediction,
+  predictedOutcome,
+  allEntries,
+  withdrawnCount,
+  calibrationFeedbackDisabled,
+  onSavePrediction,
+}: {
+  summary: ReflectionSummary;
+  prediction?: PredictionRecord | null;
+  predictedOutcome?: string | null;
+  allEntries: import("@/lib/types").Entry[];
+  withdrawnCount: number;
+  calibrationFeedbackDisabled: boolean;
+  onSavePrediction?: (patch: Partial<Pick<PredictionRecord, "statement" | "confidence" | "direction" | "contextTag" | "targetOutcome" | "windowEndsAt" | "resolutionRule" | "studyArm">>) => void;
+}) {
+  // A maturing forecast can no longer be changed or withdrawn.
+  const windowMatured = prediction ? predictionWindowMatured(prediction) : false;
+  const canChangeMind = Boolean(prediction) && !prediction!.resolvedAt && !windowMatured;
+  const [showForm, setShowForm] = useState(false);
+  const [draftConfidence, setDraftConfidence] = useState<number>(
+    prediction?.confidence != null ? Math.round(prediction.confidence * 100) : 70,
+  );
+  const [draftDirection, setDraftDirection] = useState<PredictionDirection | null>(prediction?.direction ?? null);
+  const [draftContextTag, setDraftContextTag] = useState(prediction?.contextTag ?? "");
+  const [draftTargetOutcome, setDraftTargetOutcome] = useState(prediction?.targetOutcome ?? "");
+  const [draftResolutionRule, setDraftResolutionRule] = useState(prediction?.resolutionRule ?? "");
+  const [initialWindow] = useState(() => {
+    const candidate = prediction?.windowEndsAt ?? summary.trace.followUpAt;
+    if (candidate && /^\d{4}-\d{2}-\d{2}/.test(candidate) && isFuturePredictionWindow(candidate)) {
+      return candidate.slice(0, 10);
+    }
+    return dateAfterDays(3);
+  });
+  const [draftWindowEndsAt, setDraftWindowEndsAt] = useState(initialWindow);
+
+  if (!predictedOutcome && !prediction) return null;
+
+  const vague = !prediction && vaguePredictionReason(predictedOutcome ?? "");
+
+  return (
+    <section
+      aria-label="Your testable prediction"
+      className="rounded-xl border-2 border-accent/30 bg-accent/5 px-4 py-3"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-accent">
+          {prediction?.resolvedAt ? "Prediction — resolved" : "Prediction"}
+        </h3>
+        {prediction?.outcome && (
+          <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[10px] font-medium text-muted">
+            {prediction.outcome.replace("_", " ")}
+          </span>
+        )}
+      </div>
+
+      <p className="mt-1 text-sm font-medium leading-relaxed">{prediction?.statement ?? predictedOutcome}</p>
+
+      {vague && (
+        <p className="mt-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-800">
+          Heads-up: {vague}
+        </p>
+      )}
+
+      {prediction ? (
+        <p className="mt-1 text-xs text-muted">
+          {typeof prediction.confidence === "number"
+            ? `You predicted this with ${Math.round(prediction.confidence * 100)}% confidence`
+            : "No probability was recorded"}
+          {prediction.direction ? ` · ${DIRECTION_LABELS[prediction.direction].toLowerCase()}` : ""}
+          {prediction.contextTag ? ` · ${prediction.contextTag}` : ""}
+        </p>
+      ) : (
+        typeof summary.overallConfidence === "number" && (
+          <p className="mt-0.5 text-xs text-muted">
+            Reflect&apos;s reading: {confidenceLanguage(summary.overallConfidence).label.toLowerCase()} (
+            {Math.round(summary.overallConfidence * 100)}%) — that is its confidence, not yours. Add your own below.
+          </p>
+        )
+      )}
+
+      {prediction && (
+        <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
+          {prediction.targetOutcome !== prediction.statement && <>Counts as landed: {prediction.targetOutcome}. </>}
+          {prediction.resolutionRule && <>Rule: {prediction.resolutionRule} </>}
+          Frozen on {displayDate(prediction.createdAt)} — this exact probability is what gets scored.
+        </p>
+      )}
+
+      {withdrawnCount > 0 && (
+        <p className="mt-1 rounded-lg border border-border bg-background px-2.5 py-1.5 text-[11px] leading-relaxed text-muted">
+          {withdrawnCount} earlier commitment{withdrawnCount === 1 ? "" : "s"} withdrawn before the window closed — kept
+          in the entry history, counted as made, never scored.
+        </p>
+      )}
+
+      {/* Post-resolution feedback — informative, never judgmental. Suppressed for
+          enrolled no-feedback study participants (arm B); their outcomes are
+          still recorded and scored. */}
+      {!calibrationFeedbackDisabled && prediction?.resolvedAt && typeof prediction.confidence === "number" && (
+        <ResolvedFeedback allEntries={allEntries} prediction={prediction} />
+      )}
+
+      {onSavePrediction && !prediction?.resolvedAt && showForm && (
+        <div className="mt-3 rounded-lg border border-border bg-background p-3">
+          {!prediction && (
+            <label className="mb-2 flex flex-col gap-1.5">
+              <span className="text-xs font-medium text-muted">
+                What would count as it happening? (so &ldquo;landed&rdquo; means the same thing later)
+              </span>
+              <textarea
+                value={draftTargetOutcome}
+                onChange={(e) => setDraftTargetOutcome(e.target.value)}
+                rows={2}
+                placeholder="e.g. A reply about the deadline arrives by Friday evening."
+                className={inputClass}
+              />
+            </label>
+          )}
+          <label className="flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-muted">
+              Your probability that it happens: <span className="tabular-nums text-foreground">{draftConfidence}%</span>
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={draftConfidence}
+              onChange={(e) => setDraftConfidence(Number(e.target.value))}
+              className="accent-[var(--accent,#6366f1)]"
+              aria-valuetext={`${draftConfidence} percent`}
+            />
+          </label>
+          <fieldset className="mt-2">
+            <legend className="text-xs font-medium text-muted">Which way do you expect it to go?</legend>
+            <div className="mt-1.5 flex flex-wrap gap-2">
+              {(Object.keys(DIRECTION_LABELS) as PredictionDirection[]).map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  aria-pressed={draftDirection === d}
+                  onClick={() => setDraftDirection(draftDirection === d ? null : d)}
+                  className={`rounded-full border px-3 py-1 text-xs font-medium ${draftDirection === d ? "border-accent bg-accent/10 text-accent" : "border-border bg-card text-muted hover:bg-card-hover"}`}
+                >
+                  {DIRECTION_LABELS[d]}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+          <label className="mt-2 flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-muted">Area of life (optional)</span>
+            <input
+              type="text"
+              value={draftContextTag}
+              onChange={(e) => setDraftContextTag(e.target.value)}
+              placeholder="work, family…"
+              maxLength={60}
+              className={inputClassShort}
+            />
+          </label>
+          <label className="mt-2 flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-muted">Evaluate this prediction on</span>
+            <input
+              type="date"
+              value={draftWindowEndsAt}
+              min={dateAfterDays(1)}
+              onChange={(e) => setDraftWindowEndsAt(e.target.value)}
+              className={inputClassShort}
+            />
+            <span className="text-[11px] text-muted">The forecast cannot be resolved or scored until this date.</span>
+          </label>
+          {!prediction && (
+            <label className="mt-2 flex flex-col gap-1.5">
+              <span className="text-xs font-medium text-muted">Edge-case rule (optional)</span>
+              <input
+                type="text"
+                value={draftResolutionRule}
+                onChange={(e) => setDraftResolutionRule(e.target.value)}
+                placeholder="A late reply still counts · silence counts as no"
+                maxLength={200}
+                className={inputClassShort}
+              />
+            </label>
+          )}
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={(!prediction && !draftTargetOutcome.trim()) || !isFuturePredictionWindow(draftWindowEndsAt)}
+              title={
+                !prediction && !draftTargetOutcome.trim()
+                  ? "Name what would count as it happening"
+                  : !isFuturePredictionWindow(draftWindowEndsAt)
+                    ? "Choose a future evaluation date"
+                    : undefined
+              }
+              onClick={() => {
+                onSavePrediction({
+                  statement: prediction?.statement ?? (predictedOutcome ?? ""),
+                  confidence: draftConfidence / 100,
+                  direction: draftDirection,
+                  contextTag: draftContextTag.trim() || null,
+                  targetOutcome: draftTargetOutcome.trim() || undefined,
+                  resolutionRule: draftResolutionRule.trim() || null,
+                  windowEndsAt: draftWindowEndsAt,
+                });
+                setShowForm(false);
+              }}
+              className="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              {prediction ? "Lock new prediction" : "Lock prediction"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="rounded-lg border border-border px-3 py-1.5 text-xs text-muted hover:bg-card-hover"
+            >
+              Cancel
+            </button>
+            <span className="self-center text-[11px] text-muted">
+              {prediction
+                ? "Creates a NEW record — the earlier commitment stays frozen in history (counted, never scored)."
+                : "Once locked, this exact forecast is immutable."}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {onSavePrediction && !showForm && canChangeMind && (
+        <button
+          type="button"
+          onClick={() => setShowForm(true)}
+          aria-expanded={showForm}
+          className="mt-2 text-xs font-medium text-accent underline decoration-dotted underline-offset-2 hover:text-accent-hover"
+        >
+          {prediction ? "Changed your mind? Lock a new prediction" : "Add your probability & lock the prediction"}
+        </button>
+      )}
+    </section>
+  );
+}
+
+function ResolvedFeedback({
+  allEntries,
+  prediction,
+}: {
+  allEntries: import("@/lib/types").Entry[];
+  prediction: PredictionRecord;
+}) {
+  const confidence = prediction.confidence;
+  if (typeof confidence !== "number") return null;
+  const feedback = predictionFeedback(allEntries, confidence);
+  return (
+    <div className="mt-2 rounded-lg border border-accent/20 bg-background px-3 py-2 text-sm">
+      <p>
+        {feedback.personal}
+        {prediction.outcome === "happened"
+          ? " It happened."
+          : prediction.outcome === "not_happened"
+            ? " It did not happen."
+            : " It partly happened."}
+      </p>
+      {feedback.aggregate && <p className="mt-1 text-xs text-muted">{feedback.aggregate}</p>}
+    </div>
+  );
+}
