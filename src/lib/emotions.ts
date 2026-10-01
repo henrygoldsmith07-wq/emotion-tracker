@@ -84,7 +84,16 @@ export function emotionKey(raw: string): string {
     .replace(/[\u2018\u2019\u201c\u201d]/g, "'")
     .replace(/[^\p{L}\p{N}'\s-]/gu, " ")
     .replace(/\s+/g, " ")
-    .trim();
+    .trim()
+    // Apostrophes and hyphens survive normalisation because "can't cope" and
+    // "self-blame" are real family synonyms. But a quote AROUND a label is
+    // punctuation the user typed, not part of the feeling, and it has to go:
+    // without this, a written "not good enough" keys as "'not good enough'",
+    // misses the phrase match, and falls through to the token pass — silently
+    // splitting one experience across two families. Stripping only the edges
+    // keeps internal apostrophes intact.
+    .replace(/^['\s-]+/, "")
+    .replace(/['\s-]+$/, "");
 }
 
 /** Trim a suffix to recover a base word ("anxiousness" → "anxious").
