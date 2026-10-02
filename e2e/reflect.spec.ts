@@ -48,7 +48,11 @@ test("first reflection keeps the primary start action usable", async ({ page }) 
   await expect(startByHand).toBeEnabled();
   await startByHand.click();
 
-  await expect(page.getByText(/Offline guided reflection/i)).toBeVisible();
+  // The hand-written flow opens on the first of the five boxes. (This used to
+  // assert on /Offline guided reflection/i, a string that no component has ever
+  // rendered — the assertion was added together with the change that broke the
+  // unit tests, so the whole e2e suite was skipped and never surfaced it.)
+  await expect(page.getByText("Box 1 · Event")).toBeVisible();
 });
 
 async function startReflection(page: import("@playwright/test").Page) {
@@ -60,22 +64,67 @@ async function startReflection(page: import("@playwright/test").Page) {
   await page.getByRole("button", { name: /Start full reflection/ }).click();
 }
 
+/** Write rows straight into the entries store the app actually reads. */
+async function seedEntries(page: import("@playwright/test").Page, rows: unknown[]) {
+  await page.evaluate(async (payload) => {
+    // Clearing the legacy key too: the app still migrates it on load, and a
+    // stale value would re-seed rows the test is about to delete.
+    localStorage.removeItem("reflectEntries");
+    await new Promise<void>((resolve, reject) => {
+      const open = indexedDB.open("reflect");
+      open.onerror = () => reject(open.error ?? new Error("failed to open database"));
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction("entries", "readwrite");
+        const store = tx.objectStore("entries");
+        for (const row of payload as Record<string, unknown>[]) store.put(row);
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => { db.close(); reject(tx.error ?? new Error("seed transaction failed")); };
+      };
+    });
+  }, rows);
+}
+
+/** Read every entry back out of IndexedDB — the store the app really uses. */
+async function readEntries(page: import("@playwright/test").Page): Promise<unknown[]> {
+  return page.evaluate(
+    () =>
+      new Promise<unknown[]>((resolve, reject) => {
+        const open = indexedDB.open("reflect");
+        open.onerror = () => reject(open.error ?? new Error("failed to open database"));
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction("entries", "readonly");
+          const request = tx.objectStore("entries").getAll();
+          request.onsuccess = () => { db.close(); resolve(request.result); };
+          request.onerror = () => { db.close(); reject(request.error); };
+        };
+      }),
+  );
+}
+
 // ReflectJob guardrail: guided AI stays off until 3 hand-written entries.
-// Seed them via the localStorage→IndexedDB migration (runs on load), so the
-// AI-flow test exercises the unlocked path without a 3× offline walkthrough.
+//
+// These rows must go into IndexedDB, not localStorage. Canonical reflection data
+// lives in IndexedDB (see page.tsx); localStorage only carries tiny settings.
+// Seeding localStorage therefore produced no entries at all, the guard never
+// unlocked, and every test using this helper failed on "Start full reflection"
+// never appearing — a silent no-op rather than an obvious error. It went
+// unnoticed because the unit tests had been failing, so CI skipped e2e
+// entirely.
 async function seedHandwrittenEntries(page: import("@playwright/test").Page, n = 3) {
-  await page.evaluate((count) => {
-    const rows = Array.from({ length: count }, (_, i) => ({
+  await seedEntries(
+    page,
+    Array.from({ length: n }, (_, i) => ({
       id: `hand-seed-${i + 1}`,
-      createdAt: new Date(Date.now() - (count - i) * 86400000).toISOString(),
+      createdAt: new Date(Date.now() - (n - i) * 86400000).toISOString(),
       title: `Hand-written seed ${i + 1}`,
       messages: [{ role: "user", content: `Hand-written situation ${i + 1}: what happened by hand` }],
       status: "complete",
       summary: null,
       reflectionEngine: "local",
-    }));
-    localStorage.setItem("reflectEntries", JSON.stringify(rows));
-  }, n);
+    })),
+  );
   await page.reload();
 }
 
@@ -99,7 +148,6 @@ test("local-only mode routes an unlocked reflection into the hand-written flow",
   await page.getByPlaceholder(/What happened/i).fill("I want this reflection to stay entirely on-device.");
   await page.getByRole("button", { name: "Start by hand →" }).click();
 
-  await expect(page.getByText(/Offline guided reflection/i)).toBeVisible();
   await expect(page.getByText("Box 1 · Event")).toBeVisible();
   expect(apiCalls).toBe(0);
 });
@@ -181,7 +229,11 @@ test("completed hand-written reflection opens its five-box summary instead of re
 
   await expect(page.getByText("Five boxes — structured trace")).toBeVisible();
   await expect(page.getByText(situation)).toBeVisible();
-  await expect(page.getByText("Ask which evidence would strengthen the introduction.")).toBeVisible();
+  // Scoped to the summary section: the same sentence also appears in the
+  // evidence panel, and this assertion is about the five-box summary showing it.
+  await expect(
+    page.getByLabel("Five boxes — structured trace").getByText("Ask which evidence would strengthen the introduction."),
+  ).toBeVisible();
 });
 
 test("history deletion offers a working undo", async ({ page }) => {
@@ -232,11 +284,17 @@ test("create reflection → receive structured output → inspect evidence", asy
   // Observation vs inference separation
   await expect(page.getByText(/Observations \(facts only\)/i)).toBeVisible();
   await expect(page.getByText(/Assumptions to check/i)).toBeVisible();
-  // Evidence inspection
-  await expect(page.getByText(/Evidence-linked observations|Evidence for this reading/i).first()).toBeVisible();
-  await expect(page.getByText(/Evidence against/i)).toBeVisible();
+  // Evidence inspection. The evidence panel is collapsed by default — that is
+  // the point of the redesign, the everyday summary is five boxes — so this
+  // test has to actually inspect it, which is what it claims to do. Locators are
+  // scoped to the disclosure so the assertion cannot accidentally match text
+  // elsewhere on the page.
+  const evidence = page.locator("details").filter({ hasText: "Evidence & reasoning" });
+  await evidence.locator("summary").click();
+  await expect(evidence.getByText(/Evidence-linked observations|Evidence for this reading/i).first()).toBeVisible();
+  await expect(evidence.getByText(/Evidence against/i)).toBeVisible();
   // Hedged language contract
-  await expect(page.getByText(/tentative readings, not diagnoses/i).first()).toBeVisible();
+  await expect(evidence.getByText(/tentative readings, not diagnoses/i).first()).toBeVisible();
 });
 
 test.fixme("reject/correct interpretation and verify correction later", async ({ page }) => {
@@ -286,32 +344,35 @@ test.fixme("reject/correct interpretation and verify correction later", async ({
 });
 
 test("export/delete privacy controls", async ({ page }) => {
-  await page.evaluate(() => {
-    localStorage.setItem(
-      "reflectEntries",
-      JSON.stringify([
-        {
-          id: "e-export-1",
-          createdAt: new Date().toISOString(),
-          title: "Exportable",
-          messages: [{ role: "user", content: "private content export test" }],
-          status: "complete",
-          summary: null,
-        },
-      ]),
-    );
-  });
+  // Seeded into IndexedDB and verified there. This used to seed localStorage
+  // and assert localStorage was emptied afterwards — which passed for the wrong
+  // reason: the app never stored reflections there, so "deleted" was trivially
+  // true and no entry was ever exercised.
+  await seedEntries(page, [
+    {
+      id: "e-export-1",
+      createdAt: new Date().toISOString(),
+      title: "Exportable",
+      messages: [{ role: "user", content: "private content export test" }],
+      status: "complete",
+      summary: null,
+    },
+  ]);
   await page.goto("/");
+  await expect.poll(async () => (await readEntries(page)).length, { timeout: 10_000 }).toBe(1);
+
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.getByText(/Privacy · Export · Encryption/i)).toBeVisible({ timeout: 5000 });
-  await expect(page.getByRole("button", { name: "Export JSON" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Delete all data" })).toBeVisible();
+  // These labels drifted from the buttons PrivacyBar actually renders
+  // ("Export reflections JSON" / "Delete reflection data"). The suite had not
+  // been able to run since the unit tests started failing, so the drift was
+  // never caught.
+  await expect(page.getByRole("button", { name: "Export reflections JSON" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Delete reflection data" })).toBeVisible();
 
   page.on("dialog", (d) => void d.accept());
-  await page.getByRole("button", { name: "Delete all data" }).click();
-  await page.waitForTimeout(500);
-  const remaining = await page.evaluate(() => localStorage.getItem("reflectEntries"));
-  expect(remaining === "[]" || remaining === null).toBeTruthy();
+  await page.getByRole("button", { name: "Delete reflection data" }).click();
+  await expect.poll(async () => (await readEntries(page)).length, { timeout: 10_000 }).toBe(0);
 });
 
 test.fixme("AI-provider failure shows error and allows retry", async ({ page }) => {
