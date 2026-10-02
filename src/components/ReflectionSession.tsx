@@ -283,6 +283,7 @@ export default function ReflectionSession({
             <div className="mt-6 rounded-2xl border border-border bg-card p-6 shadow-sm animate-fade-in">
               <SummaryView
                 summary={entry.summary}
+                entry={entry}
                 longitudinalReview={entry.longitudinalReview ?? null}
                 prediction={entry.prediction ?? null}
                 corrections={corrections}

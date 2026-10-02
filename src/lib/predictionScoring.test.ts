@@ -124,7 +124,15 @@ describe("resolutionFunnel", () => {
     const entries: Entry[] = [
       entryWithPrediction("resolved", rec({ outcome: "happened", resolvedAt: "2020-09-02T00:00:00.000Z" })),
       entryWithPrediction("partial", rec({ outcome: "partial", resolvedAt: "2020-09-02T00:00:00.000Z" })),
-      entryWithPrediction("expired", rec({ windowEndsAt: "2020-01-01" })),
+      // overdue: the window closed before the injected clock (2020-09-10) and
+      // no outcome was ever recorded. It must land in the matured denominator
+      // as unresolved, or coverage silently improves by ignoring it.
+      // (The earlier fixture used windowEndsAt 2020-01-01 against a createdAt
+      // of 2020-08-01 — a window that PREDATES its own commitment, which
+      // normalizePredictionRecord correctly discards. The record then had no
+      // window at all and was counted as open, which is the opposite of what
+      // this row is here to test.)
+      entryWithPrediction("expired", rec({ windowEndsAt: "2020-09-05" })),
       entryWithPrediction("open", rec({ windowEndsAt: "2099-01-01" })),
       entryWithPrediction("noprob", rec({ confidence: null, windowEndsAt: "2099-01-01" })),
       // a superseded commitment: live record replaced pre-maturity

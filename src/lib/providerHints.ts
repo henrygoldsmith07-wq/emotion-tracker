@@ -1,7 +1,13 @@
 import { containsSensitiveData, detectAdversarial } from "./adversarial";
 
 const MAX_PROVIDER_LABEL_CHARS = 60;
-const MAX_PROVIDER_LABEL_WORDS = 8;
+// A category label, not a sentence. Real labels are one or two words ("work
+// stress", "critical feedback"). Anything longer is the user writing prose
+// into a field that is documented as labels-only — and, as this cap is about
+// to show, prose can carry an instruction. Capping length is what actually
+// enforces "never a second transcript"; the injection heuristic below is only
+// the second layer of defence, because heuristics miss novel phrasings.
+const MAX_PROVIDER_LABEL_WORDS = 3;
 
 /** Historical provider context is labels-only, never a second transcript.
  * Reject anything that looks like a sentence, secret/identifier, or prompt

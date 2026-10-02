@@ -1,10 +1,25 @@
 "use client";
 
+import { useState } from "react";
 import type { Entry } from "@/lib/types";
 import type { Correction } from "@/lib/corrections";
 import { patternKey } from "@/lib/corrections";
 import { buildPredictionCalibrationReport } from "@/lib/predictionCalibration";
 import { calibrationFeedbackEnabled } from "@/lib/experiment";
+import { learningSnapshot, MIN_INSTANCES_FOR_CLAIM } from "@/lib/learningSignals";
+import { emotionStats, describeVariants } from "@/lib/emotions";
+import { useEmotionOverrides } from "@/lib/emotionOverrides";
+
+/** Null-aware percentage for the small stat tiles. */
+function pct(value: number | null): string {
+  return value == null ? "\u2014" : `${Math.round(value * 100)}%`;
+}
+
+function displayDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}
 
 interface Props {
   entries: Entry[];
@@ -17,15 +32,18 @@ interface Props {
 export default function InsightsView({ entries, onBack, corrections = [], onDismissPattern, embedded = false }: Props) {
   const completed = entries.filter((e) => e.status === "complete" && e.summary);
 
-  const emotionMap = new Map<string, number>();
-  for (const e of completed) {
-    const emo = e.summary!.coreEmotion.trim();
-    if (emo) emotionMap.set(emo, (emotionMap.get(emo) || 0) + 1);
-  }
-  const emotions = Array.from(emotionMap.entries())
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 8);
-  const maxEmotion = emotions[0]?.[1] || 1;
+  // Raw wording is preserved on every entry; aggregation folds synonyms into a
+  // canonical family at read time and reports which words it merged, so the
+  // user can see (and correct) what happened to their own vocabulary.
+  const { overrides } = useEmotionOverrides();
+  const emotions = emotionStats(completed, overrides).stats.slice(0, 8);
+  const maxEmotion = emotions[0]?.count || 1;
+
+  // The learning signals are the point of this screen. Streak counting and the
+  // frequency chart are demoted below them (see `showFrequency`) because they
+  // measure app usage rather than anything about the user's thinking.
+  const signals = learningSnapshot(entries);
+  const [showFrequency, setShowFrequency] = useState(false);
 
   const biasMap = new Map<string, number>();
   for (const e of completed) {
@@ -58,28 +76,6 @@ export default function InsightsView({ entries, onBack, corrections = [], onDism
   }
   const maxDay = Math.max(...dayCounts.map((d) => d.count), 1);
 
-  let streak = 0;
-  const uniqueDays = new Set(
-    completed.map((e) => {
-      const d = new Date(e.createdAt);
-      d.setHours(0, 0, 0, 0);
-      return d.getTime();
-    }),
-  );
-  let check = new Date(today);
-  while (uniqueDays.has(check.getTime())) {
-    streak++;
-    check.setDate(check.getDate() - 1);
-  }
-  if (streak === 0) {
-    check = new Date(today);
-    check.setDate(check.getDate() - 1);
-    while (uniqueDays.has(check.getTime())) {
-      streak++;
-      check.setDate(check.getDate() - 1);
-    }
-  }
-
   return (
     <div className={`flex flex-col overflow-y-auto animate-fade-in ${embedded ? "" : "h-full p-6"}`}>
       {!embedded && <div className="mb-8 flex items-center justify-between">
@@ -109,19 +105,9 @@ export default function InsightsView({ entries, onBack, corrections = [], onDism
         <div className="flex flex-col gap-8">
           <div className="grid grid-cols-3 gap-3">
             {[
-              { label: "Completed", value: completed.length },
-              {
-                label: "Current streak",
-                value: (
-                  <>
-                    {streak}{" "}
-                    <span className="text-base font-normal text-muted">
-                      days
-                    </span>
-                  </>
-                ),
-              },
-              { label: "Unique emotions", value: emotionMap.size },
+              { label: "Reflections", value: completed.length },
+              { label: "Followed up", value: signals.reviewed },
+              { label: "Still open", value: signals.awaitingReview },
             ].map((stat) => (
               <div
                 key={stat.label}
@@ -137,54 +123,220 @@ export default function InsightsView({ entries, onBack, corrections = [], onDism
             ))}
           </div>
 
-          <div>
-            <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-muted">
-              Last 14 days
-            </h3>
-            {/* Bars are decorative for screen readers — the sr-only summary
-                below carries the actual counts. */}
-            <div aria-hidden="true" className="flex h-24 items-end gap-1.5">
-              {dayCounts.map((d, i) => (
-                <div key={i} className="flex flex-1 flex-col items-center gap-1">
-                  <div
-                    className="w-full rounded-t-md bg-accent transition-all"
-                    style={{
-                      height: `${(d.count / maxDay) * 100}%`,
-                      minHeight: d.count > 0 ? "4px" : "0",
-                    }}
-                    title={`${d.count} reflection${d.count !== 1 ? "s" : ""}`}
-                  />
-                  <span className="text-[10px] text-muted">{d.label}</span>
-                </div>
-              ))}
-            </div>
-            <p className="sr-only">
-              Reflections over the last 14 days:{" "}
-              {dayCounts.map((d) => `${d.label} ${d.count}`).join(", ")}.
+          {signals.awaitingReview > 0 && (
+            <p className="rounded-xl border border-accent/20 bg-accent/5 px-3 py-2 text-xs leading-relaxed text-muted">
+              {signals.awaitingReview} reflection{signals.awaitingReview === 1 ? "" : "s"}
+              {signals.awaitingReview === 1 ? " has" : " have"} no outcome recorded yet.
+              Until that happens there is nothing to learn from {signals.awaitingReview === 1 ? "it" : "them"} —
+              {" "}the loop is only closed on the other side.
             </p>
+          )}
+
+          {/* ── 1. assumptions shown to be unsupported ───────────────────── */}
+          <section className="rounded-xl border border-review/30 bg-reviewsoft p-4">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+              Assumptions that did not hold
+            </h3>
+            {signals.unsupported.length === 0 ? (
+              <p className="mt-1.5 text-sm text-muted">
+                Nothing marked unsupported yet. This section fills in only from outcomes
+                you record yourself — it is never inferred.
+              </p>
+            ) : (
+              <>
+                <p className="mt-1 text-xs text-muted">
+                  {signals.unsupported.length} of your own statements, recorded as unsupported
+                  or only partly supported at follow-up.
+                </p>
+                <ul className="mt-2.5 space-y-2">
+                  {signals.unsupported.slice(0, 6).map((item) => (
+                    <li key={item.entryId + item.assumption} className="rounded-lg border border-border bg-card px-3 py-2">
+                      <p className="text-sm leading-relaxed">&ldquo;{item.assumption}&rdquo;</p>
+                      <p className="mt-0.5 text-[11px] text-muted">{displayDate(item.createdAt)}</p>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </section>
+
+          {/* ── 2. predictions still waiting on an answer ────────────────── */}
+          {signals.awaitingOutcome.length > 0 && (
+            <section className="rounded-xl border border-border bg-card p-4">
+              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                Predictions waiting on an outcome
+              </h3>
+              <p className="mt-1 text-xs text-muted">
+                Locked forecasts with no answer recorded. These stay visible so they cannot
+                quietly leave the denominator.
+              </p>
+              <ul className="mt-2.5 space-y-2">
+                {signals.awaitingOutcome.slice(0, 6).map((item) => (
+                  <li key={item.entryId} className="flex flex-wrap items-baseline justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2">
+                    <span className="text-sm">{item.statement}</span>
+                    <span className="text-[11px] text-muted">
+                      {item.daysOverdue > 0
+                        ? `${item.daysOverdue}d overdue`
+                        : `due ${item.windowEndsAt ? displayDate(item.windowEndsAt) : "—"}`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {/* ── 3. confidence vs reality ─────────────────────────────────── */}
+          <section className="rounded-xl border border-border bg-card p-4">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+              Confidence versus reality
+            </h3>
+            <p className="mt-1.5 text-sm leading-relaxed">{signals.confidence.reading}</p>
+            {signals.confidence.scored > 0 && (
+              <div className="mt-2.5 grid grid-cols-3 gap-2">
+                <div className="rounded-lg border border-border bg-background px-2.5 py-2 text-center">
+                  <p className="text-[10px] font-medium uppercase tracking-wide text-muted">You said</p>
+                  <p className="mt-0.5 text-sm tabular-nums">{pct(signals.confidence.said)}</p>
+                </div>
+                <div className="rounded-lg border border-border bg-background px-2.5 py-2 text-center">
+                  <p className="text-[10px] font-medium uppercase tracking-wide text-muted">Landed</p>
+                  <p className="mt-0.5 text-sm tabular-nums">{pct(signals.confidence.reality)}</p>
+                </div>
+                <div className="rounded-lg border border-border bg-background px-2.5 py-2 text-center">
+                  <p className="text-[10px] font-medium uppercase tracking-wide text-muted">n</p>
+                  <p className="mt-0.5 text-sm tabular-nums">{signals.confidence.scored}</p>
+                </div>
+              </div>
+            )}
+            {signals.confidence.scored > 0 && signals.confidence.scored < MIN_INSTANCES_FOR_CLAIM && (
+              <p className="mt-2 text-[11px] text-muted">
+                Fewer than {MIN_INSTANCES_FOR_CLAIM} resolved predictions — treat this as raw data,
+                not a finding.
+              </p>
+            )}
+          </section>
+
+          {/* ── 4. actions and what followed ─────────────────────────────── */}
+          {(signals.actions.associatedWithBetter.length > 0 || signals.actions.associatedWithWorse.length > 0) && (
+            <section className="rounded-xl border border-border bg-card p-4">
+              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                Actions and what followed
+              </h3>
+              <p className="mt-1 text-xs text-muted">
+                Association only, from your own records — not a recommendation.
+              </p>
+              <div className="mt-2.5 grid gap-3 sm:grid-cols-2">
+                {signals.actions.associatedWithBetter.length > 0 && (
+                  <div>
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-700">
+                      Assumption held
+                    </p>
+                    <ul className="mt-1.5 space-y-1">
+                      {signals.actions.associatedWithBetter.slice(0, 5).map((a) => (
+                        <li key={a.action} className="flex items-baseline justify-between gap-2 text-sm">
+                          <span className="truncate">{a.action}</span>
+                          <span className="text-[11px] text-muted tabular-nums">×{a.count}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {signals.actions.associatedWithWorse.length > 0 && (
+                  <div>
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-700">
+                      Assumption did not hold
+                    </p>
+                    <ul className="mt-1.5 space-y-1">
+                      {signals.actions.associatedWithWorse.slice(0, 5).map((a) => (
+                        <li key={a.action} className="flex items-baseline justify-between gap-2 text-sm">
+                          <span className="truncate">{a.action}</span>
+                          <span className="text-[11px] text-muted tabular-nums">×{a.count}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+
+          {/* Frequency is app usage, not evidence about thinking, so it sits
+              behind a toggle rather than leading the screen. */}
+          <div>
+            <button
+              type="button"
+              onClick={() => setShowFrequency((v) => !v)}
+              aria-expanded={showFrequency}
+              className="flex w-full items-center justify-between gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-left hover:bg-card-hover"
+            >
+              <span>
+                <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted">
+                  How often you wrote things down
+                </span>
+                <span className="mt-0.5 block text-[11px] text-muted">
+                  How often you used the app — not a measure of anything else.
+                </span>
+              </span>
+              <span aria-hidden="true" className="text-xs text-muted">{showFrequency ? "\u2212" : "+"}</span>
+            </button>
+            {showFrequency && (
+              <div className="mt-2.5 rounded-xl border border-border bg-card p-4">
+                <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-muted">
+                  Last 14 days
+                </h3>
+                {/* Bars are decorative for screen readers — the sr-only summary
+                    below carries the actual counts. */}
+                <div aria-hidden="true" className="flex h-24 items-end gap-1.5">
+                  {dayCounts.map((d, i) => (
+                    <div key={i} className="flex flex-1 flex-col items-center gap-1">
+                      <div
+                        className="w-full rounded-t-md bg-accent transition-all"
+                        style={{
+                          height: `${(d.count / maxDay) * 100}%`,
+                          minHeight: d.count > 0 ? "4px" : "0",
+                        }}
+                        title={`${d.count} reflection${d.count !== 1 ? "s" : ""}`}
+                      />
+                      <span className="text-[10px] text-muted">{d.label}</span>
+                    </div>
+                  ))}
+                </div>
+                <p className="sr-only">
+                  Reflections over the last 14 days:{" "}
+                  {dayCounts.map((d) => `${d.label} ${d.count}`).join(", ")}.
+                </p>
+              </div>
+            )}
           </div>
 
           <div>
             <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-muted">
               Most common core emotions
             </h3>
+            <p className="mb-2.5 text-[11px] leading-relaxed text-muted">
+              Your own wording is kept on every reflection. Words that mean the same thing are
+              counted together here, and the exact words are listed beside each bar.
+            </p>
             <div className="flex flex-col gap-2.5">
-              {emotions.map(([emo, count]) => (
-                <div key={emo} className="flex items-center gap-3">
-                  <div
-                    className="w-32 shrink-0 truncate text-sm font-medium"
-                    title={emo}
-                  >
-                    {emo}
+              {emotions.map((stat) => (
+                <div key={stat.canonical} className="flex items-center gap-3">
+                  <div className="w-32 shrink-0">
+                    <div className="truncate text-sm font-medium" title={stat.canonical}>
+                      {stat.canonical}
+                    </div>
+                    {stat.merged && (
+                      <p className="truncate text-[10px] text-muted" title={describeVariants(stat)}>
+                        {describeVariants(stat)}
+                      </p>
+                    )}
                   </div>
                   <div className="h-2 flex-1 overflow-hidden rounded-full bg-border">
                     <div
                       className="h-full rounded-full bg-accent transition-all"
-                      style={{ width: `${(count / maxEmotion) * 100}%` }}
+                      style={{ width: `${(stat.count / maxEmotion) * 100}%` }}
                     />
                   </div>
                   <span className="w-6 text-right text-xs text-muted tabular-nums">
-                    {count}
+                    {stat.count}
                   </span>
                 </div>
               ))}

@@ -5,8 +5,9 @@
 // cursor-based incremental reads, non-destructive open failure handling,
 // lightweight schema validation on read, and a one-shot LSâ†’IDB migration.
 
-import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { Correction } from "./corrections";
+import { sanitizeEntryRow } from "./entrySchema";
 import type { Entry } from "./types";
 
 export interface DbCollectionState {
@@ -28,6 +29,77 @@ export function validateCollectionRows<T>(
   return { valid, invalidCount };
 }
 
+// ── record-level collection diffing ────────────────────────────────────────
+
+/** Row identity for a store, taken from the store's declared keyPath. Returns
+ *  null for any row whose key is missing or unusable — the caller then falls
+ *  back to a full atomic replacement rather than risking a partial write. */
+export function storeKeyReader<T>(store: StoreName): (row: T) => string | null {
+  const keyPath = STORES.find((spec) => spec.name === store)?.keyPath;
+  if (!keyPath) return () => null;
+  return (row: T) => {
+    const value = (row as unknown as Record<string, unknown> | null)?.[keyPath];
+    return typeof value === "string" || typeof value === "number" ? String(value) : null;
+  };
+}
+
+export interface CollectionDiff<T> {
+  upserts: T[];
+  removals: string[];
+}
+
+/** Record-level difference between two collection snapshots.
+ *
+ *  Pure and deliberately conservative: returns null (meaning "this snapshot
+ *  cannot be expressed as record-level writes") when a row has no usable key or
+ *  when keys collide, so a caller never converts an ambiguous collection into
+ *  a partial write that would drop or duplicate rows. An empty diff (nothing
+ *  changed) is a legitimate result and is returned as-is. */
+export function diffCollection<T>(
+  previous: readonly T[],
+  next: readonly T[],
+  keyOf: (row: T) => string | null,
+): CollectionDiff<T> | null {
+  const previousByKey = new Map<string, T>();
+  for (const row of previous) {
+    const key = keyOf(row);
+    if (key === null) return null;
+    if (previousByKey.has(key)) return null;
+    previousByKey.set(key, row);
+  }
+  const nextKeys = new Set<string>();
+  const upserts: T[] = [];
+  for (const row of next) {
+    const key = keyOf(row);
+    if (key === null) return null;
+    if (nextKeys.has(key)) return null;
+    nextKeys.add(key);
+    if (previousByKey.get(key) !== row) upserts.push(row);
+  }
+  const removals: string[] = [];
+  for (const key of previousByKey.keys()) {
+    if (!nextKeys.has(key)) removals.push(key);
+  }
+  return { upserts, removals };
+}
+
+/** Apply a record-level diff atomically: deletions and upserts commit together
+ *  in a single transaction, so a failure can never leave a half-applied
+ *  collection. An empty diff is a no-op rather than an open transaction. */
+export async function applyCollectionDiff<T>(
+  store: StoreName,
+  upserts: readonly T[],
+  removals: readonly string[],
+): Promise<void> {
+  if (upserts.length === 0 && removals.length === 0) return;
+  await enqueueStoreMutation(store, () =>
+    withStore(store, "readwrite", (s) => {
+      for (const key of removals) s.delete(key);
+      for (const row of upserts) s.put(row as unknown as Record<string, unknown>);
+    }),
+  );
+}
+
 /** React binding: loads a store (running the one-shot LS→IDB migration first),
  * validates every row on read, and only enables writes AFTER a successful
  * canonical read. A failed read is fail-closed: React may show an error, but
@@ -35,6 +107,12 @@ export function validateCollectionRows<T>(
 export function useDbCollection<T>(
   store: StoreName,
   validate: (v: unknown) => v is T,
+  /**
+   * Optional second chance for rows the predicate rejects. Normalisation may
+   * recover a legacy or partially-written row; anything it still cannot
+   * recover is counted as malformed and keeps the store fail-closed.
+   */
+  normalise?: (v: unknown) => T | null,
 ): [T[], Dispatch<SetStateAction<T[]>>, DbCollectionState] {
   const [items, setItems] = useState<T[]>([]);
   const [state, setState] = useState<DbCollectionState>({ ready: false, loadError: null, writeError: null });
@@ -56,15 +134,36 @@ export function useDbCollection<T>(
         const all = await getAll<unknown>(store);
         if (!alive) return;
         const checked = validateCollectionRows(all, validate);
-        if (checked.invalidCount > 0) {
+        // Rows the predicate rejects get one recovery attempt through the
+        // store's normaliser (legacy shapes, partial writes, forward-compatible
+        // extras). Recovered rows are used in memory but deliberately NOT
+        // written back: re-serialising a row we merely normalised would strip
+        // any field this build does not know about. Untouched rows therefore
+        // stay byte-identical on disk until the user actually edits them.
+        const loaded = checked.valid.slice();
+        let unrecoverable = 0;
+        if (checked.invalidCount > 0 && normalise) {
+          for (const row of all) {
+            if (validate(row)) continue;
+            const recovered = normalise(row);
+            if (recovered) loaded.push(recovered);
+            else unrecoverable++;
+          }
+        } else {
+          unrecoverable = checked.invalidCount;
+        }
+        if (unrecoverable > 0) {
           setState({
             ready: true,
-            loadError: `${checked.invalidCount} malformed row${checked.invalidCount === 1 ? "" : "s"} found in ${store}; writes are disabled to preserve the raw IndexedDB data.`,
+            loadError: `${unrecoverable} malformed row${unrecoverable === 1 ? "" : "s"} found in ${store}; writes are disabled to preserve the raw IndexedDB data.`,
             writeError: null,
           });
           return;
         }
-        setItems(checked.valid);
+        setItems(loaded);
+        // The canonical read IS the on-disk state. Recording it as the
+        // write baseline is what makes the first mutation a real diff.
+        committedSnapshot.current = loaded;
         setState({ ready: true, loadError: null, writeError: null });
       } catch (error) {
         if (!alive) return;
@@ -79,6 +178,14 @@ export function useDbCollection<T>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store]);
 
+  // Last snapshot known to be committed. Starts as the hydrated read so the
+  // first diff is measured against what is actually on disk, not against [].
+  const committedSnapshot = useRef<T[] | null>(null);
+  // Row identity for this store comes from its declared keyPath — the same
+  // field IndexedDB itself keys on, so a diff can never silently rewrite a
+  // different record than the one React believes it edited.
+  const keyOf = useMemo(() => storeKeyReader(store), [store]);
+
   useEffect(() => {
     if (!state.ready || state.loadError) return;
     const version = mutationVersion.current;
@@ -86,11 +193,28 @@ export function useDbCollection<T>(
     queuedVersion.current = version;
     const snapshot = items;
 
+    // Ordinary edits are record-level: compute what actually changed and write
+    // only those rows. A full clear+rewrite is reserved for atomic bulk
+    // replacement (imports, restores, corpus snapshots), where "the store now
+    // holds exactly this" is the real intent and a partial write would corrupt
+    // it. Rewriting every row for a single edited entry would, on a large
+    // journal, cost a full-store transaction and briefly leave the collection
+    // empty mid-clear.
+    //
     // All writes for a store share the module-level mutation queue, including
     // privacy clears and non-React writers. That prevents a delayed older
     // snapshot from landing after a later destructive operation.
-    void replaceAll(store, snapshot)
+    const baseline = committedSnapshot.current ?? [];
+    const diff = diffCollection(baseline, snapshot, keyOf);
+    const write = diff
+      ? applyCollectionDiff(store, diff.upserts, diff.removals)
+      : replaceAll(store, snapshot);
+
+    void write
       .then(() => {
+        // Only advance the baseline once the write actually committed. A failed
+        // write therefore replays on the next mutation instead of being lost.
+        committedSnapshot.current = snapshot;
         setState((current) => current.writeError ? { ...current, writeError: null } : current);
       })
       .catch((error) => {
@@ -98,7 +222,10 @@ export function useDbCollection<T>(
         console.warn(`IndexedDB write failed for "${store}":`, error);
         setState((current) => ({ ...current, writeError: message }));
       });
-  }, [items, state.ready, state.loadError, store]);
+    // keyOf is memoised from `store` alone, which is already listed, so this
+    // entry can never re-fire the write on its own — it is here because the
+    // effect genuinely reads it and the hook rule cannot see through useMemo.
+  }, [items, state.ready, state.loadError, store, keyOf]);
 
   return [items, setCollection, state];
 }
@@ -308,16 +435,128 @@ export async function clearStores(stores: readonly StoreName[]): Promise<void> {
 
 // â”€â”€ schema validation on read â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
+const ENTRY_STATUSES = new Set(["in_progress", "complete"]);
+const MESSAGE_ROLES = new Set(["user", "assistant"]);
+const PROVENANCE_ENGINES = new Set(["ai", "local"]);
+const PROVENANCE_PROVIDERS = new Set(["nvidia", "openrouter"]);
+const VERDICTS = new Set(["supported", "unsupported", "partial", "unclear"]);
+const PREDICTION_RATINGS = new Set(["accurate", "partial", "inaccurate", "not_testable"]);
+const PREDICTION_OUTCOMES = new Set(["happened", "partial", "not_happened"]);
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function isIsoDate(v: unknown): v is string {
+  return typeof v === "string" && v.trim() !== "" && !Number.isNaN(new Date(v).getTime());
+}
+
+function isStringArray(v: unknown): v is string[] {
+  return Array.isArray(v) && v.every((item) => typeof item === "string");
+}
+
+/** Deep structural check of a stored summary. The hedged-language contract is
+ *  enforced at generation time by validation.ts and is deliberately NOT
+ *  re-applied here: a row must never be discarded because a stored string once
+ *  failed a prompt contract. This guard exists to stop corrupt data reaching
+ *  code that assumes the shape. */
+function isValidStoredSummary(v: unknown): boolean {
+  if (!isPlainObject(v) || !isPlainObject(v.trace)) return false;
+  const t = v.trace;
+  if (typeof t.event !== "string") return false;
+  if (!isStringArray(t.observations) || !isStringArray(t.assumptions)) return false;
+  if (!isStringArray(t.alternativeInterpretations)) return false;
+  if (typeof t.namedEmotion !== "string" || typeof t.intendedAction !== "string") return false;
+  if (t.followUpAt !== null && t.followUpAt !== undefined && !isIsoDate(t.followUpAt)) return false;
+  if (t.assumptionChecks !== undefined && t.assumptionChecks !== null) {
+    if (!Array.isArray(t.assumptionChecks)) return false;
+    if (!t.assumptionChecks.every((c) => isPlainObject(c) && typeof c.assumption === "string" && typeof c.falsifier === "string")) return false;
+  }
+  if (!isStringArray(v.underlyingTriggers) || !isStringArray(v.cautionFlags) || !isStringArray(v.suggestedNextSteps)) return false;
+  if (!Array.isArray(v.possibleBiases)) return false;
+  if (!v.possibleBiases.every((b) => isPlainObject(b) && typeof b.type === "string" && typeof b.description === "string"
+    && typeof b.confidence === "number" && Number.isFinite(b.confidence)
+    && b.confidence >= 0 && b.confidence <= 1
+    && isStringArray(b.evidenceFor) && isStringArray(b.evidenceAgainst))) return false;
+  if (v.overallConfidence !== undefined && v.overallConfidence !== null) {
+    if (typeof v.overallConfidence !== "number" || !Number.isFinite(v.overallConfidence)
+      || v.overallConfidence < 0 || v.overallConfidence > 1) return false;
+  }
+  return typeof v.coreEmotion === "string";
+}
+
+/** Deep structural check of a stored prediction record. Chronology is NOT
+ *  re-derived here (sanitizePrediction owns that); this only refuses rows that
+ *  could corrupt scoring math. */
+function isValidStoredPrediction(v: unknown): boolean {
+  if (!isPlainObject(v)) return false;
+  if (typeof v.id !== "string" || typeof v.entryId !== "string") return false;
+  if (!isIsoDate(v.createdAt)) return false;
+  if (typeof v.statement !== "string" || !v.statement.trim()) return false;
+  if (typeof v.targetOutcome !== "string") return false;
+  if (v.confidence !== null && v.confidence !== undefined
+    && (typeof v.confidence !== "number" || !Number.isFinite(v.confidence) || v.confidence < 0 || v.confidence > 1)) return false;
+  if (v.outcome !== null && v.outcome !== undefined && !PREDICTION_OUTCOMES.has(v.outcome as string)) return false;
+  if (v.outcome && !isIsoDate(v.resolvedAt)) return false;
+  return true;
+}
+
+/** Deep structural check of generation provenance: a partially-written
+ *  provenance record is worse than none, because it looks like evidence of how
+ *  a reflection was produced. */
+function isValidStoredProvenance(v: unknown): boolean {
+  if (!isPlainObject(v)) return false;
+  if (!PROVENANCE_ENGINES.has(v.engine as string)) return false;
+  if (!isIsoDate(v.startedAt) || !isIsoDate(v.completedAt)) return false;
+  if (new Date(v.completedAt as string).getTime() < new Date(v.startedAt as string).getTime()) return false;
+  if (v.provider !== null && v.provider !== undefined && !PROVENANCE_PROVIDERS.has(v.provider as string)) return false;
+  if (v.attempts !== undefined && (typeof v.attempts !== "number" || !Number.isFinite(v.attempts) || v.attempts < 0)) return false;
+  return true;
+}
+
+function isValidStoredReview(v: unknown): boolean {
+  if (v === null || v === undefined) return true;
+  if (!isPlainObject(v)) return false;
+  if (v.assumptionVerdict !== null && v.assumptionVerdict !== undefined
+    && !VERDICTS.has(v.assumptionVerdict as string)) return false;
+  if (v.predictionRating !== null && v.predictionRating !== undefined
+    && !PREDICTION_RATINGS.has(v.predictionRating as string)) return false;
+  if (v.reviewedAt !== null && v.reviewedAt !== undefined && !isIsoDate(v.reviewedAt)) return false;
+  return true;
+}
+
 export function isValidEntry(v: unknown): v is Entry {
-  if (typeof v !== "object" || v === null) return false;
-  const e = v as Record<string, unknown>;
-  return typeof e.id === "string" && typeof e.createdAt === "string" && Array.isArray(e.messages) && ("summary" in e);
+  if (!isPlainObject(v)) return false;
+  if (typeof v.id !== "string" || !v.id.trim()) return false;
+  if (!isIsoDate(v.createdAt)) return false;
+  if (typeof v.title !== "string") return false;
+  if (!Array.isArray(v.messages)) return false;
+  if (!v.messages.every((m) => isPlainObject(m) && MESSAGE_ROLES.has(m.role as string) && typeof m.content === "string")) return false;
+  if (!ENTRY_STATUSES.has(v.status as string)) return false;
+  if (v.summary !== null && v.summary !== undefined && !isValidStoredSummary(v.summary)) return false;
+  if (!isValidStoredReview(v.longitudinalReview)) return false;
+  if (v.prediction !== null && v.prediction !== undefined && !isValidStoredPrediction(v.prediction)) return false;
+  if (v.predictionHistory !== undefined && v.predictionHistory !== null) {
+    if (!Array.isArray(v.predictionHistory) || !v.predictionHistory.every(isValidStoredPrediction)) return false;
+  }
+  if (v.generation !== undefined && v.generation !== null && !isValidStoredProvenance(v.generation)) return false;
+  return true;
+}
+
+/** Recovery pass for stored rows the predicate above rejects. Never invents
+ *  identity: a row without a usable id or createdAt is reported as
+ *  unrecoverable rather than rewritten into a record that can never be
+ *  addressed again. */
+export function coerceStoredEntry(v: unknown): Entry | null {
+  return sanitizeEntryRow(v, { mode: "local" });
 }
 
 export function isValidCorrection(v: unknown): v is Correction {
-  if (typeof v !== "object" || v === null) return false;
-  const c = v as Record<string, unknown>;
-  return typeof c.key === "string" && typeof c.kind === "string" && typeof c.rejectedAt === "string";
+  if (!isPlainObject(v)) return false;
+  if (typeof v.key !== "string" || !v.key.trim()) return false;
+  if (typeof v.kind !== "string" || !v.kind.trim()) return false;
+  if (!isIsoDate(v.rejectedAt)) return false;
+  return true;
 }
 
 // â”€â”€ one-shot localStorage â†’ IndexedDB migration (versioned stages) â”€â”€â”€â”€â”€
