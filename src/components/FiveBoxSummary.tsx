@@ -42,11 +42,14 @@ export default function FiveBoxSummary({
     <section aria-labelledby="five-box-heading" className="rounded-xl border border-border bg-card">
       <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border px-4 py-3">
         <h2 id="five-box-heading" className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-          Your reflection · five boxes
+          Five boxes — structured trace
         </h2>
-        <p className="text-[11px] text-muted">
-          {observationCount > 0 ? `${observationCount} observation${observationCount === 1 ? "" : "s"} recorded` : "No observations recorded"}
-        </p>
+        <div>
+          <p className="text-[11px] text-muted">event → assumptions → alternatives → action → follow-up</p>
+          <p className="text-[11px] text-muted">
+            {observationCount > 0 ? `${observationCount} observation${observationCount === 1 ? "" : "s"} recorded` : "No observations recorded"}
+          </p>
+        </div>
       </div>
 
       <ol className="flex flex-col gap-2.5 p-4">
@@ -56,13 +59,21 @@ export default function FiveBoxSummary({
           ) : (
             <Empty>No event was written for this reflection.</Empty>
           )}
+          <Labeled label="Observations (facts only)">
+            <TextOrEmpty
+              items={trace.observations.filter((o) => o.trim())}
+              empty="No observations separated out for this reflection."
+            />
+          </Labeled>
         </FiveBoxStep>
 
         <FiveBoxStep index={2} label="Assumptions" hint="what you treated as fact but could not check yet">
-          <TextOrEmpty
-            items={assumptions}
-            empty="No assumptions named — either the reading was plain observation, or none were asked for."
-          />
+          <Labeled label="Assumptions to check">
+            <TextOrEmpty
+              items={assumptions}
+              empty="No assumptions named — either the reading was plain observation, or none were asked for."
+            />
+          </Labeled>
         </FiveBoxStep>
 
         <FiveBoxStep index={3} label="Alternatives" hint="other readings of the same situation">
@@ -157,6 +168,22 @@ function Mini({ label, value }: { label: string; value?: string }) {
     <div className="rounded-lg border border-border bg-card px-3 py-2">
       <p className="text-[11px] font-medium uppercase tracking-wide text-muted">{label}</p>
       <p className="mt-0.5 text-sm">{value?.trim() || <span className="text-muted">—</span>}</p>
+    </div>
+  );
+}
+
+/**
+ * Names what a list contains, and — for the two lists that matter most here —
+ * states the rule that separates them. The user's ability to tell an
+ * observation from an inference is the single most useful thing this screen
+ * does, so that rule is written next to the list rather than buried in a
+ * tooltip or a settings page.
+ */
+function Labeled({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="mt-2">
+      <p className="text-[11px] font-medium uppercase tracking-wide text-muted">{label}</p>
+      <div className="mt-0.5">{children}</div>
     </div>
   );
 }
