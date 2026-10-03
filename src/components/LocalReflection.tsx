@@ -129,6 +129,7 @@ export default function LocalReflection({
   onSavePrediction,
   calibrationFeedbackDisabled = false,
   onOpenRealityCheck,
+  onUpdateContext,
   onDismissPattern,
 }: {
   entry: Entry;

@@ -1,7 +1,7 @@
 "use client";
 
 import type { Entry, PredictionOutcome } from "@/lib/types";
-import { isDue } from "./summaryUi";
+import { isDue } from "@/components/summaryUi";
 
 // historyFilters.ts — lightweight retrieval filters for History.
 //

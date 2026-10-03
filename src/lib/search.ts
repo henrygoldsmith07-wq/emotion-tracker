@@ -221,7 +221,7 @@ export function entryTags(e: Entry): string[] {
   return [...tags].slice(0, 8);
 }
 
-export function allTopics(entries: Entry[]): { tag: string; count: number; entryIds: string[] }[] {
+export function allTopics(entries: readonly Entry[]): { tag: string; count: number; entryIds: string[] }[] {
   const m = new Map<string, string[]>();
   for (const e of entries) {
     for (const t of entryTags(e)) {

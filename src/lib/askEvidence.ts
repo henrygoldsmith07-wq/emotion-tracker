@@ -114,7 +114,7 @@ function insufficientAnswer(counts: EvidenceAnswer["counts"], hint: string): Evi
 function answerAssumption(entries: readonly Entry[], query: string): EvidenceAnswer {
   // Find the assumption groups whose wording matches the query.
   const groups = detectRecurringAssumptions(entries, 0.35);
-  const queryTokens = new Set(tokens(query));
+  const queryTokens = tokens(query);
   const matched = groups
     .map((g) => ({ group: g, sim: jaccard(query, g.representative) + overlap(queryTokens, g.representative) }))
     .filter((m) => m.sim > 0.12)
@@ -156,11 +156,15 @@ function answerAssumption(entries: readonly Entry[], query: string): EvidenceAns
   return { answer, counts, examples, uncertainty: uncertaintyLine(counts), insufficient: counts.checked === 0 };
 }
 
-function overlap(queryTokens: string[], text: string): number {
-  const t = new Set(tokens(text));
+function overlap(queryTokens: Iterable<string>, text: string): number {
+  const t = tokens(text);
   let hits = 0;
-  for (const q of queryTokens) if (t.has(q)) hits++;
-  return queryTokens.size ? hits / queryTokens.size : 0;
+  let size = 0;
+  for (const q of queryTokens) {
+    size++;
+    if (t.has(q)) hits++;
+  }
+  return size ? hits / size : 0;
 }
 
 function answerMisread(entries: readonly Entry[]): EvidenceAnswer {
@@ -196,7 +200,7 @@ function answerMisread(entries: readonly Entry[]): EvidenceAnswer {
 
 function answerAction(entries: readonly Entry[], query: string): EvidenceAnswer {
   // Match query verbs against recorded actions and report what followed.
-  const queryTokens = new Set(tokens(query));
+  const queryTokens = tokens(query);
   const actions = new Map<string, Entry[]>();
   for (const e of reviewedEntries(entries)) {
     const verb = (e.longitudinalReview?.actualActionTaken || e.summary?.trace.intendedAction || "").trim();

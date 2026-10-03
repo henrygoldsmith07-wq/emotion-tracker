@@ -121,7 +121,7 @@ export default function Home() {
     if (!deleted) return;
 
     deleteEntry(id);
-    if (screen.kind !== "view" && screen.id === id) setScreen({ kind: "view", view: "reflect" });
+    if (screen.kind !== "view" && screen.kind !== "new" && screen.id === id) setScreen({ kind: "view", view: "reflect" });
     setToast({
       message: "Reflection deleted.",
       actionLabel: "Undo",
@@ -289,7 +289,6 @@ export default function Home() {
         ) : screen.kind === "complete" && selectedEntry ? (
           <CompletionView
             key={selectedEntry.id}
-            entry={selectedEntry}
             summary={selectedEntry.summary!}
             prediction={selectedEntry.prediction ?? null}
             mode={selectedEntry.mode ?? "full"}

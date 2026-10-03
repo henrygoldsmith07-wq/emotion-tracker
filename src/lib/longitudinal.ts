@@ -50,7 +50,7 @@ export interface RecurringAssumption {
  *  opts.semantic enables the hybrid pipeline (semantic → lexical → entity →
  *  temporal) so differently-worded versions of the same interpretation group
  *  while polarity guards and min-length substring rules stay intact. */
-export function detectRecurringAssumptions(entries: Entry[], threshold = 0.4, opts: { semantic?: boolean } = {}): RecurringAssumption[] {
+export function detectRecurringAssumptions(entries: readonly Entry[], threshold = 0.4, opts: { semantic?: boolean } = {}): RecurringAssumption[] {
   const all: { entryId: string; assumption: string; createdAt: string }[] = [];
   for (const e of entries) {
     if (!e.summary) continue;
