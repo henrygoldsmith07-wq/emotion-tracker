@@ -27,6 +27,7 @@ export default function MainNav({ view, dueCount = 0, onChange }: {
           <button
             key={item.id}
             type="button"
+            data-testid={`nav-${item.id}`}
             aria-current={active ? "page" : undefined}
             onClick={() => onChange(item.id)}
             className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${active ? "bg-accent text-white shadow-sm" : "text-muted hover:bg-card-hover hover:text-foreground"}`}

@@ -177,6 +177,7 @@ export default function QuickReflection({
                   </label>
                   <textarea
                     id="quick-alternative"
+                    aria-label={QUICK_ALTERNATIVE_PROMPT}
                     rows={2}
                     placeholder="A different reading of the same facts…"
                     defaultValue={answers.alternative ?? ""}

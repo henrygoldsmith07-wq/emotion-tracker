@@ -106,18 +106,18 @@ test("Quick reflection completes with the simplified three-question flow", async
   // Question 1 was the intake line; the flow continues at question 2 — no
   // emotion, outcome or prediction-wording screens anywhere.
   await expect(page.getByText("Question 2 of 3")).toBeVisible();
-  await page.getByLabel("What might you be assuming?").fill("They are avoiding me.");
+  await page.locator('textarea[aria-label="What might you be assuming?"]').fill("They are avoiding me.");
   // The alternative explanation is an optional inline expansion, not a step.
   await page.getByRole("button", { name: /Another explanation/ }).click();
-  await page.getByLabel("What is another plausible explanation?").fill("They were travelling.");
+  await page.locator('textarea[aria-label="What is another plausible explanation?"]').fill("They were travelling.");
   await page.getByRole("button", { name: "Next →" }).click();
 
-  await page.getByLabel("What will you do next?").fill("Ask them directly.");
+  await page.locator('textarea[aria-label="What will you do next?"]').fill("Ask them directly.");
   await page.getByRole("button", { name: "Next →" }).click();
 
   // Optional prediction step.
   await expect(page.getByText("What do you think will happen?")).toBeVisible();
-  await page.getByLabel("What do you think will happen?").fill("They will reply tomorrow.");
+  await page.locator('textarea[aria-label="What do you think will happen?"]').fill("They will reply tomorrow.");
   await expect(page.getByLabel("How likely? — probability")).toBeVisible();
   await expect(page.getByLabel("When will you know?")).toBeVisible();
 
@@ -143,26 +143,29 @@ test("Quick reflection completes with the simplified three-question flow", async
 test("Quick mode skips the prediction without penalty and Full keeps the deep process", async ({ page }) => {
   // Quick with skip
   await startQuick(page, "Skipped the prediction this time.");
-  await page.getByLabel("What might you be assuming?").fill("Nothing much.");
+  await page.locator('textarea[aria-label="What might you be assuming?"]').fill("Nothing much.");
   await page.getByRole("button", { name: "Next →" }).click();
-  await page.getByLabel("What will you do next?").fill("Let it go.");
+  await page.locator('textarea[aria-label="What will you do next?"]').fill("Let it go.");
   await page.getByRole("button", { name: "Next →" }).click();
   await page.getByRole("button", { name: "Skip prediction" }).click();
   await expect(page.getByTestId("reflection-complete")).toBeVisible();
 
   // Full mode still exposes the structured five-box hand-written process.
+  // The button label depends on whether guided AI has unlocked (the completed
+  // Quick reflection may already count as the hand-written one); both of the
+  // unlocked labels below route to the local flow when clicked as written.
   await page.getByRole("button", { name: "Done", exact: true }).click();
   await page.getByRole("button", { name: /Full reflection/ }).click();
   await page.getByPlaceholder(/What happened/i).fill("A deeper situation worth exploring.");
-  await page.getByRole("button", { name: "Start by hand →" }).click();
+  await page.getByRole("button", { name: /Do it myself/ }).click();
   await expect(page.getByText("Box 1 · Event")).toBeVisible();
 });
 
 test("unfinished Quick reflection resumes at the first unanswered question", async ({ page }) => {
   await startQuick(page, "Half-written situation.");
-  await page.getByLabel("What might you be assuming?").fill("They forgot on purpose.");
+  await page.locator('textarea[aria-label="What might you be assuming?"]').fill("They forgot on purpose.");
   await page.getByRole("button", { name: "Next →" }).click();
-  await expect(page.getByLabel("What will you do next?")).toBeVisible();
+  await expect(page.locator('textarea[aria-label="What will you do next?"]')).toBeVisible();
 
   // Leave mid-flow and come back through Home's continue section.
   await page.getByRole("button", { name: "History", exact: true }).click();
@@ -172,7 +175,7 @@ test("unfinished Quick reflection resumes at the first unanswered question", asy
 
   // Resumes on question 3 with prior answers intact.
   await expect(page.getByTestId("quick-reflection")).toBeVisible();
-  await expect(page.getByLabel("What will you do next?")).toBeVisible();
+  await expect(page.locator('textarea[aria-label="What will you do next?"]')).toBeVisible();
 });
 
 test("due follow-up opens Reality Check and completing it clears the queue", async ({ page }) => {
@@ -183,7 +186,7 @@ test("due follow-up opens Reality Check and completing it clears the queue", asy
   await expect(page.getByText("1 thing to check")).toBeVisible();
 
   // Check tab shows the same queue and carries the badge count.
-  await page.getByRole("button", { name: /Check/ }).click();
+  await page.getByTestId("nav-check").click();
   await expect(page.getByTestId("due-queue")).toBeVisible();
 
   await page.getByRole("button", { name: "Check what happened →" }).first().click();
@@ -268,32 +271,30 @@ test("Learn leads with evidence-backed findings and honest empty states", async 
   await expect(page.getByTestId("learned-synthesis")).toBeVisible();
   await expect(page.getByText(/honest answer|no learning yet/i).first()).toBeVisible();
 
-  // With two contradicting check-ins the learning card appears with its n.
+  // With two contradicting check-ins of the same assumption the learning card
+  // appears and its weak evidence is labelled as such rather than dressed up.
+  const base = dueEntry({ id: "ins-1" }) as Record<string, unknown>;
+  const summary1 = JSON.parse(JSON.stringify(base.summary)) as Record<string, unknown>;
+  const summary2 = JSON.parse(JSON.stringify(base.summary)) as Record<string, unknown>;
+  const review = {
+    actualActionTaken: "Asked for one concrete example",
+    actualOutcome: "They said the handover was mostly fine",
+    assumptionVerdict: "unsupported",
+    calibrationNote: "Assumption one",
+    reviewedAt: new Date().toISOString(),
+    predictionRating: null,
+    nextTimePrediction: null,
+  };
   await seedEntries(page, [
-    dueEntry({ id: "ins-1", summary: dueEntry({ id: "ins-1" }).summary }),
-    dueEntry({
-      id: "ins-2",
-      title: "Second reflection",
-      summary: (dueEntry({ id: "ins-2" }).summary as Record<string, unknown>),
-    }),
-    {
-      ...dueEntry({ id: "ins-3" }),
-      longitudinalReview: {
-        actualActionTaken: "Asked for one concrete example",
-        actualOutcome: "They said the handover was mostly fine",
-        assumptionVerdict: "unsupported",
-        calibrationNote: "Assumption one",
-        reviewedAt: new Date().toISOString(),
-        predictionRating: null,
-        nextTimePrediction: null,
-      },
-    },
+    { ...base, id: "ins-1", summary: summary1, longitudinalReview: { ...review } },
+    { ...base, id: "ins-2", title: "Second reflection", summary: summary2, longitudinalReview: { ...review } },
+    { ...base, id: "ins-3", title: "Third reflection" },
   ]);
 
   await page.getByRole("button", { name: "Learn", exact: true }).click();
   await expect(page.getByTestId("learned-synthesis")).toBeVisible();
-  // Weak evidence is labelled as such rather than dressed up.
   await expect(page.getByText(/Based on \d+ check-in/).first()).toBeVisible();
+  await expect(page.getByText("weak evidence").first()).toBeVisible();
 });
 
 test("Learn keeps research detail behind a disclosure", async ({ page }) => {
@@ -301,7 +302,7 @@ test("Learn keeps research detail behind a disclosure", async ({ page }) => {
   const research = page.locator("details").filter({ hasText: "Evidence & research details" });
   await expect(research.locator("summary")).toBeVisible();
   // Collapsed by default: no calibration stats on the primary surface.
-  await expect(page.getByText(/Brier/)).toHaveCount(0);
+  await expect(page.getByText(/Brier/).first()).toBeHidden();
   await research.locator("summary").click();
   await expect(page.getByText(/Brier|How reliable is Reflect/).first()).toBeVisible();
 });
@@ -335,11 +336,11 @@ test("mobile-critical controls carry accessible labels at narrow width", async (
 
   // Quick reflection controls are all labelled at mobile width.
   await startQuick(page, "Small screen situation.");
-  await page.getByLabel("What might you be assuming?").fill("It will be awkward.");
+  await page.locator('textarea[aria-label="What might you be assuming?"]').fill("It will be awkward.");
   await page.getByRole("button", { name: "Next →" }).click();
-  await page.getByLabel("What will you do next?").fill("Send the message.");
+  await page.locator('textarea[aria-label="What will you do next?"]').fill("Send the message.");
   await page.getByRole("button", { name: "Next →" }).click();
-  await page.getByLabel("What do you think will happen?").fill("They will reply same day.");
+  await page.locator('textarea[aria-label="What do you think will happen?"]').fill("They will reply same day.");
   await expect(page.getByLabel("How likely? — probability")).toBeVisible();
   await expect(page.getByLabel("When will you know?")).toBeVisible();
   await page.getByRole("button", { name: /Finish & lock prediction/ }).click();
@@ -352,13 +353,13 @@ test("mobile-critical controls carry accessible labels at narrow width", async (
 
 test("Quick reflection survives a reload through IndexedDB", async ({ page }) => {
   await startQuick(page, "Persistence across reload.");
-  await page.getByLabel("What might you be assuming?").fill("It will vanish.");
+  await page.locator('textarea[aria-label="What might you be assuming?"]').fill("It will vanish.");
   await page.getByRole("button", { name: "Next →" }).click();
-  await expect(page.getByLabel("What will you do next?")).toBeVisible();
+  await expect(page.locator('textarea[aria-label="What will you do next?"]')).toBeVisible();
 
   await page.reload();
   await expect(page.getByTestId("continue-reflection")).toBeVisible();
   await page.getByRole("button", { name: "Continue →" }).click();
   await expect(page.getByTestId("quick-reflection")).toBeVisible();
-  await expect(page.getByLabel("What will you do next?")).toBeVisible();
+  await expect(page.locator('textarea[aria-label="What will you do next?"]')).toBeVisible();
 });

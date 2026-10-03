@@ -277,16 +277,21 @@ test("create reflection → receive structured output → inspect evidence", asy
 
   await startReflection(page);
 
-  // Answer each question until the summary lands
+  // Answer each question until the summary lands. The composer is hidden
+  // while a request is in flight, so wait for it before each answer; after the
+  // summary the app lands on the completion state.
   const box = page.getByPlaceholder(/Answer one question/i);
   const send = page.getByRole("button", { name: "Send", exact: true });
   for (let i = 0; i < 4; i++) {
+    if ((await page.getByTestId("reflection-complete").count()) > 0) break;
+    await expect(box).toBeVisible({ timeout: 15_000 });
     await box.fill(`Answer ${i + 1}: what was observed and alternative readings`);
     await send.click();
-    await page.waitForTimeout(700);
-    if ((await page.getByText("Structured trace").count()) > 0) break;
+    await page.waitForTimeout(500);
   }
 
+  await expect(page.getByTestId("reflection-complete")).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "View full evidence" }).click();
   await expect(page.getByText("Structured trace")).toBeVisible({ timeout: 10_000 });
   // Observation vs inference separation
   await expect(page.getByText(/Observations \(facts only\)/i)).toBeVisible();
