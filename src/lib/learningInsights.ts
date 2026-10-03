@@ -6,10 +6,11 @@
 // outcomes, what they actually did — never from model inference about them.
 //
 // Three rules, enforced by construction:
-//   1. Evidence-first. Each insight carries its entry links and sample size.
-//      Anything below MIN_EVIDENCE_FOR_STRONG_CLAIM says so in its own text.
+//   1. Evidence-first. Each insight carries its supporting, contradictory and
+//      unresolved case counts plus its entry links. Anything below
+//      MIN_EVIDENCE_FOR_STRONG_CLAIM says so in its own text.
 //   2. Association, not causation. Wording never says an action caused an
-//      outcome; it says what happened together, with the count.
+//      outcome; it says what happened together, with the counts.
 //   3. Nothing is invented. If the data does not support a claim, the insight
 //      is simply absent. An empty Learn screen says so instead of guessing.
 
@@ -29,11 +30,24 @@ export const MIN_EVIDENCE_FOR_ANY_CLAIM = 2;
 export type InsightCategory =
   | "assumption-contradicted"
   | "prediction-bias"
+  | "negative-expectation"
+  | "context-contrast"
   | "recurring-context"
   | "action-outcome"
   | "emotion-context"
   | "evidence-shift"
   | "open-questions";
+
+export interface InsightCases {
+  /** Reality Checks where the claim held. */
+  supported: number;
+  /** Reality Checks where it did not. */
+  contradicted: number;
+  /** Cases that exist but cannot be judged yet. */
+  unresolved: number;
+  /** Total cases behind the claim (the three above plus partial/unclear). */
+  total: number;
+}
 
 export interface LearningInsight {
   key: string;
@@ -46,6 +60,8 @@ export interface LearningInsight {
   evidenceCount: number;
   /** Explicit sample-size honesty when evidence is thin. */
   weakEvidence: boolean;
+  /** Supporting / contradictory / unresolved breakdown. */
+  cases: InsightCases;
   /** Underlying reflections this claim rests on. */
   entryIds: string[];
   /** Caveat shown to the user: association, ambiguity, or small n. */
@@ -80,17 +96,30 @@ function trimWords(text: string, max = 90): string {
   return clean.length <= max ? clean : `${clean.slice(0, max - 1).trimEnd()}…`;
 }
 
+function emptyCases(): InsightCases {
+  return { supported: 0, contradicted: 0, unresolved: 0, total: 0 };
+}
+
+/** Case breakdown for one recurring-assumption group across all entries. */
+function groupCases(entries: readonly Entry[], memberIds: string[]): InsightCases {
+  const cases = emptyCases();
+  for (const id of memberIds) {
+    const entry = entries.find((e) => e.id === id);
+    if (!entry) continue;
+    cases.total += 1;
+    const verdict = entry.longitudinalReview?.assumptionVerdict ?? null;
+    if (verdict === "supported") cases.supported += 1;
+    else if (verdict === "unsupported" || verdict === "partial") cases.contradicted += 1;
+    else cases.unresolved += 1;
+  }
+  return cases;
+}
+
 // ── 1. assumptions repeatedly contradicted by outcomes ─────────────────
 
-function assumptionContradictionInsight(items: Reviewed[]): LearningInsight | null {
+function assumptionContradictionInsight(items: Reviewed[], entries: readonly Entry[]): LearningInsight | null {
   const contradicted = items.filter((r) => r.verdict === "unsupported" || r.verdict === "partial");
   if (contradicted.length < MIN_EVIDENCE_FOR_ANY_CLAIM) return null;
-
-  // Group the user's own assumption wording across the contradicted entries.
-  const groupable = contradicted
-    .flatMap((r) => (r.entry.summary?.trace.assumptions ?? []).map((assumption) => ({ r, assumption })))
-    .filter((x) => x.assumption.trim());
-  if (groupable.length < MIN_EVIDENCE_FOR_ANY_CLAIM) return null;
 
   const groups = detectRecurringAssumptions(
     contradicted.map((r) => r.entry),
@@ -99,22 +128,27 @@ function assumptionContradictionInsight(items: Reviewed[]): LearningInsight | nu
   const worst = groups
     .map((g) => ({
       representative: g.representative,
-      entryIds: [...new Set(g.members.map((m) => m.entryId))],
+      memberIds: [...new Set(g.members.map((m) => m.entryId))],
       contradictedCount: g.members.filter((m) => contradicted.some((r) => r.entry.id === m.entryId)).length,
     }))
     .filter((g) => g.contradictedCount >= MIN_EVIDENCE_FOR_ANY_CLAIM)
     .sort((a, b) => b.contradictedCount - a.contradictedCount)[0];
   if (!worst) return null;
 
+  const cases = groupCases(entries, worst.memberIds);
   const n = worst.contradictedCount;
   return {
     key: `insight:assumption:${assumptionGroupKey(worst.representative)}`,
     category: "assumption-contradicted",
     headline: `“${trimWords(worst.representative)}” — this assumption has not held ${n} time${n === 1 ? "" : "s"}.`,
-    detail: `It appeared in ${n} reflection${n === 1 ? "" : "s"} where the Reality Check came back unsupported or only partly supported.`,
+    detail:
+      cases.unresolved > 0
+        ? `Of ${cases.total} reflection${cases.total === 1 ? "" : "s"} where it appeared, ${cases.contradicted} came back unsupported or partly unsupported, ${cases.supported} supported, and ${cases.unresolved} can’t be judged yet.`
+        : `It appeared in ${n} reflection${n === 1 ? "" : "s"} where the Reality Check came back unsupported or only partly supported.`,
     evidenceCount: n,
     weakEvidence: n < MIN_EVIDENCE_FOR_STRONG_CLAIM,
-    entryIds: worst.entryIds,
+    cases,
+    entryIds: worst.memberIds,
     caveat: weaknessCaveat(n),
   };
 }
@@ -129,9 +163,15 @@ function predictionBiasInsight(entries: readonly Entry[]): LearningInsight | nul
 
   const optimistic = confidence.gap > 0;
   const n = confidence.scored;
-  const scoredIds = entries
-    .filter((e) => e.prediction && !e.prediction.withdrawnAt && e.prediction.outcome != null && typeof e.prediction.confidence === "number")
-    .map((e) => e.id);
+  const scored = entries.filter(
+    (e) => e.prediction && !e.prediction.withdrawnAt && e.prediction.outcome != null && typeof e.prediction.confidence === "number",
+  );
+  const cases = emptyCases();
+  for (const entry of scored) {
+    cases.total += 1;
+    if (entry.prediction!.outcome === "happened") cases.supported += 1;
+    else if (entry.prediction!.outcome === "not_happened") cases.contradicted += 1;
+  }
 
   return {
     key: `insight:prediction-bias:${optimistic ? "optimistic" : "pessimistic"}`,
@@ -142,7 +182,8 @@ function predictionBiasInsight(entries: readonly Entry[]): LearningInsight | nul
     detail: `Across ${n} resolved predictions you said ${Math.round((confidence.said ?? 0) * 100)}% on average; ${Math.round((confidence.reality ?? 0) * 100)}% of them actually happened.`,
     evidenceCount: n,
     weakEvidence: n < MIN_EVIDENCE_FOR_STRONG_CLAIM,
-    entryIds: scoredIds,
+    cases,
+    entryIds: scored.map((e) => e.id),
     caveat: weaknessCaveat(n),
   };
 }
@@ -150,12 +191,12 @@ function predictionBiasInsight(entries: readonly Entry[]): LearningInsight | nul
 /** Band-level companion: "your 70–90% predictions have happened less often
  *  than you expected", from the same resolved records. */
 function bandInsight(entries: readonly Entry[]): LearningInsight | null {
-  const scored: { entryId: string; confidence: number; value: number }[] = [];
+  const scored: { entry: Entry; confidence: number; value: number }[] = [];
   for (const entry of entries) {
     const record = entry.prediction;
     if (!record || record.withdrawnAt || record.outcome == null || typeof record.confidence !== "number") continue;
     scored.push({
-      entryId: entry.id,
+      entry,
       confidence: record.confidence,
       value: record.outcome === "happened" ? 1 : record.outcome === "partial" ? 0.5 : 0,
     });
@@ -167,6 +208,12 @@ function bandInsight(entries: readonly Entry[]): LearningInsight | null {
     const real = band.reduce((a, b) => a + b.value, 0) / band.length;
     if (said - real < 0.15 && real - said < 0.15) continue;
     const n = band.length;
+    const cases = emptyCases();
+    for (const s of band) {
+      cases.total += 1;
+      if (s.entry.prediction!.outcome === "happened") cases.supported += 1;
+      else if (s.entry.prediction!.outcome === "not_happened") cases.contradicted += 1;
+    }
     return {
       key: `insight:band:${label}`,
       category: "prediction-bias",
@@ -176,11 +223,52 @@ function bandInsight(entries: readonly Entry[]): LearningInsight | null {
       detail: `You put ${Math.round(said * 100)}% on these; ${Math.round(real * 100)}% of them landed (partly counts as half).`,
       evidenceCount: n,
       weakEvidence: n < MIN_EVIDENCE_FOR_STRONG_CLAIM,
-      entryIds: band.map((b) => b.entryId),
+      cases,
+      entryIds: band.map((b) => b.entry.id),
       caveat: weaknessCaveat(n),
     };
   }
   return null;
+}
+
+/** Pessimistic forecasts that reality did not confirm ("expected a negative
+ *  reaction N times — it did not happen in X of the M checked"). */
+function negativeExpectationInsight(entries: readonly Entry[]): LearningInsight | null {
+  const doom = entries.filter(
+    (e) =>
+      e.prediction &&
+      !e.prediction.withdrawnAt &&
+      e.prediction.direction === "worsen" &&
+      e.prediction.confidence != null &&
+      e.prediction.outcome != null,
+  );
+  if (doom.length < MIN_EVIDENCE_FOR_ANY_CLAIM) return null;
+
+  const checked = doom.filter((e) => e.prediction!.outcome !== "partial");
+  const notHappened = checked.filter((e) => e.prediction!.outcome === "not_happened");
+  if (checked.length < MIN_EVIDENCE_FOR_ANY_CLAIM || notHappened.length < MIN_EVIDENCE_FOR_ANY_CLAIM) return null;
+  // Claim only when most pessimistic forecasts missed.
+  if (notHappened.length / checked.length < 0.5) return null;
+
+  const cases = emptyCases();
+  for (const e of doom) {
+    cases.total += 1;
+    if (e.prediction!.outcome === "not_happened") cases.supported += 1;
+    else if (e.prediction!.outcome === "happened") cases.contradicted += 1;
+  }
+
+  const n = doom.length;
+  return {
+    key: "insight:negative-expectation",
+    category: "negative-expectation",
+    headline: `You expected the worst ${n} time${n === 1 ? "" : "s"}. Reality did not confirm it in ${notHappened.length} of the ${checked.length} cases that could be checked.`,
+    detail: "Pessimistic predictions you locked — the outcomes you later recorded next to them.",
+    evidenceCount: n,
+    weakEvidence: n < MIN_EVIDENCE_FOR_STRONG_CLAIM,
+    cases,
+    entryIds: doom.map((e) => e.id),
+    caveat: weaknessCaveat(n),
+  };
 }
 
 // ── 3. recurring contexts where a familiar assumption appears ─────────
@@ -199,6 +287,7 @@ function recurringContextInsight(entries: readonly Entry[]): LearningInsight | n
       .filter((g) => g.inTopic >= MIN_EVIDENCE_FOR_ANY_CLAIM)
       .sort((a, b) => b.inTopic - a.inTopic)[0];
     if (!recurring) continue;
+    const ids = [...new Set(recurring.entryIds.filter((id) => topicSet.has(id)))];
     const n = recurring.inTopic;
     return {
       key: `insight:context:${topic.tag}:${assumptionGroupKey(recurring.representative)}`,
@@ -207,8 +296,62 @@ function recurringContextInsight(entries: readonly Entry[]): LearningInsight | n
       detail: `You wrote a version of this assumption in ${n} of your ${topic.tag} reflections.`,
       evidenceCount: n,
       weakEvidence: n < MIN_EVIDENCE_FOR_STRONG_CLAIM,
-      entryIds: [...new Set(recurring.entryIds.filter((id) => topicSet.has(id)))],
+      cases: groupCases(entries, ids),
+      entryIds: ids,
       caveat: "Repetition is not proof — it may reflect what you tend to write about here, not what is true.",
+    };
+  }
+  return null;
+}
+
+/** Context contrast: the same kind of assumption checked more often in one
+ *  context than another (e.g. text vs face-to-face). Requires real checked
+ *  cases on BOTH sides — no comparison from one side alone. */
+function contextContrastInsight(entries: readonly Entry[]): LearningInsight | null {
+  const contrasts: { a: string; b: string; labelA: string; labelB: string }[] = [
+    { a: "text", b: "in-person", labelA: "over text", labelB: "face-to-face" },
+    { a: "online", b: "social", labelA: "online", labelB: "in-person social" },
+    { a: "school", b: "family", labelA: "at school", labelB: "at home" },
+  ];
+
+  for (const contrast of contrasts) {
+    const sideA = entries.filter((e) => e.context?.interaction === contrast.a || e.context?.situation === contrast.a);
+    const sideB = entries.filter((e) => e.context?.interaction === contrast.b || e.context?.situation === contrast.b);
+    const checkedA = sideA.filter((e) => e.longitudinalReview?.assumptionVerdict);
+    const checkedB = sideB.filter((e) => e.longitudinalReview?.assumptionVerdict);
+    if (checkedA.length < MIN_EVIDENCE_FOR_ANY_CLAIM || checkedB.length < MIN_EVIDENCE_FOR_ANY_CLAIM) continue;
+
+    const contraA = checkedA.filter((e) => ["unsupported", "partial"].includes(e.longitudinalReview!.assumptionVerdict!)).length;
+    const contraB = checkedB.filter((e) => ["unsupported", "partial"].includes(e.longitudinalReview!.assumptionVerdict!)).length;
+    const rateA = contraA / checkedA.length;
+    const rateB = contraB / checkedB.length;
+    if (Math.abs(rateA - rateB) < 0.34) continue;
+
+    const higher = rateA > rateB ? "a" : "b";
+    const cases = emptyCases();
+    for (const e of [...checkedA, ...checkedB]) {
+      cases.total += 1;
+      const v = e.longitudinalReview!.assumptionVerdict!;
+      if (v === "supported") cases.supported += 1;
+      else if (v === "unsupported" || v === "partial") cases.contradicted += 1;
+    }
+
+    return {
+      key: `insight:context-contrast:${contrast.a}:${contrast.b}`,
+      category: "context-contrast",
+      headline:
+        higher === "a"
+          ? `Assumptions made ${contrast.labelA} were contradicted more often than ones made ${contrast.labelB}.`
+          : `Assumptions made ${contrast.labelB} were contradicted more often than ones made ${contrast.labelA}.`,
+      detail:
+        higher === "a"
+          ? `${contraA} of ${checkedA.length} checked ${contrast.labelA} vs ${contraB} of ${checkedB.length} ${contrast.labelB}.`
+          : `${contraB} of ${checkedB.length} checked ${contrast.labelB} vs ${contraA} of ${checkedA.length} ${contrast.labelA}.`,
+      evidenceCount: checkedA.length + checkedB.length,
+      weakEvidence: checkedA.length + checkedB.length < MIN_EVIDENCE_FOR_STRONG_CLAIM * 2,
+      cases,
+      entryIds: [...checkedA, ...checkedB].map((e) => e.id),
+      caveat: "Association only — the situations differed in more than just the medium. Not proof that the medium caused it.",
     };
   }
   return null;
@@ -223,17 +366,23 @@ function actionOutcomeInsight(entries: readonly Entry[]): LearningInsight | null
     ...actions.associatedWithBetter.map((a) => ({ ...a, side: "better" as const })),
   ].filter((a) => a.count >= MIN_EVIDENCE_FOR_ANY_CLAIM);
 
-  // Prefer the strongest single action association.
   const best = candidates.sort((a, b) => b.count - a.count)[0];
   if (!best) return null;
 
-  // Collect the entries where this action text actually appears.
-  const ids = entries
-    .filter((e) => {
-      const verb = (e.longitudinalReview?.actualActionTaken || e.summary?.trace.intendedAction || "").trim();
-      return verb === best.action && e.longitudinalReview?.assumptionVerdict;
-    })
-    .map((e) => e.id);
+  const related = entries.filter((e) => {
+    const verb = (e.longitudinalReview?.actualActionTaken || e.summary?.trace.intendedAction || "").trim();
+    return verb === best.action && e.longitudinalReview?.assumptionVerdict;
+  });
+  const cases = emptyCases();
+  for (const e of entries) {
+    const verb = (e.longitudinalReview?.actualActionTaken || e.summary?.trace.intendedAction || "").trim();
+    if (verb !== best.action) continue;
+    const verdict = e.longitudinalReview?.assumptionVerdict ?? null;
+    cases.total += 1;
+    if (verdict === "supported") cases.supported += 1;
+    else if (verdict === "unsupported" || verdict === "partial") cases.contradicted += 1;
+    else cases.unresolved += 1;
+  }
   const n = best.count;
 
   return {
@@ -245,7 +394,8 @@ function actionOutcomeInsight(entries: readonly Entry[]): LearningInsight | null
     detail: "Association only, from your own check-ins — other things differed too.",
     evidenceCount: n,
     weakEvidence: n < MIN_EVIDENCE_FOR_STRONG_CLAIM,
-    entryIds: ids,
+    cases,
+    entryIds: related.map((e) => e.id),
     caveat: "This is what happened alongside that action, not evidence the action caused it.",
   };
 }
@@ -275,6 +425,7 @@ function emotionContextInsight(entries: readonly Entry[]): LearningInsight | nul
       detail: `You labelled ${n} of your ${topicSet.size} ${topic.tag} reflections this way. Descriptive only — a label you chose, not a diagnosis.`,
       evidenceCount: n,
       weakEvidence: n < MIN_EVIDENCE_FOR_STRONG_CLAIM,
+      cases: groupCases(entries, top.ids),
       entryIds: top.ids,
       caveat: null,
     };
@@ -307,6 +458,7 @@ function evidenceShiftInsight(entries: readonly Entry[]): LearningInsight | null
     const strengthening = isNot(first.verdict) && isSupported(last.verdict);
     if (!weakening && !strengthening) continue;
 
+    const ids = reviewed.map((m) => m.entry.id);
     const n = reviewed.length;
     return {
       key: `insight:shift:${assumptionGroupKey(group.representative)}`,
@@ -317,7 +469,8 @@ function evidenceShiftInsight(entries: readonly Entry[]): LearningInsight | null
       detail: `${reviewed.filter((m) => isSupported(m.verdict)).length} of ${n} check-ins support this assumption now.`,
       evidenceCount: n,
       weakEvidence: n < MIN_EVIDENCE_FOR_STRONG_CLAIM,
-      entryIds: reviewed.map((m) => m.entry.id),
+      cases: groupCases(entries, ids),
+      entryIds: ids,
       caveat: weaknessCaveat(n),
     };
   }
@@ -336,6 +489,10 @@ function openQuestionsInsight(entries: readonly Entry[], now = new Date()): Lear
   const parts: string[] = [];
   if (waiting > 0) parts.push(`${waiting} prediction${waiting === 1 ? "" : "s"} still waiting for an outcome`);
   if (unreviewed > 0) parts.push(`${unreviewed} reflection${unreviewed === 1 ? "" : "s"} with no check-in yet`);
+  const entryIds = [
+    ...snapshot.awaitingOutcome.map((a) => a.entryId),
+    ...entries.filter((e) => e.status === "complete" && e.summary && !e.longitudinalReview?.assumptionVerdict).map((e) => e.id),
+  ];
 
   return {
     key: "insight:open-questions",
@@ -344,10 +501,8 @@ function openQuestionsInsight(entries: readonly Entry[], now = new Date()): Lear
     detail: "Nothing can be learned from these until reality is recorded — the loop closes at the check-in.",
     evidenceCount: total,
     weakEvidence: false,
-    entryIds: [
-      ...snapshot.awaitingOutcome.map((a) => a.entryId),
-      ...entries.filter((e) => e.status === "complete" && e.summary && !e.longitudinalReview?.assumptionVerdict).map((e) => e.id),
-    ],
+    cases: { supported: 0, contradicted: 0, unresolved: total, total },
+    entryIds,
     caveat: null,
   };
 }
@@ -356,10 +511,12 @@ function openQuestionsInsight(entries: readonly Entry[], now = new Date()): Lear
 
 const CATEGORY_PRIORITY: InsightCategory[] = [
   "assumption-contradicted",
+  "negative-expectation",
   "open-questions",
   "prediction-bias",
   "evidence-shift",
   "action-outcome",
+  "context-contrast",
   "recurring-context",
   "emotion-context",
 ];
@@ -377,22 +534,27 @@ export interface LearningSynthesis {
   honestEmpty: boolean;
 }
 
-export function learnedInsights(entries: readonly Entry[], corrections: Correction[] = [], now = new Date()): LearningSynthesis {
+function candidateInsights(entries: readonly Entry[], now: Date): (LearningInsight | null)[] {
   const reviewed = reviewedEntries(entries);
-  const dismissed = (insight: LearningInsight) => corrections.some((c) => c.key === insight.key);
-
-  const candidates: (LearningInsight | null)[] = [
-    assumptionContradictionInsight(reviewed),
+  return [
+    assumptionContradictionInsight(reviewed, entries),
+    negativeExpectationInsight(entries),
     openQuestionsInsight(entries, now),
     predictionBiasInsight(entries),
     bandInsight(entries),
     evidenceShiftInsight(entries),
     actionOutcomeInsight(entries),
+    contextContrastInsight(entries),
     recurringContextInsight(entries),
     emotionContextInsight(entries),
   ];
+}
 
-  const all = candidates
+export function learnedInsights(entries: readonly Entry[], corrections: Correction[] = [], now = new Date()): LearningSynthesis {
+  const reviewed = reviewedEntries(entries);
+  const dismissed = (insight: LearningInsight) => corrections.some((c) => c.key === insight.key);
+
+  const all = candidateInsights(entries, now)
     .filter((c): c is LearningInsight => c !== null && !dismissed(c))
     .sort((a, b) => {
       const rank = CATEGORY_PRIORITY.indexOf(a.category) - CATEGORY_PRIORITY.indexOf(b.category);

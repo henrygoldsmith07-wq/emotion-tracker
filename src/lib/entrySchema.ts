@@ -25,6 +25,7 @@ import type {
   PredictionOutcome,
   PredictionRating,
   PredictionRecord,
+  ReflectionContext,
   ReflectionMode,
   ReflectionSummary,
 } from "./types";
@@ -122,6 +123,7 @@ export function sanitizeEntryRow(raw: unknown, options: SanitizeOptions): Entry 
   // top-level provenance disagrees, never let a stale "local" flag reclassify
   // an AI-produced reflection as hand-written.
   const reflectionEngine = generation?.engine ?? explicitEngine;
+  const context = sanitizeContext(r.context);
   const durationMs =
     typeof r.durationMs === "number" && Number.isFinite(r.durationMs) && r.durationMs >= 0
       ? Math.floor(r.durationMs)
@@ -139,9 +141,35 @@ export function sanitizeEntryRow(raw: unknown, options: SanitizeOptions): Entry 
     prediction,
     ...(predictionHistory ? { predictionHistory } : {}),
     ...(reflectionEngine ? { reflectionEngine } : {}),
+    ...(context ? { context } : {}),
     ...(generation ? { generation } : {}),
     ...(durationMs !== undefined ? { durationMs } : {}),
   };
+}
+
+/** Normalise optional context chips: free-ish tags capped to short labels.
+ *  Unknown dimensions are dropped rather than stored, so grouping evidence
+ *  always matches the declared vocabulary. */
+const CONTEXT_DIMENSIONS = ["situation", "interaction", "people", "state"] as const;
+const CONTEXT_LIMITS: Record<(typeof CONTEXT_DIMENSIONS)[number], number> = {
+  situation: 30,
+  interaction: 30,
+  people: 30,
+  state: 30,
+};
+
+export function sanitizeContext(raw: unknown): ReflectionContext | null {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const out: ReflectionContext = {};
+  let any = false;
+  for (const dim of CONTEXT_DIMENSIONS) {
+    const value = r[dim];
+    if (typeof value !== "string" || !value.trim()) continue;
+    out[dim] = value.trim().slice(0, CONTEXT_LIMITS[dim]);
+    any = true;
+  }
+  return any ? out : null;
 }
 
 /** Normalise an untrusted summary into a structurally safe ReflectionSummary. */

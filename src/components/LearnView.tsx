@@ -10,20 +10,27 @@ import {
   type LearningInsight,
 } from "@/lib/learningInsights";
 import { Disclosure } from "./summaryUi";
+import AskYourEvidence from "./AskYourEvidence";
+import LearningTimelineCard from "./LearningTimelineCard";
+import WeeklyReviewCard from "./WeeklyReviewCard";
 import InsightsView from "./InsightsView";
 import TrustPanel from "./TrustPanel";
 import LongitudinalPanel from "./LongitudinalPanel";
 
 // LearnView — the learning dashboard.
 //
-// The first screen answers "What have I learned?" with evidence-backed cards
-// derived from the user's own Reality Checks. Each card states its sample size,
-// links to the reflections behind it, and can be dismissed. Correlation is
-// never dressed up as causation and weak evidence says so in its own line.
+// Hierarchy, in order of value to the user:
+//   1. This week's strongest learning (the verified weekly review)
+//   2. Recurring assumption patterns + evidence-backed findings
+//   3. Prediction calibration (inside the findings, when evidence exists)
+//   4. Context patterns
+//   5. Open questions / insufficient evidence
+//   6. Learning timeline
+//   7. Advanced evidence/research details (behind disclosures)
 //
-// The research layer — calibration methodology, reliability, provider
-// details, evaluation metrics — is still all here, but behind
-// "Evidence / Research details" rather than competing with the learning.
+// No usage counts, no streaks, no mood distributions. Everything leads with
+// what reality has actually taught, states its sample size, and stays quiet
+// when the evidence is thin.
 
 interface Props {
   entries: Entry[];
@@ -35,8 +42,8 @@ interface Props {
 }
 
 function insightTone(category: LearningInsight["category"]): string {
-  if (category === "assumption-contradicted") return "border-emerald-500/30 bg-emerald-500/10";
-  if (category === "prediction-bias") return "border-sky-500/30 bg-sky-500/10";
+  if (category === "assumption-contradicted" || category === "negative-expectation") return "border-emerald-500/30 bg-emerald-500/10";
+  if (category === "prediction-bias" || category === "context-contrast") return "border-sky-500/30 bg-sky-500/10";
   if (category === "open-questions") return "border-amber-500/30 bg-amber-500/10";
   return "border-border bg-card";
 }
@@ -65,12 +72,37 @@ function InsightCard({
         </button>
       </div>
       {insight.detail && <p className="mt-1.5 text-xs leading-relaxed text-muted">{insight.detail}</p>}
-      <p className="mt-2 text-[11px] text-muted">
-        Based on {insight.evidenceCount} check-in{insight.evidenceCount === 1 ? "" : "s"}
-        {insight.weakEvidence && ` · below the ${MIN_EVIDENCE_FOR_STRONG_CLAIM}-check-in threshold for a firm pattern`}
-      </p>
+
+      {/* Case breakdown: supported / contradicted / unresolved — the evidence
+          behind the claim, not just a single n. */}
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        <span className="rounded-full border border-border bg-background px-2.5 py-0.5 text-[11px] text-muted">
+          {insight.evidenceCount} case{insight.evidenceCount === 1 ? "" : "s"} behind this
+        </span>
+        {insight.cases.supported > 0 && (
+          <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] text-amber-700">
+            {insight.cases.supported} supported
+          </span>
+        )}
+        {insight.cases.contradicted > 0 && (
+          <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] text-emerald-700">
+            {insight.cases.contradicted} contradicted
+          </span>
+        )}
+        {insight.cases.unresolved > 0 && (
+          <span className="rounded-full border border-border bg-background px-2.5 py-0.5 text-[11px] text-muted">
+            {insight.cases.unresolved} unresolved
+          </span>
+        )}
+        {insight.weakEvidence && (
+          <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-700">
+            weak evidence
+          </span>
+        )}
+      </div>
+
       {insight.caveat && (
-        <p className="mt-1 text-[11px] leading-relaxed text-muted/80">{insight.caveat}</p>
+        <p className="mt-1.5 text-[11px] leading-relaxed text-muted/80">{insight.caveat}</p>
       )}
       {insight.entryIds.length > 0 && (
         <div className="mt-2">
@@ -119,14 +151,19 @@ export default function LearnView({
     <div className="mx-auto flex max-w-3xl flex-col gap-8 p-5 animate-fade-in sm:p-8">
       <header>
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Learn</p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight">What have I learned?</h1>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight">
+          What have I learned about how I interpret situations?
+        </h1>
         <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted">
-          Everything below comes from your own Reality Checks — what you assumed, and what actually happened.
+          Built from your Reality Checks — what you assumed, and what actually happened.
           Nothing here is a diagnosis, and nothing is claimed from too little evidence.
         </p>
       </header>
 
-      {/* ── What Reflect has learned ─────────────────────────────────── */}
+      {/* ── 1. This week's strongest learning ────────────────────────── */}
+      <WeeklyReviewCard entries={entries} correctionsCount={corrections.length} onSelect={onSelect} />
+
+      {/* ── 2-5. Evidence-backed findings, then open questions ──────── */}
       <section aria-labelledby="learned-heading" data-testid="learned-synthesis">
         <h2 id="learned-heading" className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">
           What Reflect has learned
@@ -197,7 +234,13 @@ export default function LearnView({
         </section>
       )}
 
-      {/* ── Overflow + older surfaces, kept but demoted ──────────────── */}
+      {/* ── 6. Ask your evidence ─────────────────────────────────────── */}
+      <AskYourEvidence entries={entries} onSelect={onSelect} />
+
+      {/* ── 6. Learning timeline ─────────────────────────────────────── */}
+      <LearningTimelineCard entries={entries} onSelect={onSelect} />
+
+      {/* ── Overflow + exploratory surfaces, kept but demoted ────────── */}
       {synthesis.all.length > synthesis.insights.length && (
         <Disclosure
           summary="More findings"
@@ -236,6 +279,7 @@ export default function LearnView({
         />
       </Disclosure>
 
+      {/* ── 7. Advanced evidence/research details ────────────────────── */}
       <Disclosure
         summary="Evidence & research details"
         hint="calibration statistics, methodology, evaluation — everything technical"

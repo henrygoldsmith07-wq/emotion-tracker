@@ -213,9 +213,16 @@ export function useEntries(entries: Entry[], setEntries: SetEntries) {
     );
   }
 
+  /** Persist optional context chips (where/how/who/state). */
+  function updateContext(id: string, context: import("./types").ReflectionContext) {
+    setEntries((current) =>
+      current.map((e) => (e.id === id ? { ...e, context } : e)),
+    );
+  }
+
   function deleteEntry(id: string) {
     setEntries((current) => current.filter((e) => e.id !== id));
   }
 
-  return { startEntry, appendMessage, completeEntry, updateFollowUp, savePrediction, resolvePrediction, updateLongitudinalReview, clearLongitudinalReview, continueByHand, deleteEntry };
+  return { startEntry, appendMessage, completeEntry, updateFollowUp, savePrediction, resolvePrediction, updateLongitudinalReview, clearLongitudinalReview, continueByHand, updateContext, deleteEntry };
 }

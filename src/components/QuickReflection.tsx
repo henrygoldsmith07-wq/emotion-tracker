@@ -1,26 +1,30 @@
 "use client";
 
 import { useRef, useState } from "react";
-import type { Entry, Message, ReflectionSummary } from "@/lib/types";
+import type { Entry, Message, ReflectionContext, ReflectionSummary } from "@/lib/types";
 import { dateAfterDays } from "@/lib/followUp";
 import { isFuturePredictionWindow } from "@/lib/predictionPolicy";
 import {
   buildQuickSummary,
   quickAnswerPrefix,
+  QUICK_ALTERNATIVE_PROMPT,
   QUICK_QUESTIONS,
   quickPredictionMessages,
   restoreQuickProgress,
+  quickResumeStep,
   type QuickQuestionKey,
   type QuickState,
 } from "@/lib/quickReflection";
+import ContextPicker from "./ContextPicker";
 
-// QuickReflection — the 60–90 second cognitive reset.
+// QuickReflection — the cognitive reset in under a minute.
 //
-// Four questions, one at a time, then an OPTIONAL prediction step (what
-// happens next, how likely, when to check). Emotion, desired outcome,
-// prediction wording and the research fields stay out of the flow entirely.
-// Answers persist as they are typed into entry.messages (see lib/
-// quickReflection) so an unfinished Quick reflection resumes after a reload.
+// Three questions one at a time (what happened / what might you be assuming /
+// what will you do next), then an OPTIONAL prediction. A collapsible "another
+// explanation" lives inside the assumption step for people who want it; it is
+// never a required screen. Context chips are optional and one tap each.
+// Answers persist as they are typed (see lib/quickReflection) so an unfinished
+// Quick reflection resumes after a reload.
 
 export default function QuickReflection({
   entry,
@@ -28,6 +32,8 @@ export default function QuickReflection({
   onComplete,
   onLockPrediction,
   onSetFollowUp,
+  onUpdateContext,
+  evidenceNote,
 }: {
   entry: Entry;
   onAppendMessage: (id: string, message: Message) => void;
@@ -37,14 +43,19 @@ export default function QuickReflection({
     patch: { statement: string; confidence: number | null; windowEndsAt: string },
   ) => void;
   onSetFollowUp: (id: string, at: string | null, note: string | null) => void;
+  onUpdateContext?: (id: string, context: ReflectionContext) => void;
+  /** Adaptive note drawn from past Reality Checks, when evidence exists. */
+  evidenceNote?: string | null;
 }) {
   const restored = restoreQuickProgress(entry.messages);
-  const [step, setStep] = useState<number>(() => quickResumeFrom(restored));
+  const [step, setStep] = useState<number>(() => quickResumeStep(restored));
   const [answers, setAnswers] = useState<Partial<Record<QuickQuestionKey, string>>>(restored.answers);
+  const [showAlternative, setShowAlternative] = useState(Boolean(restored.answers.alternative?.trim()));
   const [prediction, setPrediction] = useState(restored.prediction);
   const [probability, setProbability] = useState(restored.probability ?? 60);
   const [probTouched, setProbTouched] = useState(restored.probability != null);
   const [checkDate, setCheckDate] = useState(restored.checkDate ?? dateAfterDays(3));
+  const [context, setContext] = useState<ReflectionContext>(entry.context ?? {});
   const persisted = useRef<{ answers: Partial<Record<QuickQuestionKey, string>>; prediction: string }>({
     answers: { ...restored.answers },
     prediction: restored.prediction,
@@ -52,6 +63,7 @@ export default function QuickReflection({
 
   const inQuestions = step < QUICK_QUESTIONS.length;
   const question = inQuestions ? QUICK_QUESTIONS[step] : null;
+  const isAssumptionStep = question?.key === "assumption";
 
   function persist(key: QuickQuestionKey, value: string): void {
     const trimmed = value.trim();
@@ -75,6 +87,7 @@ export default function QuickReflection({
 
   function goNext(): void {
     if (question) persist(question.key, answers[question.key] ?? "");
+    if (isAssumptionStep && showAlternative) persist("alternative", answers.alternative ?? "");
     setStep((s) => Math.min(s + 1, QUICK_QUESTIONS.length));
   }
 
@@ -93,6 +106,7 @@ export default function QuickReflection({
           checkDate: prediction.trim() && isFuturePredictionWindow(checkDate) ? checkDate : null,
         };
     if (!skipPrediction) persistPrediction();
+    onUpdateContext?.(entry.id, context);
     onComplete(entry.id, buildQuickSummary(entry, state));
     if (state.prediction && state.checkDate) {
       onLockPrediction(entry.id, {
@@ -105,13 +119,13 @@ export default function QuickReflection({
   }
 
   return (
-    <div className="mx-auto flex max-w-xl flex-col gap-5 p-6 animate-fade-in sm:p-8" data-testid="quick-reflection">
+    <div className="mx-auto flex max-w-lg flex-col gap-5 p-5 animate-fade-in sm:p-8" data-testid="quick-reflection">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Quick reflection</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Quick</p>
           <p className="mt-1 text-xs text-muted">
             {inQuestions
-              ? `Question ${step + 1} of ${QUICK_QUESTIONS.length} · about a minute`
+              ? `Question ${step + 1} of ${QUICK_QUESTIONS.length} · under a minute`
               : "Optional last step"}
           </p>
         </div>
@@ -132,10 +146,17 @@ export default function QuickReflection({
             {question.prompt}
           </h1>
           <p className="mt-1.5 text-sm text-muted">{question.hint}</p>
+
+          {evidenceNote && isAssumptionStep && (
+            <p className="mt-3 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-sky-800" data-testid="evidence-note">
+              {evidenceNote}
+            </p>
+          )}
+
           <textarea
             key={question.key}
             autoFocus
-            rows={4}
+            rows={3}
             aria-label={question.prompt}
             placeholder={question.placeholder}
             defaultValue={answers[question.key] ?? ""}
@@ -146,6 +167,36 @@ export default function QuickReflection({
             }}
             className="mt-4 w-full resize-none rounded-2xl border border-border bg-card px-4 py-3 text-sm leading-relaxed outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
           />
+
+          {isAssumptionStep && (
+            <div className="mt-3">
+              {showAlternative ? (
+                <div>
+                  <label htmlFor="quick-alternative" className="text-xs font-medium text-muted">
+                    {QUICK_ALTERNATIVE_PROMPT} <span className="font-normal">(optional)</span>
+                  </label>
+                  <textarea
+                    id="quick-alternative"
+                    rows={2}
+                    placeholder="A different reading of the same facts…"
+                    defaultValue={answers.alternative ?? ""}
+                    onChange={(e) => setAnswers((current) => ({ ...current, alternative: e.target.value }))}
+                    onBlur={(e) => persist("alternative", e.target.value)}
+                    className="mt-1.5 w-full resize-none rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm leading-relaxed outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
+                  />
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowAlternative(true)}
+                  className="text-xs font-medium text-accent underline decoration-dotted underline-offset-2 hover:text-accent-hover"
+                >
+                  + Another explanation (optional)
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -170,7 +221,7 @@ export default function QuickReflection({
       ) : (
         <section aria-labelledby="quick-prediction" className="animate-fade-in">
           <h1 id="quick-prediction" className="text-2xl font-semibold tracking-tight">
-            What do you think will happen next?
+            What do you think will happen?
           </h1>
           <p className="mt-1.5 text-sm text-muted">
             Optional — but a prediction you can be wrong about is where the learning comes from.
@@ -178,7 +229,7 @@ export default function QuickReflection({
 
           <textarea
             rows={3}
-            aria-label="What do you think will happen next?"
+            aria-label="What do you think will happen?"
             placeholder="Something specific enough to check later…"
             value={prediction}
             onChange={(e) => setPrediction(e.target.value)}
@@ -224,11 +275,15 @@ export default function QuickReflection({
                   className="w-fit rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
                 />
                 <span className="text-[11px] text-muted">
-                  Reflect will bring this back as a Reality Check on that date.
+                  You’ll compare this with reality later, so Reflect keeps the original prediction unchanged.
                 </span>
               </label>
             </div>
           )}
+
+          <div className="mt-5">
+            <ContextPicker context={context} onChange={setContext} compact />
+          </div>
 
           <div className="mt-5 flex flex-wrap items-center gap-2">
             <button
@@ -250,16 +305,11 @@ export default function QuickReflection({
             </button>
           </div>
           <p className="mt-3 text-[11px] leading-relaxed text-muted">
-            Everything else — emotion labels, desired outcomes, research fields — is optional and stays out of your way
-            here. The Full reflection has the deeper process when you want it.
+            Emotion, evidence, calibration and the deeper analysis are all optional — the Full reflection
+            has them when you want to slow down.
           </p>
         </section>
       )}
     </div>
   );
-}
-
-function quickResumeFrom(state: QuickState): number {
-  const firstUnanswered = QUICK_QUESTIONS.findIndex((q) => !(state.answers[q.key] ?? "").trim());
-  return firstUnanswered === -1 ? QUICK_QUESTIONS.length : firstUnanswered;
 }

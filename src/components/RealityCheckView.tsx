@@ -53,6 +53,34 @@ const OUTCOME_FOR_CHECK: Record<Exclude<PredictionCheck, "impossible">, Predicti
   not_happened: "not_happened",
 };
 
+/** Historical comparison for the result screen: only when three or more prior
+ *  checked assumptions of the same shape exist. Returns null otherwise —
+ *  one similar case is an anecdote, not a comparison worth showing. */
+export function buildHistoricalNote(
+  entries: readonly Entry[],
+  currentId: string,
+  mainAssumption: string,
+): string | null {
+  const words = new Set(mainAssumption.toLowerCase().split(/\W+/).filter((w) => w.length > 3));
+  if (words.size === 0) return null;
+
+  const similar = entries.filter((e) => {
+    if (e.id === currentId) return false;
+    const verdict = e.longitudinalReview?.assumptionVerdict;
+    if (!verdict) return false;
+    const own = (e.summary?.trace.assumptions[0] ?? "").toLowerCase().split(/\W+/);
+    return own.filter((w) => words.has(w)).length >= 2;
+  });
+  if (similar.length < 3) return null;
+
+  const contradicted = similar.filter((e) =>
+    ["unsupported", "partial"].includes(e.longitudinalReview!.assumptionVerdict!),
+  ).length;
+  return contradicted > similar.length / 2
+    ? `Across ${similar.length} earlier check-ins shaped like this one, reality contradicted the read ${contradicted} times.`
+    : `Across ${similar.length} earlier check-ins shaped like this one, this read has held up most of the time.`;
+}
+
 export default function RealityCheckView({
   entry,
   onSaveReview,
@@ -60,6 +88,7 @@ export default function RealityCheckView({
   onSetFollowUp,
   onDone,
   onOpenReflection,
+  allEntries = [],
 }: {
   entry: Entry;
   onSaveReview: (id: string, patch: Partial<LongitudinalReview>) => void;
@@ -67,6 +96,8 @@ export default function RealityCheckView({
   onSetFollowUp: (id: string, at: string | null, note: string | null) => void;
   onDone: () => void;
   onOpenReflection: (id: string) => void;
+  /** All entries — powers the historical comparison, evidence-gated. */
+  allEntries?: Entry[];
 }) {
   const trace = entry.summary?.trace;
   const prediction = entry.prediction ?? null;
@@ -89,6 +120,12 @@ export default function RealityCheckView({
   const [remember, setRemember] = useState(entry.longitudinalReview?.calibrationNote ?? "");
   const [submitted, setSubmitted] = useState(false);
   const [nextCheckDate, setNextCheckDate] = useState("");
+
+  // Historical comparison — surfaced only when backed by enough evidence.
+  // Three or more prior checked assumptions of the same shape, never a bare
+  // echo of a single earlier case.
+  const mainAssumption = trace?.assumptions?.[0] ?? entry.title;
+  const historicalNote = buildHistoricalNote(allEntries, entry.id, mainAssumption);
 
   const canSubmit = Boolean(verdict) && (actualOutcome.trim() || actualAction.trim() || remember.trim());
 
@@ -144,6 +181,11 @@ export default function RealityCheckView({
               {typeof prediction.confidence === "number" && ` — scored against the ${Math.round(prediction.confidence * 100)}% you gave it`}.
             </p>
           )}
+          {historicalNote && (
+            <p className="mt-2 text-xs leading-relaxed text-foreground/70" data-testid="reality-check-history">
+              {historicalNote}
+            </p>
+          )}
         </div>
 
         <div className="rounded-2xl border border-border bg-card p-4">
@@ -192,8 +234,6 @@ export default function RealityCheckView({
       </div>
     );
   }
-
-  const mainAssumption = trace?.assumptions?.[0] ?? entry.title;
 
   return (
     <div

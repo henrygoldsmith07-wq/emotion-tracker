@@ -90,18 +90,18 @@ test.beforeEach(async ({ page }) => {
   await page.evaluate(() => localStorage.clear());
 });
 
-test("Quick reflection completes with the simplified four-question flow", async ({ page }) => {
+test("Quick reflection completes with the simplified three-question flow", async ({ page }) => {
   await page.getByRole("button", { name: /Quick reflection/ }).first().click();
 
-  // Exactly four core questions, one at a time — no emotion, outcome or
-  // prediction-wording screens.
+  // Exactly three core questions, one at a time — no emotion, alternative,
+  // outcome or prediction-wording screens.
   await expect(page.getByTestId("quick-reflection")).toBeVisible();
   await page.getByLabel("What happened?").fill("A friend replied much later than I expected.");
   await page.getByRole("button", { name: "Next →" }).click();
 
-  await page.getByLabel("What are you assuming?").fill("They are avoiding me.");
-  await page.getByRole("button", { name: "Next →" }).click();
-
+  await page.getByLabel("What might you be assuming?").fill("They are avoiding me.");
+  // The alternative explanation is an optional inline expansion, not a step.
+  await page.getByRole("button", { name: /Another explanation/ }).click();
   await page.getByLabel("What is another plausible explanation?").fill("They were travelling.");
   await page.getByRole("button", { name: "Next →" }).click();
 
@@ -109,8 +109,8 @@ test("Quick reflection completes with the simplified four-question flow", async 
   await page.getByRole("button", { name: "Next →" }).click();
 
   // Optional prediction step.
-  await expect(page.getByText("What do you think will happen next?")).toBeVisible();
-  await page.getByLabel("What do you think will happen next?").fill("They will reply tomorrow.");
+  await expect(page.getByText("What do you think will happen?")).toBeVisible();
+  await page.getByLabel("What do you think will happen?").fill("They will reply tomorrow.");
   await expect(page.getByLabel("How likely? — probability")).toBeVisible();
   await expect(page.getByLabel("When will you know?")).toBeVisible();
 
@@ -138,9 +138,7 @@ test("Quick mode skips the prediction without penalty and Full keeps the deep pr
   await page.getByRole("button", { name: /Quick reflection/ }).first().click();
   await page.getByLabel("What happened?").fill("Skipped the prediction this time.");
   await page.getByRole("button", { name: "Next →" }).click();
-  await page.getByLabel("What are you assuming?").fill("Nothing much.");
-  await page.getByRole("button", { name: "Next →" }).click();
-  await page.getByLabel("What is another plausible explanation?").fill("It was just busy.");
+  await page.getByLabel("What might you be assuming?").fill("Nothing much.");
   await page.getByRole("button", { name: "Next →" }).click();
   await page.getByLabel("What will you do next?").fill("Let it go.");
   await page.getByRole("button", { name: "Next →" }).click();
@@ -159,9 +157,9 @@ test("unfinished Quick reflection resumes at the first unanswered question", asy
   await page.getByRole("button", { name: /Quick reflection/ }).first().click();
   await page.getByLabel("What happened?").fill("Half-written situation.");
   await page.getByRole("button", { name: "Next →" }).click();
-  await page.getByLabel("What are you assuming?").fill("They forgot on purpose.");
+  await page.getByLabel("What might you be assuming?").fill("They forgot on purpose.");
   await page.getByRole("button", { name: "Next →" }).click();
-  await expect(page.getByLabel("What is another plausible explanation?")).toBeVisible();
+  await expect(page.getByLabel("What will you do next?")).toBeVisible();
 
   // Leave mid-flow and come back through Home's continue section.
   await page.getByRole("button", { name: "History", exact: true }).click();
@@ -171,7 +169,7 @@ test("unfinished Quick reflection resumes at the first unanswered question", asy
 
   // Resumes on question 3 with prior answers intact.
   await expect(page.getByTestId("quick-reflection")).toBeVisible();
-  await expect(page.getByLabel("What is another plausible explanation?")).toBeVisible();
+  await expect(page.getByLabel("What will you do next?")).toBeVisible();
 });
 
 test("due follow-up opens Reality Check and completing it clears the queue", async ({ page }) => {
@@ -337,13 +335,11 @@ test("mobile-critical controls carry accessible labels at narrow width", async (
   await expect(page.getByLabel("What happened?")).toBeVisible();
   await page.getByLabel("What happened?").fill("Small screen situation.");
   await page.getByRole("button", { name: "Next →" }).click();
-  await page.getByLabel("What are you assuming?").fill("It will be awkward.");
-  await page.getByRole("button", { name: "Next →" }).click();
-  await page.getByLabel("What is another plausible explanation?").fill("It will be fine.");
+  await page.getByLabel("What might you be assuming?").fill("It will be awkward.");
   await page.getByRole("button", { name: "Next →" }).click();
   await page.getByLabel("What will you do next?").fill("Send the message.");
   await page.getByRole("button", { name: "Next →" }).click();
-  await page.getByLabel("What do you think will happen next?").fill("They will reply same day.");
+  await page.getByLabel("What do you think will happen?").fill("They will reply same day.");
   await expect(page.getByLabel("How likely? — probability")).toBeVisible();
   await expect(page.getByLabel("When will you know?")).toBeVisible();
   await page.getByRole("button", { name: /Finish & lock prediction/ }).click();
@@ -358,13 +354,11 @@ test("Quick reflection survives a reload through IndexedDB", async ({ page }) =>
   await page.getByRole("button", { name: /Quick reflection/ }).first().click();
   await page.getByLabel("What happened?").fill("Persistence across reload.");
   await page.getByRole("button", { name: "Next →" }).click();
-  await page.getByLabel("What are you assuming?").fill("It will vanish.");
-  await page.getByRole("button", { name: "Next →" }).click();
-  await page.getByLabel("What is another plausible explanation?").fill("It is saved locally.");
+  await page.getByLabel("What might you be assuming?").fill("It will vanish.");
 
   await page.reload();
   await expect(page.getByTestId("continue-reflection")).toBeVisible();
   await page.getByRole("button", { name: "Continue →" }).click();
   await expect(page.getByTestId("quick-reflection")).toBeVisible();
-  await expect(page.getByLabel("What is another plausible explanation?")).toBeVisible();
+  await expect(page.getByLabel("What will you do next?")).toBeVisible();
 });

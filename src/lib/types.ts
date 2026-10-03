@@ -16,6 +16,23 @@ export interface GenerationMetadata {
 
 export type ReflectionMode = "quick" | "full";
 
+/**
+ * Optional structured context — four fast chip-picked dimensions that tell
+ * Reflect WHERE and HOW a situation happened, so learning can compare
+ * "assumptions over text" with "assumptions in person" instead of guessing
+ * from journal text. Optional on every entry; never required.
+ */
+export interface ReflectionContext {
+  /** Where: school | social | family | work | sport | online | other */
+  situation?: string | null;
+  /** How: in-person | text | call | group | alone */
+  interaction?: string | null;
+  /** Who: friend | family | teacher | colleague | stranger | other */
+  people?: string | null;
+  /** State: tired | rushed | stressed | calm | hungry | other */
+  state?: string | null;
+}
+
 export interface Message {
   role: Role;
   content: string;
@@ -192,6 +209,9 @@ export interface Entry {
   /** Which guided flow this entry belongs to — persisted so reloads and
    *  selection switches can't cross wires between AI and offline sessions. */
   reflectionEngine?: "local" | "ai";
+  /** Optional structured context chips (where/how/who/state) — additive and
+   *  absent on legacy entries. Used only as grouping evidence in Learn. */
+  context?: ReflectionContext;
   /** Current prediction record (v2, frozen at lock time). Absent on legacy
    *  entries, where only trace.predictedOutcome free text exists. */
   prediction?: PredictionRecord | null;

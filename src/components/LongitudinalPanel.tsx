@@ -67,7 +67,11 @@ export default function LongitudinalPanel({
   const analytics = useMemo(
     () => ({
       cal: calibrationFor(entries),
-      recurring: withoutDismissed(annotateAssumptionGroups(detectRecurringAssumptions(entries, 0.4, { semantic: true })), corrections),
+      recurring: withoutDismissed(
+        withoutDismissed(annotateAssumptionGroups(detectRecurringAssumptions(entries, 0.4, { semantic: true })), corrections)
+          .filter((g) => !corrections.some((c) => c.key === `${g.key}:not-similar`)),
+        corrections,
+      ),
       patterns: withoutDismissed(annotatePatterns(detectRecurringPatterns(entries)), corrections),
       contras: detectContradictions(entries).filter((item) => !corrections.some((correction) => correction.key === contradictionKey(item.entryA, item.entryB))),
       unresolved: unresolvedEntries(entries),
@@ -147,6 +151,29 @@ export default function LongitudinalPanel({
                   ))}
                   {onDismissPattern && <button type="button" onClick={() => onDismissPattern({ key: g.key, kind: "assumption", rejectedAt: new Date().toISOString() })} className="rounded-full border border-border bg-card px-2 py-0.5 text-xs text-muted hover:bg-card-hover">Stop showing this pattern</button>}
                 </div>
+                {/* Why grouped: the exact texts Reflect treated as one pattern,
+                    plus the disagreement control when they are not alike. */}
+                <details className="mt-1.5">
+                  <summary className="cursor-pointer list-none text-[11px] text-accent underline decoration-dotted underline-offset-2">
+                    Why these were grouped
+                  </summary>
+                  <ul className="mt-1.5 flex flex-col gap-1 border-t border-border pt-1.5">
+                    {g.members.slice(0, 6).map((m) => (
+                      <li key={m.entryId} className="text-xs leading-relaxed text-muted">
+                        “{m.assumption}”
+                      </li>
+                    ))}
+                  </ul>
+                  {onDismissPattern && (
+                    <button
+                      type="button"
+                      onClick={() => onDismissPattern({ key: `${g.key}:not-similar`, kind: "assumption", rejectedAt: new Date().toISOString(), reason: "User said these situations are not actually similar." })}
+                      className="mt-2 rounded-full border border-border bg-card px-2 py-0.5 text-xs text-muted hover:bg-card-hover"
+                    >
+                      These aren’t actually similar — ungroup
+                    </button>
+                  )}
+                </details>
               </div>
             ))}
           </div>

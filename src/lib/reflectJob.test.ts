@@ -59,13 +59,14 @@ describe("ReflectJob contract", () => {
     expect(FIRST_RUN_COPY).toBe("this is a notebook, not a clinician.");
   });
 
-  it("keeps AI off until three completed hand-written entries", () => {
-    expect(HANDWRITTEN_THRESHOLD).toBe(3);
+  it("keeps AI off until one completed hand-written entry, then unlocks", () => {
+    expect(HANDWRITTEN_THRESHOLD).toBe(1);
     expect(aiUnlocked([])).toBe(false);
-    expect(aiUnlocked([handEntry("1"), handEntry("2")])).toBe(false);
+    expect(aiUnlocked([handEntry("1")])).toBe(true);
     expect(aiUnlocked([handEntry("1"), handEntry("2"), handEntry("3")])).toBe(true);
-    expect(remainingForUnlock([handEntry("1")])).toBe(2);
-    expect(remainingForUnlock([handEntry("1"), handEntry("2"), handEntry("3"), handEntry("4")])).toBe(0);
+    expect(remainingForUnlock([])).toBe(1);
+    expect(remainingForUnlock([handEntry("1")])).toBe(0);
+    expect(remainingForUnlock([handEntry("1"), handEntry("2")])).toBe(0);
   });
 
   it("never counts conflicting AI provenance as hand-written", () => {

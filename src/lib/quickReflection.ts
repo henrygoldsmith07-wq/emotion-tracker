@@ -1,10 +1,16 @@
-// quickReflection.ts — the data layer of the 60–90 second Quick reflection.
+// quickReflection.ts — the data layer of the sub-minute Quick reflection.
 //
-// Quick is deliberately its own product, not a shortened Full: four questions
-// and an optional prediction. Everything the richer trace can carry but Quick
-// does not ask for is inferred or left blank — the answers are persisted in
-// entry.messages with stable prefixes so an unfinished Quick reflection
-// resumes exactly where it stopped.
+// Quick is its own product, not a shortened Full: three questions and an
+// optional prediction.
+//
+//   1. What happened?
+//   2. What might you be assuming?  (optional "another explanation" expands)
+//   3. What will you do next?
+//   4. Optional: What do you think will happen?
+//
+// Everything the richer trace can carry but Quick does not ask for is inferred
+// or left blank. Answers persist in entry.messages with stable prefixes so an
+// unfinished Quick reflection resumes exactly where it stopped.
 
 import type { Entry, Message, ReflectionSummary } from "./types";
 
@@ -12,20 +18,14 @@ export const QUICK_QUESTIONS = [
   {
     key: "happened",
     prompt: "What happened?",
-    hint: "A few lines is plenty.",
-    placeholder: "In a few lines: what actually happened?",
+    hint: "A line or two is plenty.",
+    placeholder: "What actually happened?",
   },
   {
     key: "assumption",
-    prompt: "What are you assuming?",
+    prompt: "What might you be assuming?",
     hint: "The story your mind added — one line.",
-    placeholder: "What are you treating as fact that you can’t actually verify?",
-  },
-  {
-    key: "alternative",
-    prompt: "What is another plausible explanation?",
-    hint: "One different reading of the same facts.",
-    placeholder: "Another way this same situation could be read…",
+    placeholder: "What are you treating as fact that you can’t verify?",
   },
   {
     key: "next",
@@ -35,9 +35,10 @@ export const QUICK_QUESTIONS = [
   },
 ] as const;
 
-export type QuickQuestionKey = (typeof QUICK_QUESTIONS)[number]["key"];
+export type QuickQuestionKey = (typeof QUICK_QUESTIONS)[number]["key"] | "alternative";
 
-export const QUICK_PREDICTION_PROMPT = "What do you think will happen next?";
+export const QUICK_ALTERNATIVE_PROMPT = "What is another plausible explanation?";
+export const QUICK_PREDICTION_PROMPT = "What do you think will happen?";
 export const QUICK_PROBABILITY_PROMPT = "How likely?";
 export const QUICK_DATE_PROMPT = "When will you know?";
 
@@ -53,6 +54,13 @@ export interface QuickState {
   checkDate: string | null;
 }
 
+export const EMPTY_QUICK_STATE: QuickState = {
+  answers: {},
+  prediction: "",
+  probability: null,
+  checkDate: null,
+};
+
 /** Rebuild typed progress from the persisted message log. Pure — unit-tested. */
 export function restoreQuickProgress(messages: Message[]): QuickState {
   const answers: Partial<Record<QuickQuestionKey, string>> = {};
@@ -62,10 +70,10 @@ export function restoreQuickProgress(messages: Message[]): QuickState {
 
   for (const message of messages) {
     if (message.role !== "user") continue;
-    for (const question of QUICK_QUESTIONS) {
-      const prefix = quickAnswerPrefix(question.key);
+    for (const key of ["happened", "assumption", "alternative", "next"] as const) {
+      const prefix = quickAnswerPrefix(key);
       if (message.content.startsWith(prefix)) {
-        answers[question.key] = message.content.slice(prefix.length).trim();
+        answers[key] = message.content.slice(prefix.length).trim();
       }
     }
     if (message.content.startsWith(`${QUICK_PREDICTION_PROMPT}\n`)) {
@@ -93,9 +101,10 @@ export function quickResumeStep(state: QuickState): number {
 
 /**
  * Build the internal ReflectionSummary from Quick answers. The mapping is
- * deliberately thin: event ← what happened, assumption ← one line, alternative
- * ← one line, action ← next move, predictedOutcome ← the optional prediction.
- * Emotion and desired outcome stay empty rather than being invented.
+ * deliberately thin: event ← what happened, assumption ← one line, action ←
+ * next move, predictedOutcome ← the optional prediction. Emotion, desired
+ * outcome and evidence stay empty rather than being invented; the optional
+ * alternative explanation, when given, lands in alternativeInterpretations.
  */
 export function buildQuickSummary(entry: Entry, state: QuickState): ReflectionSummary {
   const text = (key: QuickQuestionKey) => (state.answers[key] ?? "").trim();
@@ -149,4 +158,11 @@ export function quickPredictionMessages(state: QuickState): Message[] {
     { role: "user", content: `${QUICK_PROBABILITY_PROMPT}\n${state.probability ?? ""}` },
     { role: "user", content: `${QUICK_DATE_PROMPT}\n${state.checkDate ?? ""}` },
   ];
+}
+
+/** Messages for the optional alternative explanation, when the user adds one. */
+export function quickAlternativeMessage(alternative: string): Message | null {
+  const trimmed = alternative.trim();
+  if (!trimmed) return null;
+  return { role: "user", content: `${quickAnswerPrefix("alternative")}${trimmed}` };
 }

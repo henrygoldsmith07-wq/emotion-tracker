@@ -22,8 +22,10 @@ export const REFLECT_JOB_PIPELINE_LABEL = "event → assumptions → alternative
 /** First-run framing — exact copy required on the home/entry screens. */
 export const FIRST_RUN_COPY = "this is a notebook, not a clinician.";
 
-/** Hand-written entries required before guided AI unlocks. */
-export const HANDWRITTEN_THRESHOLD = 3;
+/** Hand-written entries required before guided AI unlocks.
+ *  One is enough: the user should experience the reflection process once
+ *  before leaning on AI, without onboarding feeling like a gate. */
+export const HANDWRITTEN_THRESHOLD = 1;
 
 /** Completed reflections genuinely done by hand/local-only.
  *  An entry must be complete and contain real user-written text. New entries
@@ -67,7 +69,7 @@ export function remainingForUnlock(entries: Entry[]): number {
 /** Copy shown while AI is still locked. */
 export function aiLockedCopy(entries: Entry[]): string {
   const n = remainingForUnlock(entries);
-  return `AI is off until you've completed ${HANDWRITTEN_THRESHOLD} entries by hand (${n} to go). Your first entries stay on this device — fill the five boxes yourself.`;
+  return `Guided AI unlocks after your first hand-written reflection (${n} to go). This one stays on your device — you write it yourself, and AI is always optional afterwards.`;
 }
 
 /** The five-box view over the richer internal trace. Mapping (back-compat):

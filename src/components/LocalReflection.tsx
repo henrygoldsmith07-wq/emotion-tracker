@@ -11,6 +11,7 @@ import type {
 import type { Correction } from "@/lib/corrections";
 import { dateAfterDays } from "@/lib/followUp";
 import { REFLECT_JOB_PIPELINE_LABEL } from "@/lib/reflectJob";
+import ContextPicker from "./ContextPicker";
 import SummaryView from "./SummaryView";
 
 // LocalReflection — completely AI-free guided reflection.
@@ -140,6 +141,8 @@ export default function LocalReflection({
   calibrationFeedbackDisabled?: boolean;
   /** Opens the dedicated Reality Check flow for this entry. */
   onOpenRealityCheck?: (id: string) => void;
+  /** Persists optional context chips. */
+  onUpdateContext?: (id: string, context: import("@/lib/types").ReflectionContext) => void;
   onDismissPattern?: (bias: BiasFlag) => void;
 }) {
   const restored = restoreProgress(entry);
@@ -148,6 +151,7 @@ export default function LocalReflection({
   const persistedAnswers = useRef<Record<string, string>>({ ...restored.answers });
   const persistedFollowUp = useRef(restored.followUpAt ?? "");
   const [followUpAt, setFollowUpAt] = useState(entry.summary?.trace.followUpAt ?? restored.followUpAt ?? dateAfterDays(entry.mode === "quick" ? 3 : 5));
+  const [context, setContext] = useState<import("@/lib/types").ReflectionContext>(entry.context ?? {});
 
   if (entry.status === "complete" && entry.summary) {
     return (
@@ -214,6 +218,7 @@ export default function LocalReflection({
   function complete(): void {
     if (!canAdvance) return;
     recordCurrentBox();
+    onUpdateContext?.(entry.id, context);
 
     const now = new Date().toISOString();
     const lines = (k: string) => (answers[k] ?? "").split("\n").map((s) => s.trim()).filter(Boolean);
@@ -281,20 +286,27 @@ export default function LocalReflection({
             )}
 
             {currentBox.id === "follow-up" ? (
-              <div className="mt-5 rounded-xl border border-border bg-background p-4">
-                <label className="flex flex-col gap-2 text-sm font-medium">
-                  When should you check what actually happened?
-                  <input
-                    aria-label="Follow-up date"
-                    type="date"
-                    value={followUpAt}
-                    min={dateAfterDays(1)}
-                    onChange={(e) => setFollowUpAt(e.target.value)}
-                    onBlur={persistFollowUp}
-                    className="w-fit rounded-lg border border-border bg-card px-3 py-2 text-sm font-normal outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
-                  />
-                </label>
-                <p className="mt-2 text-xs text-muted">This anchors the prediction to a real check-in. Follow-up reminders are the only notification Reflect uses.</p>
+              <div className="mt-5 flex flex-col gap-4">
+                <div className="rounded-xl border border-border bg-background p-4">
+                  <label className="flex flex-col gap-2 text-sm font-medium">
+                    When should you check what actually happened?
+                    <input
+                      aria-label="Follow-up date"
+                      type="date"
+                      value={followUpAt}
+                      min={dateAfterDays(1)}
+                      onChange={(e) => setFollowUpAt(e.target.value)}
+                      onBlur={persistFollowUp}
+                      className="w-fit rounded-lg border border-border bg-card px-3 py-2 text-sm font-normal outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
+                    />
+                  </label>
+                  <p className="mt-2 text-xs text-muted">This anchors the prediction to a real check-in. Follow-up reminders are the only notification Reflect uses.</p>
+                </div>
+                <ContextPicker
+                  context={context}
+                  onChange={setContext}
+                  compact
+                />
               </div>
             ) : (
               <div className="mt-5 flex flex-col gap-4">

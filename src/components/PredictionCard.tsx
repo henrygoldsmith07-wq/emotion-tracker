@@ -269,7 +269,7 @@ export default function PredictionCard({
             <span className="self-center text-[11px] text-muted">
               {prediction
                 ? "Creates a NEW record — the earlier commitment stays frozen in history (counted, never scored)."
-                : "Once locked, this exact forecast is immutable."}
+                : "You’ll compare this with reality later, so Reflect keeps the original prediction unchanged once you save it."}
             </span>
           </div>
         </div>

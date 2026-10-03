@@ -105,7 +105,7 @@ export default function HomeView({ entries, onNew, onSelect, onRealityCheck }: {
           <p className="mt-1 max-w-md text-xs italic text-muted">{FIRST_RUN_COPY}</p>
           {handwrittenCount(entries) < HANDWRITTEN_THRESHOLD && (
             <p className="mt-2 max-w-md rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-700">
-              Complete {HANDWRITTEN_THRESHOLD} reflections by hand first ({handwrittenCount(entries)}/{HANDWRITTEN_THRESHOLD} complete) — guided AI unlocks after that. Start below.
+              Try the first one by hand ({handwrittenCount(entries)}/{HANDWRITTEN_THRESHOLD} done) — it takes a minute and shows you the loop. Guided AI is available after, and optional. Start below.
             </p>
           )}
           <div className="mt-4 flex flex-wrap gap-2">

@@ -13,6 +13,7 @@ import { emitPulseGuarded } from "@/lib/pulse";
 import { aiUnlocked, handwrittenCount } from "@/lib/reflectJob";
 import { canResolvePrediction } from "@/lib/predictionPolicy";
 import { patternKey, type Correction } from "@/lib/corrections";
+import { assumptionEvidenceNote } from "@/lib/adaptivePrompt";
 import {
   isOutcomeStudyOptIn,
   logOutcomeStudyEvent,
@@ -60,11 +61,16 @@ export default function Home() {
   const [newMode, setNewMode] = useState<ReflectionMode>("full");
   const [toast, setToast] = useState<ToastState | null>(null);
 
-  const { startEntry, appendMessage, completeEntry, updateFollowUp, savePrediction, resolvePrediction, updateLongitudinalReview, continueByHand, deleteEntry } = useEntries(entries, setEntries);
+  const { startEntry, appendMessage, completeEntry, updateFollowUp, savePrediction, resolvePrediction, updateLongitudinalReview, continueByHand, updateContext, deleteEntry } = useEntries(entries, setEntries);
   const selectedEntry = screen.kind === "entry" || screen.kind === "reality-check" || screen.kind === "complete"
     ? entries.find((entry) => entry.id === screen.id) ?? null
     : null;
   const due = useMemo(() => dueFollowUps(entries), [entries]);
+  // Adaptive note from past Reality Checks — shown only when evidence exists.
+  const quickEvidenceNote = useMemo(
+    () => assumptionEvidenceNote(entries, corrections)?.text ?? null,
+    [entries, corrections],
+  );
   const storageReady = entriesDb.ready && correctionsDb.ready;
   const storageError = entriesDb.loadError ?? correctionsDb.loadError;
   const storageWriteError = entriesDb.writeError ?? correctionsDb.writeError;
@@ -273,6 +279,7 @@ export default function Home() {
           <RealityCheckView
             key={selectedEntry.id}
             entry={selectedEntry}
+            allEntries={entries}
             onSaveReview={handleSaveReview}
             onResolvePrediction={handleResolvePrediction}
             onSetFollowUp={handleUpdateFollowUp}
@@ -298,6 +305,8 @@ export default function Home() {
               onComplete={handleCompleteEntry}
               onLockPrediction={handleSavePrediction}
               onSetFollowUp={handleUpdateFollowUp}
+              onUpdateContext={updateContext}
+              evidenceNote={quickEvidenceNote}
             />
           ) : selectedEntry.reflectionEngine === "local" ? (
             <LocalReflection
@@ -311,6 +320,7 @@ export default function Home() {
                 onSavePrediction={handleSavePrediction}
                 calibrationFeedbackDisabled={calibrationFeedbackDisabled}
                 onOpenRealityCheck={handleRealityCheck}
+                onUpdateContext={updateContext}
                 onDismissPattern={handleDismissBias}
               />
           ) : (

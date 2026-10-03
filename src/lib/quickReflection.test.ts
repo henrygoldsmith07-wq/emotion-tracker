@@ -27,7 +27,6 @@ const answered: QuickState = {
   answers: {
     happened: "They replied the next day.",
     assumption: "They are avoiding me.",
-    alternative: "They were travelling.",
     next: "Ask them directly.",
   },
   prediction: "They will reply tomorrow.",
@@ -43,6 +42,10 @@ function answeredMessages(): Message[] {
 }
 
 describe("quickReflection progress persistence", () => {
+  it("is a three-question flow", () => {
+    expect(QUICK_QUESTIONS.map((q) => q.key)).toEqual(["happened", "assumption", "next"]);
+  });
+
   it("restores typed answers from the message log", () => {
     const state = restoreQuickProgress(answeredMessages());
     expect(state.answers).toEqual(answered.answers);
@@ -60,12 +63,12 @@ describe("quickReflection progress persistence", () => {
   });
 
   it("resumes an unfinished Quick reflection at the first unanswered question", () => {
-    const partial = answeredMessages().slice(0, 2);
+    const partial = answeredMessages().slice(0, 1);
     const state = restoreQuickProgress(partial);
-    expect(quickResumeStep(state)).toBe(2);
+    expect(quickResumeStep(state)).toBe(1);
   });
 
-  it("resumes at the prediction step when all four questions are answered", () => {
+  it("resumes at the prediction step when all three questions are answered", () => {
     const state = restoreQuickProgress(answeredMessages());
     expect(quickResumeStep(state)).toBe(QUICK_QUESTIONS.length);
   });
@@ -73,7 +76,7 @@ describe("quickReflection progress persistence", () => {
   it("ignores an empty probability marker instead of treating it as zero", () => {
     const messages: Message[] = [
       ...answeredMessages(),
-      { role: "user", content: `What do you think will happen next?\nTomorrow.` },
+      { role: "user", content: `What do you think will happen?\nTomorrow.` },
       { role: "user", content: "How likely?\n" },
     ];
     const state = restoreQuickProgress(messages);
@@ -83,23 +86,41 @@ describe("quickReflection progress persistence", () => {
   it("emits no prediction messages when the step is skipped", () => {
     expect(quickPredictionMessages({ ...answered, prediction: "" })).toEqual([]);
   });
+
+  it("restores an optional alternative explanation without requiring it", () => {
+    const messages: Message[] = [
+      ...answeredMessages(),
+      { role: "user", content: `${quickAnswerPrefix("alternative")}They were travelling.` },
+    ];
+    const state = restoreQuickProgress(messages);
+    expect(state.answers.alternative).toBe("They were travelling.");
+  });
 });
 
 describe("quick vs full remain distinct products", () => {
-  it("maps exactly the four core questions into the trace", () => {
+  it("maps exactly the three core questions into the trace", () => {
     const summary = buildQuickSummary(entryWith([]), answered);
     expect(summary.trace.event).toBe("They replied the next day.");
     expect(summary.trace.assumptions).toEqual(["They are avoiding me."]);
-    expect(summary.trace.alternativeInterpretations).toEqual(["They were travelling."]);
     expect(summary.trace.intendedAction).toBe("Ask them directly.");
   });
 
-  it("does not invent secondary fields Quick never asked for", () => {
+  it("does not require or invent secondary fields", () => {
     const summary = buildQuickSummary(entryWith([]), answered);
     expect(summary.coreEmotion).toBe("");
     expect(summary.trace.namedEmotion).toBe("");
     expect(summary.trace.intendedOutcome).toBe("");
+    expect(summary.trace.alternativeInterpretations).toEqual([]);
     expect(summary.possibleBiases).toEqual([]);
+  });
+
+  it("carries the optional alternative explanation when given", () => {
+    const summary = buildQuickSummary(entryWith([]), {
+      ...answered,
+      answers: { ...answered.answers, alternative: "They were travelling." },
+    });
+    expect(summary.trace.alternativeInterpretations).toEqual(["They were travelling."]);
+    expect(summary.otherPerspective).toBe("They were travelling.");
   });
 
   it("carries the optional prediction and check-in date", () => {
