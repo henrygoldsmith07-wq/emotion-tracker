@@ -140,7 +140,7 @@ function answerAssumption(entries: readonly Entry[], query: string): EvidenceAns
   }
 
   const best = matched[0].group;
-  const ids = [...new Set(best.members.map((m) => m.entryId))];
+  const ids = new Set(best.members.map((m) => m.entryId));
   const rel = entries.filter((e) => ids.has(e.id));
   const counts = verdictCounts(rel);
   const examples = rel
