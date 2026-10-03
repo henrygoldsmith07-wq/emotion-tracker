@@ -39,27 +39,18 @@ export interface EvidenceAnswer {
 
 type Intent = "assumption" | "misread" | "action" | "prediction" | "context" | "emotion" | "general";
 
-const INTENT_KEYWORDS: { intent: Intent; words: string[] }[] = [
-  { intent: "assumption", words: ["assume", "assuming", "assumption", "assumed", "mind-read", "thought they"] },
-  { intent: "misread", words: ["misread", "wrong about", "wrong most", "misjudge", "mistaken", "contradicted"] },
-  { intent: "action", words: ["when i", "when you", "do next", "did next", "respond", "reply", "delay", "action", "behaviour", "behavior"] },
-  { intent: "prediction", words: ["predict", "predicted", "prediction", "forecast", "probability", "confidence", "wrong about"] },
-  { intent: "context", words: ["school", "work", "family", "social", "online", "text", "call", "sport", "situation", "where", "context"] },
-  { intent: "emotion", words: ["emotion", "feeling", "felt", "anxious", "angry", "sad", "hurt", "worried"] },
-];
-
 function detectIntent(query: string): Intent {
   const q = ` ${norm(query)} `;
-  let best: Intent = "general";
-  let bestScore = 0;
-  for (const { intent, words } of INTENT_KEYWORDS) {
-    const score = words.filter((w) => q.includes(` ${norm(w)} `) || q.includes(norm(w))).length;
-    if (score > bestScore) {
-      bestScore = score;
-      best = intent;
-    }
-  }
-  return best;
+  const has = (s: string) => q.includes(norm(s));
+  // Ordered rules: a question about predictions names them first, so it wins
+  // over the looser "misread" family even when both appear ("wrong about").
+  if (has("predict") || has("forecast") || has("probability") || has("confidence")) return "prediction";
+  if (has("misread") || has("misjudge") || has("mistaken") || has("wrong about") || has("wrong most")) return "misread";
+  if (has("assume") || has("assumed") || has("assumption") || has("mind-read") || has("thought they")) return "assumption";
+  if (has("when i") || has("when you") || has("delay") || has("respond") || has("reply") || has("action") || has("behaviour") || has("behavior") || has("do next")) return "action";
+  if (has("school") || has("work") || has("family") || has("social") || has("online") || has("text") || has("call") || has("sport") || has("situation") || has("context") || has("where")) return "context";
+  if (has("emotion") || has("feeling") || has("felt") || has("anxious") || has("angry") || has("sad") || has("hurt") || has("worried")) return "emotion";
+  return "general";
 }
 
 function reviewedEntries(entries: readonly Entry[]): Entry[] {
@@ -94,7 +85,7 @@ function verdictCounts(list: readonly Entry[]): EvidenceAnswer["counts"] {
 
 function uncertaintyLine(counts: EvidenceAnswer["counts"], threshold = 3): string {
   const n = counts.checked;
-  if (n === 0) return "No completed Reality Checks back this yet — this is what exists, not a finding.";
+  if (n === 0) return "No cases checked yet — this is what exists, not a finding.";
   if (n < threshold) return `Only ${n} checked case${n === 1 ? "" : "s"} — treat this as raw material, not a settled pattern.`;
   return `Based on ${n} checked case${n === 1 ? "" : "s"}. Association only, never a diagnosis.`;
 }

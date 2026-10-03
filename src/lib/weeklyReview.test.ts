@@ -104,7 +104,11 @@ describe("buildWeeklyReview", () => {
         verdict: "supported",
         prediction: { outcome: "not_happened", resolvedAt: new Date().toISOString() },
       }),
-      reviewedEntry({ id: "c", verdict: "supported", prediction: null }),
+      reviewedEntry({
+        id: "c",
+        verdict: "supported",
+        prediction: { outcome: null, resolvedAt: null, windowEndsAt: new Date(Date.now() + 86400000).toISOString().slice(0, 10) },
+      }),
     ];
     const review = buildWeeklyReview(entries, 0);
     expect(review.predictions.resolved).toBe(2);

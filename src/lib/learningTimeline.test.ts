@@ -116,7 +116,7 @@ describe("learningTimeline", () => {
     const items = learningTimeline([
       entry({ id: "a", assumption: "x", verdict: "supported", context: { situation: "school", interaction: "text" } }),
     ]);
-    expect(items[0].context).toBe("school · text");
+    expect(items[0].context).toBe("school · text / message");
   });
 });
 

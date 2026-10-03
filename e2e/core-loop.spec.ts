@@ -90,15 +90,22 @@ test.beforeEach(async ({ page }) => {
   await page.evaluate(() => localStorage.clear());
 });
 
-test("Quick reflection completes with the simplified three-question flow", async ({ page }) => {
+/** Start a Quick reflection through the real entry form. The intake line IS
+ *  question 1 ("What happened?"), so the flow resumes at question 2. */
+async function startQuick(page: import("@playwright/test").Page, situation: string) {
   await page.getByRole("button", { name: /Quick reflection/ }).first().click();
-
-  // Exactly three core questions, one at a time — no emotion, alternative,
-  // outcome or prediction-wording screens.
+  await expect(page.getByPlaceholder("What happened?")).toBeVisible();
+  await page.getByPlaceholder("What happened?").fill(situation);
+  await page.getByRole("button", { name: /Start by hand →|Start quick reflection →/ }).click();
   await expect(page.getByTestId("quick-reflection")).toBeVisible();
-  await page.getByLabel("What happened?").fill("A friend replied much later than I expected.");
-  await page.getByRole("button", { name: "Next →" }).click();
+}
 
+test("Quick reflection completes with the simplified three-question flow", async ({ page }) => {
+  await startQuick(page, "A friend replied much later than I expected.");
+
+  // Question 1 was the intake line; the flow continues at question 2 — no
+  // emotion, outcome or prediction-wording screens anywhere.
+  await expect(page.getByText("Question 2 of 3")).toBeVisible();
   await page.getByLabel("What might you be assuming?").fill("They are avoiding me.");
   // The alternative explanation is an optional inline expansion, not a step.
   await page.getByRole("button", { name: /Another explanation/ }).click();
@@ -135,9 +142,7 @@ test("Quick reflection completes with the simplified three-question flow", async
 
 test("Quick mode skips the prediction without penalty and Full keeps the deep process", async ({ page }) => {
   // Quick with skip
-  await page.getByRole("button", { name: /Quick reflection/ }).first().click();
-  await page.getByLabel("What happened?").fill("Skipped the prediction this time.");
-  await page.getByRole("button", { name: "Next →" }).click();
+  await startQuick(page, "Skipped the prediction this time.");
   await page.getByLabel("What might you be assuming?").fill("Nothing much.");
   await page.getByRole("button", { name: "Next →" }).click();
   await page.getByLabel("What will you do next?").fill("Let it go.");
@@ -154,9 +159,7 @@ test("Quick mode skips the prediction without penalty and Full keeps the deep pr
 });
 
 test("unfinished Quick reflection resumes at the first unanswered question", async ({ page }) => {
-  await page.getByRole("button", { name: /Quick reflection/ }).first().click();
-  await page.getByLabel("What happened?").fill("Half-written situation.");
-  await page.getByRole("button", { name: "Next →" }).click();
+  await startQuick(page, "Half-written situation.");
   await page.getByLabel("What might you be assuming?").fill("They forgot on purpose.");
   await page.getByRole("button", { name: "Next →" }).click();
   await expect(page.getByLabel("What will you do next?")).toBeVisible();
@@ -331,10 +334,7 @@ test("mobile-critical controls carry accessible labels at narrow width", async (
   await expect(page.getByRole("navigation", { name: "Main navigation" })).toBeVisible();
 
   // Quick reflection controls are all labelled at mobile width.
-  await page.getByRole("button", { name: /Quick reflection/ }).first().click();
-  await expect(page.getByLabel("What happened?")).toBeVisible();
-  await page.getByLabel("What happened?").fill("Small screen situation.");
-  await page.getByRole("button", { name: "Next →" }).click();
+  await startQuick(page, "Small screen situation.");
   await page.getByLabel("What might you be assuming?").fill("It will be awkward.");
   await page.getByRole("button", { name: "Next →" }).click();
   await page.getByLabel("What will you do next?").fill("Send the message.");
@@ -351,10 +351,10 @@ test("mobile-critical controls carry accessible labels at narrow width", async (
 });
 
 test("Quick reflection survives a reload through IndexedDB", async ({ page }) => {
-  await page.getByRole("button", { name: /Quick reflection/ }).first().click();
-  await page.getByLabel("What happened?").fill("Persistence across reload.");
-  await page.getByRole("button", { name: "Next →" }).click();
+  await startQuick(page, "Persistence across reload.");
   await page.getByLabel("What might you be assuming?").fill("It will vanish.");
+  await page.getByRole("button", { name: "Next →" }).click();
+  await expect(page.getByLabel("What will you do next?")).toBeVisible();
 
   await page.reload();
   await expect(page.getByTestId("continue-reflection")).toBeVisible();

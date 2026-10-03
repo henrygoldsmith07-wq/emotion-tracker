@@ -28,7 +28,7 @@ const MODES = [
   {
     value: "quick" as const,
     label: "Quick reflection",
-    detail: "About a minute · four questions · optional prediction",
+    detail: "About a minute · three questions · optional prediction",
   },
   {
     value: "full" as const,

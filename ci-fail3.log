@@ -1,0 +1,265 @@
+Lint · Type-check · Unit tests	Unit tests	﻿2026-10-03T17:36:25.6568693Z ##[group]Run npm test
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:25.6569163Z ^[[36;1mnpm test^[[0m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:25.6634186Z shell: /usr/bin/bash -e {0}
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:25.6634482Z ##[endgroup]
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:25.7758913Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:25.7759847Z > reflect@0.1.0 test
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:25.7760800Z > vitest run
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:25.7761386Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:26.2355394Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:26.2360361Z ^[[1m^[[30m^[[46m RUN ^[[49m^[[39m^[[22m ^[[36mv4.1.10 ^[[39m^[[90m/home/runner/work/emotion-tracker/emotion-tracker^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:26.2361712Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:26.9980203Z ^[[90mstderr^[[2m | src/lib/trustMetrics.test.ts^[[2m > ^[[22m^[[2mcorpus persistence & evidence floor^[[2m > ^[[22m^[[2mdegrades gracefully outside a browser (no storage, no crash)
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:26.9998792Z ^[[22m^[[39mCould not save human-review corpus locally.
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:27.0007894Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:27.0029402Z ^[[90mstderr^[[2m | src/lib/trustMetrics.test.ts^[[2m > ^[[22m^[[2mcorpus persistence & evidence floor^[[2m > ^[[22m^[[2mround-trips a corpus when storage IS available
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:27.0038711Z ^[[22m^[[39mCould not save human-review corpus locally.
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:27.0057954Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:27.0300053Z  ^[[32m✓^[[39m src/lib/trustMetrics.test.ts ^[[2m(^[[22m^[[2m48 tests^[[22m^[[2m)^[[22m^[[32m 99^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:27.3007263Z  ^[[32m✓^[[39m src/lib/predictionCalibration.test.ts ^[[2m(^[[22m^[[2m28 tests^[[22m^[[2m)^[[22m^[[32m 37^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:27.4995940Z  ^[[32m✓^[[39m src/lib/longitudinal.test.ts ^[[2m(^[[22m^[[2m32 tests^[[22m^[[2m)^[[22m^[[32m 26^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:27.6759598Z  ^[[32m✓^[[39m src/lib/predictionScoring.test.ts ^[[2m(^[[22m^[[2m21 tests^[[22m^[[2m)^[[22m^[[32m 15^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:27.9045570Z  ^[[32m✓^[[39m src/lib/importExport.test.ts ^[[2m(^[[22m^[[2m26 tests^[[22m^[[2m)^[[22m^[[32m 55^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:28.0788829Z  ^[[32m✓^[[39m src/lib/learningSignals.test.ts ^[[2m(^[[22m^[[2m20 tests^[[22m^[[2m)^[[22m^[[32m 13^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:28.2661501Z  ^[[32m✓^[[39m src/lib/studyExport.test.ts ^[[2m(^[[22m^[[2m11 tests^[[22m^[[2m)^[[22m^[[32m 20^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:28.4676289Z  ^[[32m✓^[[39m src/lib/emotions.test.ts ^[[2m(^[[22m^[[2m29 tests^[[22m^[[2m)^[[22m^[[32m 29^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:28.7254712Z ^[[90mstderr^[[2m | src/lib/errorClassifier.test.ts^[[2m > ^[[22m^[[2mend-to-end: aiProviders failure path is local-only^[[2m > ^[[22m^[[2mclassifies a 429 without contacting classifier.dev, and records rate_limit
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:28.7289738Z ^[[22m^[[39m[provider-metrics] no UPSTASH_REDIS_REST_* configured — provider stats are instance-local only
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:28.7298215Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:28.7379407Z  ^[[32m✓^[[39m src/lib/errorClassifier.test.ts ^[[2m(^[[22m^[[2m25 tests^[[22m^[[2m)^[[22m^[[32m 59^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:28.9613791Z  ^[[32m✓^[[39m src/lib/evalStudy.test.ts ^[[2m(^[[22m^[[2m11 tests^[[22m^[[2m)^[[22m^[[32m 26^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.1909703Z  ^[[32m✓^[[39m src/lib/learningInsights.test.ts ^[[2m(^[[22m^[[2m9 tests^[[22m^[[2m)^[[22m^[[32m 24^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.4179826Z  ^[[32m✓^[[39m src/lib/humanReview.test.ts ^[[2m(^[[22m^[[2m12 tests^[[22m^[[2m)^[[22m^[[32m 51^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.6458465Z  ^[[31m❯^[[39m src/lib/learningTimeline.test.ts ^[[2m(^[[22m^[[2m12 tests^[[22m^[[2m | ^[[22m^[[31m2 failed^[[39m^[[2m)^[[22m^[[32m 26^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.6460850Z ^[[31m     ^[[31m×^[[31m tells each completed loop as assumption → prediction → reality → lesson^[[39m^[[32m 9^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.6463170Z      ^[[32m✓^[[39m includes only checked reflections — no usage, no streaks^[[32m 1^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.6464231Z      ^[[32m✓^[[39m orders by when reality was recorded^[[32m 8^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.6465281Z ^[[31m     ^[[31m×^[[31m carries context chips when tagged^[[39m^[[32m 1^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.6466397Z      ^[[32m✓^[[39m surfaces a contradiction note for a repeated assumption reality has refuted^[[32m 1^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.6467776Z      ^[[32m✓^[[39m calls weak evidence weak rather than a pattern^[[32m 1^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.6469382Z      ^[[32m✓^[[39m stays silent without evidence^[[32m 0^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.6470562Z      ^[[32m✓^[[39m never resurfaces a dismissed/corrected interpretation^[[32m 1^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.6471937Z      ^[[32m✓^[[39m prompts for a probability when pessimistic forecasts keep missing^[[32m 1^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.6473278Z      ^[[32m✓^[[39m does not nag when pessimistic forecasts were right^[[32m 0^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.6474471Z      ^[[32m✓^[[39m renders human labels and falls back to custom values^[[32m 0^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.6475449Z      ^[[32m✓^[[39m joins a one-line context summary^[[32m 0^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.8239471Z  ^[[31m❯^[[39m src/lib/reflectJob.test.ts ^[[2m(^[[22m^[[2m14 tests^[[22m^[[2m | ^[[22m^[[31m1 failed^[[39m^[[2m)^[[22m^[[32m 16^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.8241407Z      ^[[32m✓^[[39m is five boxes only, in order^[[32m 2^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.8243306Z      ^[[32m✓^[[39m states the job: facts vs guesses, one next action^[[32m 0^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.8259491Z      ^[[32m✓^[[39m first-run copy frames a notebook, not a clinician^[[32m 0^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.8261318Z      ^[[32m✓^[[39m keeps AI off until one completed hand-written entry, then unlocks^[[32m 1^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.8263107Z      ^[[32m✓^[[39m never counts conflicting AI provenance as hand-written^[[32m 0^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.8265002Z      ^[[32m✓^[[39m does not let incomplete or AI-assisted entries satisfy the hand-written gate^[[32m 0^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.8266556Z      ^[[32m✓^[[39m does not count an AI-assisted entry that later switches to local^[[32m 0^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.8288064Z      ^[[32m✓^[[39m keeps legacy completed hand-written rows compatible^[[32m 0^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.8289414Z      ^[[32m✓^[[39m rejects empty completed rows^[[32m 1^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.8290760Z ^[[31m     ^[[31m×^[[31m explains the lock with a remaining count^[[39m^[[32m 6^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.8292199Z      ^[[32m✓^[[39m maps the internal trace onto five boxes (facts stay with event)^[[32m 1^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.8293588Z      ^[[32m✓^[[39m allows only the follow-up reminder as a notification^[[32m 0^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.8295021Z      ^[[32m✓^[[39m Pulse needs a second explicit yes — single yes is not enough^[[32m 1^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:29.8296688Z      ^[[32m✓^[[39m Pulse double-confirm never throws the caller's storage write on decline^[[32m 0^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:30.0189499Z  ^[[31m❯^[[39m src/lib/askEvidence.test.ts ^[[2m(^[[22m^[[2m8 tests^[[22m^[[2m | ^[[22m^[[31m1 failed^[[39m^[[2m)^[[22m^[[32m 15^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:30.0208973Z      ^[[32m✓^[[39m answers an assumption question with counts and examples^[[32m 3^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:30.0228639Z      ^[[32m✓^[[39m says so when nothing has been checked yet^[[32m 1^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:30.0279023Z      ^[[32m✓^[[39m names the most misread reading from contradicted cases^[[32m 1^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:30.0280522Z      ^[[32m✓^[[39m reports what followed a recorded action, labelled as association^[[32m 0^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:30.0281722Z      ^[[32m✓^[[39m names the prediction that was most wrong^[[32m 0^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:30.0282811Z      ^[[32m✓^[[39m answers from context tags when enough are tagged^[[32m 1^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:30.0283906Z      ^[[32m✓^[[39m refuses to invent a pattern from nothing^[[32m 1^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:30.0285050Z ^[[31m     ^[[31m×^[[31m always states its uncertainty^[[39m^[[32m 6^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:30.1987270Z  ^[[32m✓^[[39m src/lib/validation.test.ts ^[[2m(^[[22m^[[2m18 tests^[[22m^[[2m)^[[22m^[[32m 11^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:30.3932219Z ^[[90mstderr^[[2m | src/lib/aiProviders.test.ts^[[2m > ^[[22m^[[2mcallNvidiaStep^[[2m > ^[[22m^[[2mhits NVIDIA's endpoint with the nvapi bearer token
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:30.3934957Z ^[[22m^[[39m[provider-metrics] no UPSTASH_REDIS_REST_* configured — provider stats are instance-local only
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:30.3936686Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:30.4119343Z  ^[[32m✓^[[39m src/lib/aiProviders.test.ts ^[[2m(^[[22m^[[2m11 tests^[[22m^[[2m)^[[22m^[[32m 42^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:30.6212926Z  ^[[32m✓^[[39m src/lib/evidenceReport.test.ts ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[32m 21^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:30.7995644Z  ^[[2m^[[90m↓^[[39m^[[22m src/lib/infra.test.ts ^[[2m(^[[22m^[[2m7 tests^[[22m^[[2m | ^[[22m^[[33m7 skipped^[[39m^[[2m)^[[22m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:31.0229582Z  ^[[32m✓^[[39m src/lib/gemini.test.ts ^[[2m(^[[22m^[[2m16 tests^[[22m^[[2m)^[[22m^[[32m 10^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:31.2164534Z  ^[[32m✓^[[39m src/lib/historyFilters.test.ts ^[[2m(^[[22m^[[2m8 tests^[[22m^[[2m)^[[22m^[[32m 23^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:31.3788199Z  ^[[32m✓^[[39m src/lib/quickReflection.test.ts ^[[2m(^[[22m^[[2m14 tests^[[22m^[[2m)^[[22m^[[32m 9^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:31.6449979Z  ^[[32m✓^[[39m src/lib/search.test.ts ^[[2m(^[[22m^[[2m12 tests^[[22m^[[2m)^[[22m^[[32m 104^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:31.8439771Z  ^[[31m❯^[[39m src/lib/weeklyReview.test.ts ^[[2m(^[[22m^[[2m6 tests^[[22m^[[2m | ^[[22m^[[31m1 failed^[[39m^[[2m)^[[22m^[[32m 21^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:31.8451606Z      ^[[32m✓^[[39m reports an honest empty week rather than inventing a lesson^[[32m 3^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:31.8453708Z      ^[[32m✓^[[39m derives the top lesson from this week's contradicted check-ins^[[32m 9^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:31.8455963Z ^[[31m     ^[[31m×^[[31m counts predictions made, resolved and open^[[39m^[[32m 7^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:31.8457408Z      ^[[32m✓^[[39m labels What worked as correlation^[[32m 1^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:31.8470496Z      ^[[32m✓^[[39m only watches an assumption with enough accumulated evidence^[[32m 0^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:31.8471953Z      ^[[32m✓^[[39m suggests a next experiment when something was contradicted^[[32m 0^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:32.0262394Z  ^[[32m✓^[[39m src/lib/pulse.test.ts ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[32m 10^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:32.1984278Z  ^[[32m✓^[[39m src/lib/experiment.test.ts ^[[2m(^[[22m^[[2m7 tests^[[22m^[[2m)^[[22m^[[32m 9^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:32.3656361Z  ^[[32m✓^[[39m src/lib/patternEvidence.test.ts ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[32m 9^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:32.5384307Z  ^[[32m✓^[[39m src/lib/memory.test.ts ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[32m 14^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:32.6907055Z  ^[[32m✓^[[39m src/lib/outputValidation.test.ts ^[[2m(^[[22m^[[2m10 tests^[[22m^[[2m)^[[22m^[[32m 8^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:33.9669849Z  ^[[32m✓^[[39m src/lib/crypto.test.ts ^[[2m(^[[22m^[[2m12 tests^[[22m^[[2m)^[[22m^[[33m 1130^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:34.1272841Z  ^[[32m✓^[[39m src/lib/corrections.test.ts ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[32m 8^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:34.2936918Z  ^[[32m✓^[[39m src/lib/privacyAudit.test.ts ^[[2m(^[[22m^[[2m8 tests^[[22m^[[2m)^[[22m^[[32m 9^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:34.4688059Z  ^[[32m✓^[[39m src/lib/outcomeEvidence.test.ts ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[32m 10^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:34.6204504Z  ^[[32m✓^[[39m src/lib/privacy.test.ts ^[[2m(^[[22m^[[2m8 tests^[[22m^[[2m)^[[22m^[[32m 7^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:34.7774991Z  ^[[32m✓^[[39m src/lib/adversarial.test.ts ^[[2m(^[[22m^[[2m11 tests^[[22m^[[2m)^[[22m^[[32m 10^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:34.9622675Z  ^[[32m✓^[[39m src/lib/outcomeStudy.test.ts ^[[2m(^[[22m^[[2m6 tests^[[22m^[[2m)^[[22m^[[32m 18^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:35.1144951Z  ^[[32m✓^[[39m src/lib/useEntries.test.ts ^[[2m(^[[22m^[[2m6 tests^[[22m^[[2m)^[[22m^[[32m 5^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:35.2602281Z  ^[[32m✓^[[39m src/lib/promptDiversity.test.ts ^[[2m(^[[22m^[[2m7 tests^[[22m^[[2m)^[[22m^[[32m 7^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:35.4145193Z  ^[[32m✓^[[39m src/lib/vaultPayload.test.ts ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m)^[[22m^[[32m 6^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:35.5664891Z  ^[[32m✓^[[39m src/lib/correctionsPropagation.test.ts ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[32m 8^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:35.7149014Z  ^[[32m✓^[[39m src/lib/observationVsInference.test.ts ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[32m 6^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:35.8628011Z  ^[[32m✓^[[39m src/lib/securityBaseline.test.ts ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[32m 4^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:36.0185808Z  ^[[32m✓^[[39m src/lib/semantic.test.ts ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m)^[[22m^[[32m 8^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:36.1707947Z  ^[[32m✓^[[39m src/lib/predictionPolicy.test.ts ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[32m 5^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:36.3786025Z  ^[[32m✓^[[39m src/lib/db.test.ts ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[32m 21^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:36.5441483Z  ^[[32m✓^[[39m src/lib/useLocalStorage.test.ts ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[32m 7^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:36.7350202Z  ^[[32m✓^[[39m src/lib/benchmark.test.ts ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[32m 11^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:36.8866737Z  ^[[32m✓^[[39m src/lib/modelRouter.test.ts ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m)^[[22m^[[32m 7^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:37.0770116Z  ^[[32m✓^[[39m src/lib/requestBody.test.ts ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[32m 37^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:37.3178361Z  ^[[32m✓^[[39m src/lib/rateLimit.test.ts ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[32m 6^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:37.4830466Z  ^[[32m✓^[[39m src/lib/durableStorage.test.ts ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m)^[[22m^[[32m 6^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:37.6333441Z  ^[[32m✓^[[39m src/lib/providerHints.test.ts ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[32m 7^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:37.7752050Z  ^[[32m✓^[[39m src/lib/confidence.test.ts ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[32m 4^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:37.9318602Z  ^[[32m✓^[[39m src/lib/localOnly.test.ts ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[32m 5^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.0972885Z  ^[[32m✓^[[39m src/lib/followUp.test.ts ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[32m 4^[[2mms^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1036764Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1044285Z ^[[31m⎯⎯⎯⎯⎯⎯⎯^[[39m^[[1m^[[41m Failed Tests 5 ^[[49m^[[22m^[[31m⎯⎯⎯⎯⎯⎯⎯^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1045123Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1046682Z ^[[41m^[[1m FAIL ^[[22m^[[49m src/lib/askEvidence.test.ts^[[2m > ^[[22maskEvidence — grounded answers^[[2m > ^[[22malways states its uncertainty
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1049268Z ^[[31m^[[1mAssertionError^[[22m: expected 'no completed reality checks back this…' to contain 'checked'^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1050261Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1050997Z Expected: ^[[32m"checked"^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1064053Z Received: ^[[31m"no completed reality checks back this yet — this is what exists, not a finding."^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1065148Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1065982Z ^[[36m ^[[2m❯^[[22m src/lib/askEvidence.test.ts:^[[2m158:46^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1096843Z     ^[[90m156|^[[39m     const answer = askEvidence(entries, "When have I assumed people we…
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1099078Z     ^[[90m157|^[[39m     ^[[34mexpect^[[39m(answer^[[33m.^[[39muncertainty^[[33m.^[[39mlength)^[[33m.^[[39m^[[34mtoBeGreaterThan^[[39m(^[[34m0^[[39m)^[[33m;^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1101614Z     ^[[90m158|^[[39m     ^[[34mexpect^[[39m(answer^[[33m.^[[39muncertainty^[[33m.^[[39m^[[34mtoLowerCase^[[39m())^[[33m.^[[39m^[[34mtoContain^[[39m(^[[32m"checked"^[[39m)^[[33m;^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1103389Z     ^[[90m   |^[[39m                                              ^[[31m^^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1104336Z     ^[[90m159|^[[39m   })^[[33m;^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1105136Z     ^[[90m160|^[[39m })^[[33m;^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1105688Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1106378Z ^[[31m^[[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/5]⎯^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1107363Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1109332Z ^[[41m^[[1m FAIL ^[[22m^[[49m src/lib/learningTimeline.test.ts^[[2m > ^[[22mlearningTimeline^[[2m > ^[[22mtells each completed loop as assumption → prediction → reality → lesson
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1111764Z ^[[31m^[[1mAssertionError^[[22m: expected 'Thought thought they were annoyed → p…' to contain 'Thought they were annoyed'^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1112828Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1113460Z Expected: ^[[32m"Thought they were annoyed"^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1115457Z Received: ^[[31m"Thought ^[[7mthought ^[[27mthey were annoyed^[[7m → predicted they will avoid me → they messaged normally → assumption marked unsupported.^[[27m"^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1122524Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1123377Z ^[[36m ^[[2m❯^[[22m src/lib/learningTimeline.test.ts:^[[2m92:30^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1164481Z     ^[[90m 90|^[[39m     ])^[[33m;^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1188834Z     ^[[90m 91|^[[39m     ^[[34mexpect^[[39m(items)^[[33m.^[[39m^[[34mtoHaveLength^[[39m(^[[34m1^[[39m)^[[33m;^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1208996Z     ^[[90m 92|^[[39m     ^[[34mexpect^[[39m(items[^[[34m0^[[39m]^[[33m.^[[39msummary)^[[33m.^[[39m^[[34mtoContain^[[39m(^[[32m"Thought they were annoyed"^[[39m)^[[33m;^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1210630Z     ^[[90m   |^[[39m                              ^[[31m^^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1229159Z     ^[[90m 93|^[[39m     ^[[34mexpect^[[39m(items[^[[34m0^[[39m]^[[33m.^[[39msummary)^[[33m.^[[39m^[[34mtoContain^[[39m(^[[32m"predicted they will avoid me"^[[39m)^[[33m;^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1248632Z     ^[[90m 94|^[[39m     expect(items[0].summary).toContain("assumption marked unsupported"…
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1267843Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1288473Z ^[[31m^[[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/5]⎯^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1289171Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1309123Z ^[[41m^[[1m FAIL ^[[22m^[[49m src/lib/learningTimeline.test.ts^[[2m > ^[[22mlearningTimeline^[[2m > ^[[22mcarries context chips when tagged
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1328889Z ^[[31m^[[1mAssertionError^[[22m: expected 'school · text / message' to be 'school · text' // Object.is equality^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1329627Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1347819Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1349074Z ^[[2m Test Files ^[[22m ^[[1m^[[31m4 failed^[[39m^[[22m^[[2m | ^[[22m^[[1m^[[32m50 passed^[[39m^[[22m^[[2m | ^[[22m^[[33m1 skipped^[[39m^[[90m (55)^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1350499Z Expected: ^[[32m"school · text"^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1368563Z Received: ^[[31m"school · text^[[7m / message^[[27m"^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1370144Z ^[[2m      Tests ^[[22m ^[[1m^[[31m5 failed^[[39m^[[22m^[[2m | ^[[22m^[[1m^[[32m552 passed^[[39m^[[22m^[[2m | ^[[22m^[[33m7 skipped^[[39m^[[90m (564)^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1373640Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1374551Z ^[[36m ^[[2m❯^[[22m src/lib/learningTimeline.test.ts:^[[2m119:30^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1375934Z     ^[[90m117|^[[39m       entry({ id: "a", assumption: "x", verdict: "supported", context:…
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1377035Z     ^[[90m118|^[[39m     ])^[[33m;^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1378878Z     ^[[90m119|^[[39m     ^[[34mexpect^[[39m(items[^[[34m0^[[39m]^[[33m.^[[39mcontext)^[[33m.^[[39m^[[34mtoBe^[[39m(^[[32m"school · text"^[[39m)^[[33m;^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1380328Z     ^[[90m   |^[[39m                              ^[[31m^^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1381246Z     ^[[90m120|^[[39m   })^[[33m;^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1382014Z     ^[[90m121|^[[39m })^[[33m;^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1382496Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1383139Z ^[[31m^[[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/5]⎯^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1383699Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1385019Z ^[[41m^[[1m FAIL ^[[22m^[[49m src/lib/reflectJob.test.ts^[[2m > ^[[22mReflectJob contract^[[2m > ^[[22mexplains the lock with a remaining count
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1387163Z ^[[31m^[[1mAssertionError^[[22m: expected 'Guided AI unlocks after your first ha…' to match /1.*to go|2 to go/^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1388443Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1388910Z ^[[32m- Expected:^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1389567Z /1.*to go|2 to go/
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1389984Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1390403Z ^[[31m+ Received:^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1392260Z "Guided AI unlocks after your first hand-written reflection (0 to go). This one stays on your device — you write it yourself, and AI is always optional afterwards."
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1394020Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1394777Z ^[[36m ^[[2m❯^[[22m src/lib/reflectJob.test.ts:^[[2m141:44^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1395642Z     ^[[90m139|^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1396897Z     ^[[90m140|^[[39m   ^[[34mit^[[39m(^[[32m"explains the lock with a remaining count"^[[39m^[[33m,^[[39m () ^[[33m=>^[[39m {
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1398231Z ^[[2m   Start at ^[[22m 17:36:26
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1399971Z     ^[[90m141|^[[39m     ^[[34mexpect^[[39m(^[[34maiLockedCopy^[[39m([^[[34mhandEntry^[[39m(^[[32m"1"^[[39m)]))^[[33m.^[[39m^[[34mtoMatch^[[39m(^[[36m/1.*to go|2 to go/^[[39m)^[[33m;^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1402103Z     ^[[90m   |^[[39m                                            ^[[31m^^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1404040Z     ^[[90m142|^[[39m     ^[[34mexpect^[[39m(^[[34maiLockedCopy^[[39m([^[[34mhandEntry^[[39m(^[[32m"1"^[[39m)]))^[[33m.^[[39m^[[34mtoMatch^[[39m(^[[36m/five boxes/i^[[39m)^[[33m;^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1405700Z     ^[[90m143|^[[39m   })^[[33m;^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1406272Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1407018Z ^[[31m^[[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/5]⎯^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1407974Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1408888Z ^[[2m   Duration ^[[22m 11.85s^[[2m (transform 1.01s, setup 0ms, import 2.14s, tests 2.16s, environment 6ms)^[[22m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1411250Z ^[[41m^[[1m FAIL ^[[22m^[[49m src/lib/weeklyReview.test.ts^[[2m > ^[[22mbuildWeeklyReview^[[2m > ^[[22mcounts predictions made, resolved and open
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1413198Z ^[[31m^[[1mAssertionError^[[22m: expected +0 to be 1 // Object.is equality^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1414131Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1414662Z ^[[32m- Expected^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1415441Z ^[[31m+ Received^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1415939Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1416532Z ^[[32m- 1^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1417270Z ^[[31m+ 0^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1418008Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1418034Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1418043Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1440995Z ##[error]AssertionError: expected 'no completed reality checks back this…' to contain 'checked'
+Lint · Type-check · Unit tests	Unit tests	
+Lint · Type-check · Unit tests	Unit tests	Expected: "checked"
+Lint · Type-check · Unit tests	Unit tests	Received: "no completed reality checks back this yet — this is what exists, not a finding."
+Lint · Type-check · Unit tests	Unit tests	
+Lint · Type-check · Unit tests	Unit tests	 ❯ src/lib/askEvidence.test.ts:158:46
+Lint · Type-check · Unit tests	Unit tests	
+Lint · Type-check · Unit tests	Unit tests	
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1443506Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1448914Z ##[error]AssertionError: expected 'Thought thought they were annoyed → p…' to contain 'Thought they were annoyed'
+Lint · Type-check · Unit tests	Unit tests	
+Lint · Type-check · Unit tests	Unit tests	Expected: "Thought they were annoyed"
+Lint · Type-check · Unit tests	Unit tests	Received: "Thought thought they were annoyed → predicted they will avoid me → they messaged normally → assumption marked unsupported."
+Lint · Type-check · Unit tests	Unit tests	
+Lint · Type-check · Unit tests	Unit tests	 ❯ src/lib/learningTimeline.test.ts:92:30
+Lint · Type-check · Unit tests	Unit tests	
+Lint · Type-check · Unit tests	Unit tests	
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1452543Z ^[[36m ^[[2m❯^[[22m src/lib/weeklyReview.test.ts:^[[2m113:37^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1454100Z     ^[[90m111|^[[39m     ^[[34mexpect^[[39m(review^[[33m.^[[39mpredictions^[[33m.^[[39mcorrect)^[[33m.^[[39m^[[34mtoBe^[[39m(^[[34m1^[[39m)^[[33m;^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1456061Z     ^[[90m112|^[[39m     ^[[34mexpect^[[39m(review^[[33m.^[[39mpredictions^[[33m.^[[39mincorrect)^[[33m.^[[39m^[[34mtoBe^[[39m(^[[34m1^[[39m)^[[33m;^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1458275Z     ^[[90m113|^[[39m     ^[[34mexpect^[[39m(review^[[33m.^[[39mpredictions^[[33m.^[[39mopen)^[[33m.^[[39m^[[34mtoBe^[[39m(^[[34m1^[[39m)^[[33m;^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1459607Z     ^[[90m   |^[[39m                                     ^[[31m^^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1460360Z     ^[[90m114|^[[39m   })^[[33m;^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1460912Z     ^[[90m115|^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1461146Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1461633Z ^[[31m^[[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/5]⎯^[[22m^[[39m
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1462041Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1462059Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1465375Z ##[error]AssertionError: expected 'school · text / message' to be 'school · text' // Object.is equality
+Lint · Type-check · Unit tests	Unit tests	
+Lint · Type-check · Unit tests	Unit tests	Expected: "school · text"
+Lint · Type-check · Unit tests	Unit tests	Received: "school · text / message"
+Lint · Type-check · Unit tests	Unit tests	
+Lint · Type-check · Unit tests	Unit tests	 ❯ src/lib/learningTimeline.test.ts:119:30
+Lint · Type-check · Unit tests	Unit tests	
+Lint · Type-check · Unit tests	Unit tests	
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1467200Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1490310Z ##[error]AssertionError: expected 'Guided AI unlocks after your first ha…' to match /1.*to go|2 to go/
+Lint · Type-check · Unit tests	Unit tests	
+Lint · Type-check · Unit tests	Unit tests	- Expected:
+Lint · Type-check · Unit tests	Unit tests	/1.*to go|2 to go/
+Lint · Type-check · Unit tests	Unit tests	
+Lint · Type-check · Unit tests	Unit tests	+ Received:
+Lint · Type-check · Unit tests	Unit tests	"Guided AI unlocks after your first hand-written reflection (0 to go). This one stays on your device — you write it yourself, and AI is always optional afterwards."
+Lint · Type-check · Unit tests	Unit tests	
+Lint · Type-check · Unit tests	Unit tests	 ❯ src/lib/reflectJob.test.ts:141:44
+Lint · Type-check · Unit tests	Unit tests	
+Lint · Type-check · Unit tests	Unit tests	
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1493624Z 
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1496001Z ##[error]AssertionError: expected +0 to be 1 // Object.is equality
+Lint · Type-check · Unit tests	Unit tests	
+Lint · Type-check · Unit tests	Unit tests	- Expected
+Lint · Type-check · Unit tests	Unit tests	+ Received
+Lint · Type-check · Unit tests	Unit tests	
+Lint · Type-check · Unit tests	Unit tests	- 1
+Lint · Type-check · Unit tests	Unit tests	+ 0
+Lint · Type-check · Unit tests	Unit tests	
+Lint · Type-check · Unit tests	Unit tests	 ❯ src/lib/weeklyReview.test.ts:113:37
+Lint · Type-check · Unit tests	Unit tests	
+Lint · Type-check · Unit tests	Unit tests	
+Lint · Type-check · Unit tests	Unit tests	2026-10-03T17:36:38.1892043Z ##[error]Process completed with exit code 1.

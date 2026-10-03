@@ -67,9 +67,12 @@ export function learningTimeline(entries: readonly Entry[]): TimelineItem[] {
             ? "assumption supported"
             : "verdict unclear";
 
+    const startsWithThought = /^(i think|i thought|thought)\b/i.test(assumption.trim());
+    const lead = startsWithThought ? assumption.trim() : `Thought ${lowerFirst(assumption)}`;
+
     const summary = prediction
-      ? `Thought ${lowerFirst(assumption)} → predicted ${lowerFirst(prediction)} → ${lowerFirst(realityPhrase)} → ${verdictPhrase}.`
-      : `Thought ${lowerFirst(assumption)} → ${lowerFirst(realityPhrase)} → ${verdictPhrase}.`;
+      ? `${lead} → predicted ${lowerFirst(prediction)} → ${lowerFirst(realityPhrase)} → ${verdictPhrase}.`
+      : `${lead} → ${lowerFirst(realityPhrase)} → ${verdictPhrase}.`;
 
     items.push({
       entryId: entry.id,

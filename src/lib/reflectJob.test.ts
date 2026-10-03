@@ -138,8 +138,10 @@ describe("ReflectJob contract", () => {
   });
 
   it("explains the lock with a remaining count", () => {
-    expect(aiLockedCopy([handEntry("1")])).toMatch(/1.*to go|2 to go/);
-    expect(aiLockedCopy([handEntry("1")])).toMatch(/five boxes/i);
+    expect(aiLockedCopy([])).toMatch(/1 to go/);
+    expect(aiLockedCopy([])).toMatch(/optional/i);
+    expect(aiLockedCopy([handEntry("1")])).toMatch(/device/i);
+    expect(aiLockedCopy([handEntry("1")])).toMatch(/0 to go/);
   });
 
   it("maps the internal trace onto five boxes (facts stay with event)", () => {

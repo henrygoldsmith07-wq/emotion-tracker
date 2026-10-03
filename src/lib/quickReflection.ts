@@ -90,6 +90,15 @@ export function restoreQuickProgress(messages: Message[]): QuickState {
       checkDate = message.content.slice(QUICK_DATE_PROMPT.length + 1).trim() || null;
     }
   }
+
+  // The intake line ("What happened?") is question 1: NewEntryForm stores it
+  // unprefixed as the first user message, so an unfinished Quick reflection
+  // resumes at question 2 instead of asking the situation twice.
+  if (!answers.happened) {
+    const first = messages.find((m) => m.role === "user");
+    if (first?.content.trim()) answers.happened = first.content.trim();
+  }
+
   return { answers, prediction, probability, checkDate };
 }
 
