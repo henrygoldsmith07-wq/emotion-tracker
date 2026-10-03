@@ -258,7 +258,9 @@ export default function Home() {
             <Image src="/logo.svg" alt="" width={32} height={32} className="h-8 w-8 rounded-lg" aria-hidden="true" />
             <span><span className="block text-sm font-semibold tracking-tight">Reflect</span><span className="block text-[10px] text-muted">Make space for a better read</span></span>
           </button>
-          <div className="ml-auto"><MainNav view={currentView} dueCount={due.length} onChange={switchView} /></div>
+          <div className="ml-auto min-w-0 max-w-full overflow-x-auto">
+            <MainNav view={currentView} dueCount={due.length} onChange={switchView} />
+          </div>
         </div>
       </header>
 

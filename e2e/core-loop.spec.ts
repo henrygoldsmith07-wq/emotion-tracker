@@ -118,7 +118,11 @@ test("Quick reflection completes with the simplified three-question flow", async
   // Optional prediction step.
   await expect(page.getByText("What do you think will happen?")).toBeVisible();
   await page.locator('textarea[aria-label="What do you think will happen?"]').fill("They will reply tomorrow.");
-  await expect(page.getByLabel("How likely? — probability")).toBeVisible();
+  const probability = page.getByLabel("How likely? — probability");
+  await expect(probability).toBeVisible();
+  // An untouched slider stores no number (nothing is recorded until the user
+  // chooses), so the complete-record assertion moves it first.
+  await probability.fill("75");
   await expect(page.getByLabel("When will you know?")).toBeVisible();
 
   await page.getByRole("button", { name: /Finish & lock prediction/ }).click();
@@ -208,9 +212,10 @@ test("due follow-up opens Reality Check and completing it clears the queue", asy
   await expect(page.getByText(/didn.t hold|useful one/i).first()).toBeVisible();
   await page.getByRole("button", { name: "Done", exact: true }).click();
 
-  // The item left the due queue.
+  // The item left the due queue, and Home returns to the reflection-first
+  // state (spec: once due follow-ups are done, Home goes back to normal).
   await expect(page.getByTestId("due-queue")).toHaveCount(0);
-  await expect(page.getByTestId("check-empty")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What happened?" })).toBeVisible();
 
   // And the outcome landed in the write-once records.
   const rows = await readEntries(page);
