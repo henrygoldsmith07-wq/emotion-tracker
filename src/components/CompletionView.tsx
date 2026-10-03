@@ -1,6 +1,6 @@
 "use client";
 
-import type { Entry, PredictionRecord, ReflectionSummary } from "@/lib/types";
+import type { PredictionRecord, ReflectionSummary } from "@/lib/types";
 import { displayDate } from "./summaryUi";
 
 // CompletionView — the "you're finished" state.
@@ -11,14 +11,12 @@ import { displayDate } from "./summaryUi";
 // two actions: Done, or View full evidence for the people who want it.
 
 export default function CompletionView({
-  entry,
   summary,
   prediction,
   mode,
   onDone,
   onViewEvidence,
 }: {
-  entry: Entry;
   summary: ReflectionSummary;
   prediction: PredictionRecord | null;
   mode: "quick" | "full";

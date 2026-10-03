@@ -16,7 +16,7 @@
 import type { Entry, LongitudinalReview, PredictionRecord } from "./types";
 import { assumptionGroupKey, type Correction } from "./corrections";
 import { detectRecurringAssumptions } from "./longitudinal";
-import { actionOutcomes, learningSnapshot, MIN_INSTANCES_FOR_CLAIM } from "./learningSignals";
+import { actionOutcomes, learningSnapshot } from "./learningSignals";
 import { allTopics } from "./search";
 
 /** Below this many independent Reality Checks, an insight may still appear

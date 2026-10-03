@@ -78,7 +78,7 @@ export default function NewEntryForm({ onSubmit, initialMode = "quick", allowOff
           <p role="note" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-700">
             {forceLocal
               ? "Local-only mode is on. Press Start below and Reflect will keep this entry on your device while you work through it yourself."
-              : <>AI is off until you've completed {HANDWRITTEN_THRESHOLD} reflections by hand ({HANDWRITTEN_THRESHOLD - handwrittenTotal} to go). Press Start below and Reflect will keep this entry on your device while you work through it yourself.</>}
+              : <>AI is off until you’ve completed {HANDWRITTEN_THRESHOLD} reflections by hand ({HANDWRITTEN_THRESHOLD - handwrittenTotal} to go). Press Start below and Reflect will keep this entry on your device while you work through it yourself.</>}
           </p>
         )}
       </div>

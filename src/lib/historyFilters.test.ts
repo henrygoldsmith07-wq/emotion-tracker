@@ -5,7 +5,6 @@ import {
   emotionOptions,
   filterHistory,
   filtersActive,
-  type HistoryFilterState,
 } from "./historyFilters";
 
 function trace(partial: Partial<StructuredTrace> = {}): StructuredTrace {

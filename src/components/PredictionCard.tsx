@@ -101,7 +101,7 @@ export default function PredictionCard({
       ) : (
         typeof summary.overallConfidence === "number" && (
           <p className="mt-0.5 text-xs text-muted">
-            Reflect's reading: {confidenceLanguage(summary.overallConfidence).label.toLowerCase()} (
+            Reflect’s reading: {confidenceLanguage(summary.overallConfidence).label.toLowerCase()} (
             {Math.round(summary.overallConfidence * 100)}%) — that is its confidence, not yours. Add your own below.
           </p>
         )
