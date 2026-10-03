@@ -1,33 +1,12 @@
 "use client";
 
-import type { LongitudinalReview, PredictionDirection, PredictionRating, PredictionOutcome } from "@/lib/types";
-
-/** Follow-up closeness wording → write-once outcome resolution. */
-export const RATING_TO_OUTCOME: Record<Exclude<PredictionRating, "not_testable">, PredictionOutcome> = {
-  accurate: "happened",
-  partial: "partial",
-  inaccurate: "not_happened",
-};
-
-export const RATING_LABELS: Record<PredictionRating, string> = {
-  accurate: "Landed",
-  partial: "Partly",
-  inaccurate: "Missed",
-  not_testable: "Couldn't test",
-};
+import type { LongitudinalReview, PredictionDirection } from "@/lib/types";
 
 export const DIRECTION_LABELS: Record<PredictionDirection, string> = {
   improve: "Expected better",
   worsen: "Expected worse",
   no_change: "Expected no change",
 };
-
-export function ratingTone(r: PredictionRating): string {
-  if (r === "accurate") return "bg-emerald-500/15 text-emerald-700 border-emerald-500/30";
-  if (r === "partial") return "bg-sky-500/15 text-sky-700 border-sky-500/30";
-  if (r === "inaccurate") return "bg-amber-500/15 text-amber-700 border-amber-500/30";
-  return "bg-zinc-500/15 text-zinc-600 border-zinc-500/30";
-}
 
 export function verdictLabel(v: LongitudinalReview["assumptionVerdict"]): string {
   if (v === "supported") return "Assumption supported";

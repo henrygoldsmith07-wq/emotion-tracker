@@ -1,0 +1,370 @@
+import { test, expect } from "@playwright/test";
+
+// The core product loop, end to end:
+//   Quick reflection (≈60–90s, four questions + optional prediction)
+//   → due check-in surfaces on Home and in Check
+//   → Reality Check records the outcome in under a minute
+//   → the item leaves the due queue
+//   → the learning dashboard reflects the new evidence
+//
+// Everything runs against the real IndexedDB store; nothing is mocked except
+// the network (Quick is on-device by design, so no network is even used).
+
+async function seedEntries(page: import("@playwright/test").Page, rows: unknown[]) {
+  await page.evaluate(async (payload) => {
+    localStorage.removeItem("reflectEntries");
+    await new Promise<void>((resolve, reject) => {
+      const open = indexedDB.open("reflect");
+      open.onerror = () => reject(open.error ?? new Error("failed to open database"));
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction("entries", "readwrite");
+        const store = tx.objectStore("entries");
+        for (const row of payload as Record<string, unknown>[]) store.put(row);
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => { db.close(); reject(tx.error ?? new Error("seed transaction failed")); };
+      };
+    });
+  }, rows);
+  await page.reload();
+}
+
+async function readEntries(page: import("@playwright/test").Page): Promise<Record<string, unknown>[]> {
+  return page.evaluate(
+    () =>
+      new Promise<Record<string, unknown>[]>((resolve, reject) => {
+        const open = indexedDB.open("reflect");
+        open.onerror = () => reject(open.error ?? new Error("failed to open database"));
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction("entries", "readonly");
+          const request = tx.objectStore("entries").getAll();
+          request.onsuccess = () => { db.close(); resolve(request.result); };
+          request.onerror = () => { db.close(); reject(request.error); };
+        };
+      }),
+  );
+}
+
+/** A completed reflection whose check-in is due today. */
+function dueEntry(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  const today = new Date();
+  today.setHours(12, 0, 0, 0);
+  const date = today.toISOString().slice(0, 10);
+  return {
+    id: "due-entry-1",
+    createdAt: new Date(Date.now() - 5 * 86400000).toISOString(),
+    title: "Manager gave brief critical feedback",
+    messages: [{ role: "user", content: "Manager gave brief critical feedback in standup." }],
+    status: "complete",
+    mode: "quick",
+    reflectionEngine: "local",
+    summary: {
+      trace: {
+        event: "Manager gave brief critical feedback in standup.",
+        observations: ["Manager said 'needs more detail in handover'"],
+        assumptions: ["They think I'm incompetent"],
+        namedEmotion: "",
+        alternativeInterpretations: ["Manager wanted quicker handovers"],
+        intendedOutcome: "",
+        intendedAction: "Ask manager for one concrete example",
+        predictedOutcome: "They will give one example",
+        followUpAt: date,
+        followUpNote: null,
+      },
+      coreEmotion: "",
+      underlyingTriggers: [],
+      possibleBiases: [],
+      otherPerspective: "Manager may see this as routine coaching.",
+      balancedAssessment: "",
+      cautionFlags: [],
+      suggestedNextSteps: ["Ask manager for one concrete example"],
+      hedgedDisclaimer: null,
+    },
+    ...overrides,
+  };
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => localStorage.clear());
+});
+
+test("Quick reflection completes with the simplified four-question flow", async ({ page }) => {
+  await page.getByRole("button", { name: /Quick reflection/ }).first().click();
+
+  // Exactly four core questions, one at a time — no emotion, outcome or
+  // prediction-wording screens.
+  await expect(page.getByTestId("quick-reflection")).toBeVisible();
+  await page.getByLabel("What happened?").fill("A friend replied much later than I expected.");
+  await page.getByRole("button", { name: "Next →" }).click();
+
+  await page.getByLabel("What are you assuming?").fill("They are avoiding me.");
+  await page.getByRole("button", { name: "Next →" }).click();
+
+  await page.getByLabel("What is another plausible explanation?").fill("They were travelling.");
+  await page.getByRole("button", { name: "Next →" }).click();
+
+  await page.getByLabel("What will you do next?").fill("Ask them directly.");
+  await page.getByRole("button", { name: "Next →" }).click();
+
+  // Optional prediction step.
+  await expect(page.getByText("What do you think will happen next?")).toBeVisible();
+  await page.getByLabel("What do you think will happen next?").fill("They will reply tomorrow.");
+  await expect(page.getByLabel("How likely? — probability")).toBeVisible();
+  await expect(page.getByLabel("When will you know?")).toBeVisible();
+
+  await page.getByRole("button", { name: /Finish & lock prediction/ }).click();
+
+  // Completion state, then the prediction is stored complete and locked.
+  await expect(page.getByTestId("reflection-complete")).toBeVisible();
+  await expect(page.getByText("They will reply tomorrow.")).toBeVisible();
+
+  const rows = await readEntries(page);
+  expect(rows).toHaveLength(1);
+  const summary = rows[0].summary as { trace: Record<string, unknown> };
+  expect(summary.trace.event).toBe("A friend replied much later than I expected.");
+  expect(summary.trace.assumptions).toEqual(["They are avoiding me."]);
+  const prediction = rows[0].prediction as Record<string, unknown>;
+  expect(prediction).toBeTruthy();
+  expect(prediction.statement).toBe("They will reply tomorrow.");
+  expect(typeof prediction.confidence).toBe("number");
+  expect(prediction.windowEndsAt).toBeTruthy();
+  expect(prediction.outcome).toBeNull();
+});
+
+test("Quick mode skips the prediction without penalty and Full keeps the deep process", async ({ page }) => {
+  // Quick with skip
+  await page.getByRole("button", { name: /Quick reflection/ }).first().click();
+  await page.getByLabel("What happened?").fill("Skipped the prediction this time.");
+  await page.getByRole("button", { name: "Next →" }).click();
+  await page.getByLabel("What are you assuming?").fill("Nothing much.");
+  await page.getByRole("button", { name: "Next →" }).click();
+  await page.getByLabel("What is another plausible explanation?").fill("It was just busy.");
+  await page.getByRole("button", { name: "Next →" }).click();
+  await page.getByLabel("What will you do next?").fill("Let it go.");
+  await page.getByRole("button", { name: "Next →" }).click();
+  await page.getByRole("button", { name: "Skip prediction" }).click();
+  await expect(page.getByTestId("reflection-complete")).toBeVisible();
+
+  // Full mode still exposes the structured five-box hand-written process.
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.getByRole("button", { name: /Full reflection/ }).click();
+  await page.getByPlaceholder(/What happened/i).fill("A deeper situation worth exploring.");
+  await page.getByRole("button", { name: "Start by hand →" }).click();
+  await expect(page.getByText("Box 1 · Event")).toBeVisible();
+});
+
+test("unfinished Quick reflection resumes at the first unanswered question", async ({ page }) => {
+  await page.getByRole("button", { name: /Quick reflection/ }).first().click();
+  await page.getByLabel("What happened?").fill("Half-written situation.");
+  await page.getByRole("button", { name: "Next →" }).click();
+  await page.getByLabel("What are you assuming?").fill("They forgot on purpose.");
+  await page.getByRole("button", { name: "Next →" }).click();
+  await expect(page.getByLabel("What is another plausible explanation?")).toBeVisible();
+
+  // Leave mid-flow and come back through Home's continue section.
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await page.getByRole("button", { name: "Reflect", exact: true }).click();
+  await expect(page.getByTestId("continue-reflection")).toBeVisible();
+  await page.getByRole("button", { name: "Continue →" }).click();
+
+  // Resumes on question 3 with prior answers intact.
+  await expect(page.getByTestId("quick-reflection")).toBeVisible();
+  await expect(page.getByLabel("What is another plausible explanation?")).toBeVisible();
+});
+
+test("due follow-up opens Reality Check and completing it clears the queue", async ({ page }) => {
+  await seedEntries(page, [dueEntry()]);
+
+  // Home leads with the due queue.
+  await expect(page.getByTestId("due-queue")).toBeVisible();
+  await expect(page.getByText("1 thing to check")).toBeVisible();
+
+  // Check tab shows the same queue and carries the badge count.
+  await page.getByRole("button", { name: /Check/ }).click();
+  await expect(page.getByTestId("due-queue")).toBeVisible();
+
+  await page.getByRole("button", { name: "Check what happened →" }).first().click();
+
+  // The dedicated Reality Check experience: Then + Now, not the old session.
+  await expect(page.getByTestId("reality-check")).toBeVisible();
+  await expect(page.getByText("Then", { exact: false }).first()).toBeVisible();
+  await expect(page.getByText("They think I'm incompetent")).toBeVisible();
+
+  await page.getByLabel("What actually happened?").fill("They said the handover was mostly fine.");
+  await page.getByLabel("What did you actually do?").fill("Asked for one concrete example.");
+  await page.getByRole("button", { name: /^Unsupported/ }).click();
+  await page.getByRole("button", { name: "Didn't happen" }).click();
+  await page.getByLabel("What would you want to remember next time?").fill("Silence is not a verdict.");
+  await page.getByRole("button", { name: "Record what happened" }).click();
+
+  // One concise learning result and a clear Done action.
+  await expect(page.getByTestId("reality-check-done")).toBeVisible();
+  await expect(page.getByText(/didn.t hold|useful one/i).first()).toBeVisible();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+
+  // The item left the due queue.
+  await expect(page.getByTestId("due-queue")).toHaveCount(0);
+  await expect(page.getByTestId("check-empty")).toBeVisible();
+
+  // And the outcome landed in the write-once records.
+  const rows = await readEntries(page);
+  const review = rows[0].longitudinalReview as Record<string, unknown>;
+  expect(review.assumptionVerdict).toBe("unsupported");
+  expect(review.actualOutcome).toContain("mostly fine");
+  expect(review.calibrationNote).toContain("Silence is not a verdict");
+});
+
+test("Reality Check cannot score a prediction before its evaluation date", async ({ page }) => {
+  const future = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+  const entry = dueEntry({
+    id: "future-pred-1",
+    prediction: {
+      schemaVersion: 2,
+      id: "pred-future",
+      entryId: "future-pred-1",
+      createdAt: new Date(Date.now() - 2 * 86400000).toISOString(),
+      statement: "They will give one example",
+      targetOutcome: "They will give one example",
+      windowEndsAt: future,
+      confidence: 0.8,
+      resolutionRule: null,
+      direction: null,
+      contextTag: null,
+      outcome: null,
+      resolvedAt: null,
+      notes: null,
+      withdrawnAt: null,
+      scoringVersion: 2,
+    },
+  });
+  await seedEntries(page, [entry]);
+
+  await page.getByRole("button", { name: "Check what happened →" }).first().click();
+  await expect(page.getByTestId("reality-check")).toBeVisible();
+
+  // The outcome options are disabled until the window matures; only
+  // "impossible to judge" stays open.
+  const happened = page.getByRole("button", { name: "Happened", exact: true });
+  await expect(happened).toBeDisabled();
+  await expect(page.getByText(/opens for scoring on/i)).toBeVisible();
+
+  await page.getByLabel("What actually happened?").fill("Still waiting to see.");
+  await page.getByRole("button", { name: /^Supported/ }).click();
+  await page.getByRole("button", { name: "Record what happened" }).click();
+  await expect(page.getByTestId("reality-check-done")).toBeVisible();
+
+  const rows = await readEntries(page);
+  const prediction = rows[0].prediction as Record<string, unknown>;
+  expect(prediction.outcome).toBeNull();
+  expect(prediction.resolvedAt).toBeNull();
+});
+
+test("Learn leads with evidence-backed findings and honest empty states", async ({ page }) => {
+  // Empty: no fabricated insights.
+  await page.getByRole("button", { name: "Learn", exact: true }).click();
+  await expect(page.getByTestId("learned-synthesis")).toBeVisible();
+  await expect(page.getByText(/honest answer|no learning yet/i).first()).toBeVisible();
+
+  // With two contradicting check-ins the learning card appears with its n.
+  await seedEntries(page, [
+    dueEntry({ id: "ins-1", summary: dueEntry({ id: "ins-1" }).summary }),
+    dueEntry({
+      id: "ins-2",
+      title: "Second reflection",
+      summary: (dueEntry({ id: "ins-2" }).summary as Record<string, unknown>),
+    }),
+    {
+      ...dueEntry({ id: "ins-3" }),
+      longitudinalReview: {
+        actualActionTaken: "Asked for one concrete example",
+        actualOutcome: "They said the handover was mostly fine",
+        assumptionVerdict: "unsupported",
+        calibrationNote: "Assumption one",
+        reviewedAt: new Date().toISOString(),
+        predictionRating: null,
+        nextTimePrediction: null,
+      },
+    },
+  ]);
+
+  await page.getByRole("button", { name: "Learn", exact: true }).click();
+  await expect(page.getByTestId("learned-synthesis")).toBeVisible();
+  // Weak evidence is labelled as such rather than dressed up.
+  await expect(page.getByText(/Based on \d+ check-in/).first()).toBeVisible();
+});
+
+test("Learn keeps research detail behind a disclosure", async ({ page }) => {
+  await page.getByRole("button", { name: "Learn", exact: true }).click();
+  const research = page.locator("details").filter({ hasText: "Evidence & research details" });
+  await expect(research.locator("summary")).toBeVisible();
+  // Collapsed by default: no calibration stats on the primary surface.
+  await expect(page.getByText(/Brier/)).toHaveCount(0);
+  await research.locator("summary").click();
+  await expect(page.getByText(/Brier|How reliable is Reflect/).first()).toBeVisible();
+});
+
+test("History filters find recurring situations without mutating entries", async ({ page }) => {
+  await seedEntries(page, [dueEntry(), dueEntry({ id: "due-entry-2", title: "Second manager situation" })]);
+
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await expect(page.getByText("Manager gave brief critical feedback")).toBeVisible();
+
+  await page.getByLabel("Search history").fill("manager");
+  await expect(page.getByText("2 of 2 reflections")).toBeVisible();
+
+  await page.getByRole("button", { name: "Clear" }).click();
+  await page.getByLabel("Filter by mode").selectOption("quick");
+  await expect(page.getByText(/2 of 2 reflections/)).toBeVisible();
+  await page.getByLabel("Filter by review status").selectOption("reviewed");
+  await expect(page.getByText("Nothing matches")).toBeVisible();
+
+  // Stored rows untouched by filtering/search.
+  const rows = await readEntries(page);
+  expect(rows).toHaveLength(2);
+  expect((rows[0].summary as { trace: { event: string } }).trace.event).toContain("critical feedback");
+});
+
+test("mobile-critical controls carry accessible labels at narrow width", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 720 });
+
+  // Navigation is labelled.
+  await expect(page.getByRole("navigation", { name: "Main navigation" })).toBeVisible();
+
+  // Quick reflection controls are all labelled at mobile width.
+  await page.getByRole("button", { name: /Quick reflection/ }).first().click();
+  await expect(page.getByLabel("What happened?")).toBeVisible();
+  await page.getByLabel("What happened?").fill("Small screen situation.");
+  await page.getByRole("button", { name: "Next →" }).click();
+  await page.getByLabel("What are you assuming?").fill("It will be awkward.");
+  await page.getByRole("button", { name: "Next →" }).click();
+  await page.getByLabel("What is another plausible explanation?").fill("It will be fine.");
+  await page.getByRole("button", { name: "Next →" }).click();
+  await page.getByLabel("What will you do next?").fill("Send the message.");
+  await page.getByRole("button", { name: "Next →" }).click();
+  await page.getByLabel("What do you think will happen next?").fill("They will reply same day.");
+  await expect(page.getByLabel("How likely? — probability")).toBeVisible();
+  await expect(page.getByLabel("When will you know?")).toBeVisible();
+  await page.getByRole("button", { name: /Finish & lock prediction/ }).click();
+  await expect(page.getByTestId("reflection-complete")).toBeVisible();
+
+  // No accidental horizontal overflow on the completion screen.
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+  expect(overflow).toBe(false);
+});
+
+test("Quick reflection survives a reload through IndexedDB", async ({ page }) => {
+  await page.getByRole("button", { name: /Quick reflection/ }).first().click();
+  await page.getByLabel("What happened?").fill("Persistence across reload.");
+  await page.getByRole("button", { name: "Next →" }).click();
+  await page.getByLabel("What are you assuming?").fill("It will vanish.");
+  await page.getByRole("button", { name: "Next →" }).click();
+  await page.getByLabel("What is another plausible explanation?").fill("It is saved locally.");
+
+  await page.reload();
+  await expect(page.getByTestId("continue-reflection")).toBeVisible();
+  await page.getByRole("button", { name: "Continue →" }).click();
+  await expect(page.getByTestId("quick-reflection")).toBeVisible();
+  await expect(page.getByLabel("What is another plausible explanation?")).toBeVisible();
+});

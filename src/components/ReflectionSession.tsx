@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { BiasFlag, Entry, LongitudinalReview, Message, PredictionOutcome, PredictionRecord, ReflectionSummary } from "@/lib/types";
+import type { BiasFlag, Entry, Message, PredictionRecord, ReflectionSummary } from "@/lib/types";
 import { patternKey, violatesCorrection, type Correction } from "@/lib/corrections";
 import { logOutcomeStudyEvent } from "@/lib/outcomeStudy";
 import { buildProviderContext } from "@/lib/memory";
@@ -21,12 +21,11 @@ interface Props {
   onAppendMessage: (id: string, message: Message) => void;
   onCompleteEntry: (id: string, summary: ReflectionSummary, generation?: import("@/lib/types").GenerationMetadata) => void;
   onUpdateFollowUp?: (id: string, at: string | null, note: string | null) => void;
-  onSaveReview?: (id: string, patch: Partial<LongitudinalReview>) => void;
   onSavePrediction?: (id: string, patch: Partial<Pick<PredictionRecord, "statement" | "confidence" | "direction" | "contextTag" | "targetOutcome" | "windowEndsAt" | "resolutionRule" | "studyArm">>) => void;
-  onResolvePrediction?: (id: string, outcome: PredictionOutcome, notes?: string | null) => void;
   /** Arm-B study participants: outcomes recorded, personal feedback hidden. */
   calibrationFeedbackDisabled?: boolean;
-  onClearReview?: (id: string) => void;
+  /** Opens the dedicated Reality Check flow for this entry. */
+  onOpenRealityCheck?: (id: string) => void;
   onDismissPattern?: (bias: BiasFlag) => void;
   onError: (message: string) => void;
 }
@@ -44,11 +43,9 @@ export default function ReflectionSession({
   onAppendMessage,
   onCompleteEntry,
   onUpdateFollowUp,
-  onSaveReview,
   onSavePrediction,
-  onResolvePrediction,
   calibrationFeedbackDisabled = false,
-  onClearReview,
+  onOpenRealityCheck,
   onDismissPattern,
   onError,
 }: Props) {
@@ -295,10 +292,8 @@ export default function ReflectionSession({
                     ? (at, note) => onUpdateFollowUp(entry.id, at, note)
                     : undefined
                 }
-                onSaveReview={onSaveReview ? (patch) => onSaveReview(entry.id, patch) : undefined}
                 onSavePrediction={onSavePrediction ? (patch) => onSavePrediction(entry.id, patch) : undefined}
-                onResolvePrediction={onResolvePrediction ? (outcome, notes) => onResolvePrediction(entry.id, outcome, notes) : undefined}
-                onClearReview={onClearReview ? () => onClearReview(entry.id) : undefined}
+                onOpenRealityCheck={onOpenRealityCheck ? () => onOpenRealityCheck(entry.id) : undefined}
                 onDismissPattern={onDismissPattern}
               />
             </div>

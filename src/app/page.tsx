@@ -8,8 +8,7 @@ import { useApiKey } from "@/lib/apiKey";
 import { coerceStoredEntry, useDbCollection, isValidEntry, isValidCorrection } from "@/lib/db";
 import { useEntries } from "@/lib/useEntries";
 import type { BiasFlag, Entry, LongitudinalReview, PredictionOutcome, PredictionRecord, ReflectionMode, ReflectionSummary, ToastState } from "@/lib/types";
-import { unresolvedEntries } from "@/lib/longitudinal";
-import { automaticSearch } from "@/lib/search";
+import { dueFollowUps } from "@/lib/longitudinal";
 import { emitPulseGuarded } from "@/lib/pulse";
 import { aiUnlocked, handwrittenCount } from "@/lib/reflectJob";
 import { canResolvePrediction } from "@/lib/predictionPolicy";
@@ -23,15 +22,31 @@ import {
   shouldLogReflectionCompletion,
 } from "@/lib/outcomeStudy";
 import { assignStudyArmIfEnrolled, calibrationFeedbackEnabled, type StudyArm } from "@/lib/experiment";
+import { type LearningInsight } from "@/lib/learningInsights";
 import MainNav, { type MainView } from "@/components/MainNav";
 import HistoryView from "@/components/HistoryView";
-import PatternsView from "@/components/PatternsView";
+import LearnView from "@/components/LearnView";
 import SettingsView from "@/components/SettingsView";
 import NewEntryForm from "@/components/NewEntryForm";
 import HomeView from "@/components/HomeView";
 import LocalReflection from "@/components/LocalReflection";
 import ReflectionSession from "@/components/ReflectionSession";
+import QuickReflection from "@/components/QuickReflection";
+import RealityCheckView from "@/components/RealityCheckView";
+import CompletionView from "@/components/CompletionView";
 import Toast from "@/components/Toast";
+
+// The app shell owns exactly one mental model:
+//   Reflect → Check → Learn → History → Settings.
+// Due Reality Checks render as the top of Home and under Check; the amber
+// header banner is gone on purpose — the queue IS the content now.
+
+type Screen =
+  | { kind: "entry"; id: string }
+  | { kind: "reality-check"; id: string }
+  | { kind: "complete"; id: string }
+  | { kind: "new" }
+  | { kind: "view"; view: MainView };
 
 export default function Home() {
   // Canonical reflection data lives in IndexedDB; localStorage keeps only tiny settings.
@@ -41,17 +56,15 @@ export default function Home() {
   // it to be remembered on this device (Settings → Guided AI key).
   const { apiKey, setApiKey } = useApiKey();
   const [localOnly, setLocalOnly] = useLocalStorage<boolean>(LOCAL_ONLY_KEY, false);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [creatingNew, setCreatingNew] = useState(false);
+  const [screen, setScreen] = useState<Screen>({ kind: "view", view: "reflect" });
   const [newMode, setNewMode] = useState<ReflectionMode>("full");
-  const [view, setView] = useState<MainView>("reflect");
   const [toast, setToast] = useState<ToastState | null>(null);
-  const [query, setQuery] = useState("");
 
-  const { startEntry, appendMessage, completeEntry, updateFollowUp, savePrediction, resolvePrediction, updateLongitudinalReview, clearLongitudinalReview, continueByHand, deleteEntry } = useEntries(entries, setEntries);
-  const selectedEntry = entries.find((entry) => entry.id === selectedId) ?? null;
-  const unresolved = useMemo(() => unresolvedEntries(entries), [entries]);
-  const filteredEntries = useMemo(() => automaticSearch(entries, query, 50), [entries, query]);
+  const { startEntry, appendMessage, completeEntry, updateFollowUp, savePrediction, resolvePrediction, updateLongitudinalReview, continueByHand, deleteEntry } = useEntries(entries, setEntries);
+  const selectedEntry = screen.kind === "entry" || screen.kind === "reality-check" || screen.kind === "complete"
+    ? entries.find((entry) => entry.id === screen.id) ?? null
+    : null;
+  const due = useMemo(() => dueFollowUps(entries), [entries]);
   const storageReady = entriesDb.ready && correctionsDb.ready;
   const storageError = entriesDb.loadError ?? correctionsDb.loadError;
   const storageWriteError = entriesDb.writeError ?? correctionsDb.writeError;
@@ -65,37 +78,35 @@ export default function Home() {
   }, [entries, storageReady, storageError]);
 
   function switchView(next: MainView): void {
-    setSelectedId(null);
-    setCreatingNew(false);
-    setView(next);
+    setScreen({ kind: "view", view: next });
   }
 
   function handleNew(mode: ReflectionMode = "full"): void {
     setNewMode(mode);
-    setSelectedId(null);
-    setCreatingNew(true);
-    setView("reflect");
+    setScreen({ kind: "new" });
   }
 
   function handleStart(situation: string, mode: ReflectionMode, offline = false): void {
+    // Quick is its own product: the four-question flow is always hand-written,
+    // on-device and fast. Guided AI is a Full-reflection capability.
     // ReflectJob guardrail: guided AI stays off until 3 hand-written entries.
     // The entry form disables the AI path while locked; this is defense in
     // depth — a locked AI request becomes a hand-written (local) entry.
-    const useLocal = offline || localOnly || !aiUnlocked(entries);
-    if (!offline && !localOnly && !aiUnlocked(entries)) {
+    const useLocal = mode === "quick" || offline || localOnly || !aiUnlocked(entries);
+    if (mode !== "quick" && !offline && !localOnly && !aiUnlocked(entries)) {
       setToast({ message: "AI unlocks after 3 completed hand-written reflections — this one stays on your device." });
     }
     const entry = startEntry(situation, mode, useLocal ? "local" : "ai");
     if (isOutcomeStudyOptIn()) logOutcomeStudyEvent({ type: "reflection_started", mode });
-    setSelectedId(entry.id);
-    setCreatingNew(false);
-    setView("reflect");
+    setScreen({ kind: "entry", id: entry.id });
   }
 
   function handleSelect(id: string): void {
-    setSelectedId(id);
-    setCreatingNew(false);
-    setView("reflect");
+    setScreen({ kind: "entry", id });
+  }
+
+  function handleRealityCheck(id: string): void {
+    setScreen({ kind: "reality-check", id });
   }
 
   function handleDelete(id: string): void {
@@ -104,7 +115,7 @@ export default function Home() {
     if (!deleted) return;
 
     deleteEntry(id);
-    if (selectedId === id) setSelectedId(null);
+    if (screen.kind !== "view" && screen.id === id) setScreen({ kind: "view", view: "reflect" });
     setToast({
       message: "Reflection deleted.",
       actionLabel: "Undo",
@@ -126,6 +137,10 @@ export default function Home() {
     if (existing && shouldLogReflectionCompletion(existing.status) && isOutcomeStudyOptIn()) {
       logOutcomeStudyEvent({ type: "reflection_completed", mode: existing.mode ?? "full" });
     }
+    // A finished reflection lands on the completion state — a clear "you're
+    // done", not a dense summary page to inspect. "View full evidence" opens
+    // the entry from there.
+    setScreen({ kind: "complete", id });
   }
 
   function handleUpdateFollowUp(id: string, at: string | null, note: string | null): void {
@@ -174,6 +189,19 @@ export default function Home() {
     setToast({ message: "Pattern hidden. You can still find the underlying reflections in History." });
   }
 
+  function handleDismissInsight(insight: LearningInsight): void {
+    handleDismissCorrection({
+      key: insight.key,
+      kind: "pattern",
+      rejectedAt: new Date().toISOString(),
+      timestamp: new Date().toISOString(),
+      reason: "User asked to stop showing this learning insight.",
+      rejectedInterpretation: insight.headline,
+      affectedPatterns: [insight.category],
+      replacementUnderstanding: null,
+    });
+  }
+
   function handleDismissBias(bias: BiasFlag): void {
     handleDismissCorrection({
       key: patternKey({ kind: "bias", label: bias.type }),
@@ -214,15 +242,17 @@ export default function Home() {
     );
   }
 
+  const currentView: MainView = screen.kind === "view" ? screen.view : "reflect";
+
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
-      <header className="border-b border-border bg-background/95 px-4 py-3 backdrop-blur-sm sm:px-6">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-4">
+      <header className="sticky top-0 z-10 border-b border-border bg-background/95 px-4 py-3 backdrop-blur-sm sm:px-6">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3">
           <button type="button" onClick={() => switchView("reflect")} className="flex items-center gap-2.5 text-left">
             <Image src="/logo.svg" alt="" width={32} height={32} className="h-8 w-8 rounded-lg" aria-hidden="true" />
             <span><span className="block text-sm font-semibold tracking-tight">Reflect</span><span className="block text-[10px] text-muted">Make space for a better read</span></span>
           </button>
-          <div className="ml-auto"><MainNav view={view} onChange={switchView} /></div>
+          <div className="ml-auto"><MainNav view={currentView} dueCount={due.length} onChange={switchView} /></div>
         </div>
       </header>
 
@@ -238,11 +268,38 @@ export default function Home() {
         </div>
       )}
 
-      {unresolved.length > 0 && <div className="border-b border-amber-500/20 bg-amber-500/10 px-4 py-2 text-xs"><div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2"><span className="font-medium text-amber-800">{unresolved.length} follow-up{unresolved.length === 1 ? "" : "s"} due</span><span className="text-amber-700/80">— compare what you predicted with what actually happened.</span>{unresolved.slice(0, 3).map((entry) => <button key={entry.id} type="button" onClick={() => handleSelect(entry.id)} className="rounded-full border border-amber-500/30 bg-card px-2 py-0.5 hover:bg-card-hover">{entry.title.slice(0, 28)}</button>)}<button type="button" onClick={() => switchView("patterns")} className="ml-auto rounded-lg bg-amber-600 px-2.5 py-1 font-medium text-white hover:bg-amber-700">Review all →</button></div></div>}
-
       <main id="main-content" className="flex-1 overflow-y-auto">
-        {selectedEntry ? (
-          selectedEntry.reflectionEngine === "local" ? (
+        {screen.kind === "reality-check" && selectedEntry ? (
+          <RealityCheckView
+            key={selectedEntry.id}
+            entry={selectedEntry}
+            onSaveReview={handleSaveReview}
+            onResolvePrediction={handleResolvePrediction}
+            onSetFollowUp={handleUpdateFollowUp}
+            onDone={() => switchView(due.length > 0 ? "check" : "reflect")}
+            onOpenReflection={handleSelect}
+          />
+        ) : screen.kind === "complete" && selectedEntry ? (
+          <CompletionView
+            key={selectedEntry.id}
+            entry={selectedEntry}
+            summary={selectedEntry.summary!}
+            prediction={selectedEntry.prediction ?? null}
+            mode={selectedEntry.mode ?? "full"}
+            onDone={() => switchView("reflect")}
+            onViewEvidence={() => handleSelect(selectedEntry.id)}
+          />
+        ) : screen.kind === "entry" && selectedEntry ? (
+          selectedEntry.mode === "quick" && selectedEntry.reflectionEngine === "local" && selectedEntry.status === "in_progress" ? (
+            <QuickReflection
+              key={selectedEntry.id}
+              entry={selectedEntry}
+              onAppendMessage={appendMessage}
+              onComplete={handleCompleteEntry}
+              onLockPrediction={handleSavePrediction}
+              onSetFollowUp={handleUpdateFollowUp}
+            />
+          ) : selectedEntry.reflectionEngine === "local" ? (
             <LocalReflection
                 key={selectedEntry.id}
                 entry={selectedEntry}
@@ -251,29 +308,47 @@ export default function Home() {
                 onAppendMessage={appendMessage}
                 onComplete={(id, summary, generation) => { handleCompleteEntry(id, summary, generation); }}
                 onUpdateFollowUp={handleUpdateFollowUp}
-                onSaveReview={handleSaveReview}
                 onSavePrediction={handleSavePrediction}
-                onResolvePrediction={handleResolvePrediction}
                 calibrationFeedbackDisabled={calibrationFeedbackDisabled}
-                onClearReview={clearLongitudinalReview}
+                onOpenRealityCheck={handleRealityCheck}
                 onDismissPattern={handleDismissBias}
               />
           ) : (
-          <ReflectionSession key={selectedEntry.id} entry={selectedEntry} entries={entries} corrections={corrections} apiKey={apiKey} onContinueByHand={continueByHand} onAppendMessage={appendMessage} onCompleteEntry={handleCompleteEntry} onUpdateFollowUp={handleUpdateFollowUp} onSaveReview={handleSaveReview} onSavePrediction={handleSavePrediction} onResolvePrediction={handleResolvePrediction} calibrationFeedbackDisabled={calibrationFeedbackDisabled} onClearReview={clearLongitudinalReview} onDismissPattern={handleDismissBias} onError={(message) => setToast({ message })} />
+          <ReflectionSession key={selectedEntry.id} entry={selectedEntry} entries={entries} corrections={corrections} apiKey={apiKey} onContinueByHand={continueByHand} onAppendMessage={appendMessage} onCompleteEntry={handleCompleteEntry} onUpdateFollowUp={handleUpdateFollowUp} onSavePrediction={handleSavePrediction} calibrationFeedbackDisabled={calibrationFeedbackDisabled} onOpenRealityCheck={handleRealityCheck} onDismissPattern={handleDismissBias} onError={(message) => setToast({ message })} />
           )
-        ) : creatingNew ? (
+        ) : screen.kind === "new" ? (
           <NewEntryForm initialMode={newMode} allowOffline handwrittenTotal={handwrittenCount(entries)} forceLocal={localOnly} onSubmit={handleStart} />
-        ) : view === "history" ? (
-          <>
-            <div className="mx-auto max-w-4xl px-5 pt-5 sm:px-8 sm:pt-8"><label className="sr-only" htmlFor="history-search">Search history</label><input id="history-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search your history…" className="w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm outline-none placeholder:text-muted/60 focus:border-accent focus:ring-2 focus:ring-accent/20" />{query.trim() && <p className="mt-1.5 text-xs text-muted">{filteredEntries.length} result{filteredEntries.length === 1 ? "" : "s"} · automatic local relevance search</p>}</div>
-            <HistoryView entries={filteredEntries} selectedId={selectedId} onSelect={handleSelect} onDelete={handleDelete} onNew={handleNew} />
-          </>
-        ) : view === "patterns" ? (
-          <PatternsView entries={entries} corrections={corrections} onSelect={handleSelect} onDismissPattern={handleDismissCorrection} />
-        ) : view === "settings" ? (
+        ) : screen.kind === "view" && screen.view === "history" ? (
+          <HistoryView entries={entries} selectedId={null} onSelect={handleSelect} onDelete={handleDelete} onNew={handleNew} onRealityCheck={handleRealityCheck} />
+        ) : screen.kind === "view" && screen.view === "check" ? (
+          due.length > 0 ? (
+            <HomeView entries={entries} onNew={handleNew} onSelect={handleSelect} onRealityCheck={handleRealityCheck} />
+          ) : (
+            <div className="mx-auto flex max-w-2xl flex-col items-center gap-3 p-10 text-center animate-fade-in" data-testid="check-empty">
+              <p className="text-3xl opacity-70">✓</p>
+              <h1 className="text-xl font-semibold tracking-tight">Nothing to check right now</h1>
+              <p className="max-w-md text-sm leading-relaxed text-muted">
+                When a prediction or check-in comes due, it appears here as a quick Reality Check.
+                Until then, the loop lives on the Reflect tab.
+              </p>
+              <button type="button" onClick={() => switchView("reflect")} className="mt-2 rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-white hover:bg-accent-hover">
+                Back to Reflect
+              </button>
+            </div>
+          )
+        ) : screen.kind === "view" && screen.view === "learn" ? (
+          <LearnView
+            entries={entries}
+            corrections={corrections}
+            onSelect={handleSelect}
+            onDismissInsight={handleDismissInsight}
+            onDismissPattern={handleDismissCorrection}
+            onNew={() => handleNew("quick")}
+          />
+        ) : screen.kind === "view" && screen.view === "settings" ? (
           <SettingsView entries={entries} setEntries={setEntries} corrections={corrections} setCorrections={setCorrections} apiKey={apiKey} setApiKey={setApiKey} localOnly={localOnly} setLocalOnly={setLocalOnly} />
         ) : (
-          <HomeView entries={entries} onNew={handleNew} onSelect={handleSelect} />
+          <HomeView entries={entries} onNew={handleNew} onSelect={handleSelect} onRealityCheck={handleRealityCheck} />
         )}
       </main>
       {toast && <Toast message={toast.message} actionLabel={toast.actionLabel} onAction={toast.onAction} onDismiss={() => setToast(null)} />}

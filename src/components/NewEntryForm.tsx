@@ -6,9 +6,14 @@ import { containsSensitiveData } from "@/lib/adversarial";
 import {
   FIRST_RUN_COPY,
   HANDWRITTEN_THRESHOLD,
-  REFLECT_JOB_PIPELINE_LABEL,
-  REFLECT_JOB_TAGLINE,
 } from "@/lib/reflectJob";
+
+// NewEntryForm — choosing Quick vs Full should feel like choosing between two
+// genuinely different products:
+//   Quick · about a minute — four questions and an optional prediction.
+//   Full  · the deep pass  — the structured five-box process.
+// The situation prompt itself is question 1 of Quick ("What happened?"), so
+// typing here is already the reflection, not preamble.
 
 interface Props {
   onSubmit: (situation: string, mode: ReflectionMode, offline?: boolean) => void;
@@ -19,7 +24,20 @@ interface Props {
   forceLocal?: boolean;
 }
 
-export default function NewEntryForm({ onSubmit, initialMode = "full", allowOffline = false, handwrittenTotal = HANDWRITTEN_THRESHOLD, forceLocal = false }: Props & { allowOffline?: boolean }) {
+const MODES = [
+  {
+    value: "quick" as const,
+    label: "Quick reflection",
+    detail: "About a minute · four questions · optional prediction",
+  },
+  {
+    value: "full" as const,
+    label: "Full reflection",
+    detail: "The deep pass · structured boxes · full evidence trail",
+  },
+];
+
+export default function NewEntryForm({ onSubmit, initialMode = "quick", allowOffline = false, handwrittenTotal = HANDWRITTEN_THRESHOLD, forceLocal = false }: Props & { allowOffline?: boolean }) {
   const [situation, setSituation] = useState("");
   const [mode, setMode] = useState<ReflectionMode>(initialMode);
   const aiLocked = handwrittenTotal < HANDWRITTEN_THRESHOLD;
@@ -50,33 +68,26 @@ export default function NewEntryForm({ onSubmit, initialMode = "full", allowOffl
   return (
     <div className="mx-auto flex h-full max-w-xl flex-col justify-center gap-6 p-6 animate-fade-in">
       <div className="text-center sm:text-left">
-        <div className="mb-3 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-accent/10 text-2xl">
-          🪞
-        </div>
         <h1 className="text-2xl font-semibold tracking-tight">What happened?</h1>
         <p className="mt-2 text-sm leading-relaxed text-muted">
-          {REFLECT_JOB_TAGLINE} Reflect walks through{" "}
-          <span className="font-medium text-foreground">{REFLECT_JOB_PIPELINE_LABEL}</span>,
-          and checks back on you later — not just a mood log.
+          Write the situation in a line or two. Reflect turns it into a testable
+          prediction and checks back on reality later.
         </p>
         <p className="mt-1 text-xs italic text-muted">{FIRST_RUN_COPY}</p>
         {handWrittenOnly && (
           <p role="note" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-700">
             {forceLocal
-              ? "Local-only mode is on. Press Start below and Reflect will keep this entry on your device while you work through the five boxes yourself."
-              : <>AI is off until you&apos;ve completed {HANDWRITTEN_THRESHOLD} reflections by hand ({HANDWRITTEN_THRESHOLD - handwrittenTotal} to go). Press Start below and Reflect will keep this entry on your device while you work through it yourself.</>}
+              ? "Local-only mode is on. Press Start below and Reflect will keep this entry on your device while you work through it yourself."
+              : <>AI is off until you've completed {HANDWRITTEN_THRESHOLD} reflections by hand ({HANDWRITTEN_THRESHOLD - handwrittenTotal} to go). Press Start below and Reflect will keep this entry on your device while you work through it yourself.</>}
           </p>
         )}
       </div>
 
       <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Reflection length">
-        {([
-          ["quick", "Quick reflection", "A lighter pass · about 2 minutes"],
-          ["full", "Full reflection", "A deeper pass · up to 5 questions"],
-        ] as const).map(([value, label, detail]) => (
-          <button key={value} type="button" aria-pressed={mode === value} onClick={() => setMode(value)} className={`rounded-xl border p-3 text-left transition-colors ${mode === value ? "border-accent bg-accent/8 ring-1 ring-accent/20" : "border-border bg-card hover:bg-card-hover"}`}>
-            <span className="text-sm font-medium">{label}</span>
-            <span className="mt-1 block text-xs text-muted">{detail}</span>
+        {MODES.map((m) => (
+          <button key={m.value} type="button" aria-pressed={mode === m.value} onClick={() => setMode(m.value)} className={`rounded-xl border p-3 text-left transition-colors ${mode === m.value ? "border-accent bg-accent/8 ring-1 ring-accent/20" : "border-border bg-card hover:bg-card-hover"}`}>
+            <span className="text-sm font-medium">{m.label}</span>
+            <span className="mt-1 block text-xs text-muted">{m.detail}</span>
           </button>
         ))}
       </div>
@@ -87,9 +98,9 @@ export default function NewEntryForm({ onSubmit, initialMode = "full", allowOffl
           id="situation-input"
           value={situation}
           onChange={(e) => setSituation(e.target.value)}
-          rows={mode === "quick" ? 4 : 7}
+          rows={mode === "quick" ? 3 : 6}
           placeholder={mode === "quick"
-            ? "In a few lines: what happened, and what is your first read on it?"
+            ? "What happened?"
             : "What happened, who was there, what was said or done, and how did you interpret it at first?"}
           className="resize-none rounded-2xl border border-border bg-card px-4 py-3 text-sm leading-relaxed outline-none transition-colors placeholder:text-muted/60 focus:border-accent focus:ring-2 focus:ring-accent/20"
           autoFocus

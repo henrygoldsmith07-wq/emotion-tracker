@@ -7,15 +7,22 @@ import { vaguePredictionReason } from "@/lib/validation";
 import { predictionFeedback } from "@/lib/predictionCalibration";
 import { isFuturePredictionWindow, predictionWindowMatured } from "@/lib/predictionPolicy";
 import { dateAfterDays } from "@/lib/followUp";
-import { DIRECTION_LABELS, displayDate, inputClass, inputClassShort } from "./summaryUi";
+import { DIRECTION_LABELS, displayDate, Disclosure, inputClass, inputClassShort } from "./summaryUi";
 
 /**
  * The commitment card: what was predicted, at what probability, frozen when.
  *
- * Everything probabilistic is behind an explicit "add my own probability"
- * action. Defaulting a confidence slider to 70% and silently writing it to a
- * frozen record would manufacture calibration data the user never chose, which
- * would quietly poison the very measurement Reflect is built around.
+ * The default interaction is three things only —
+ *   What do you think will happen?   (prefilled from the reflection)
+ *   How likely?                      (probability slider)
+ *   When will you know?              (evaluation date)
+ * — with the research-grade fields (target outcome, direction, context tag,
+ * resolution rule) behind "Advanced options". The underlying prediction record
+ * is unchanged: whatever the UI collects still freezes immutably at lock time
+ * and is scored exactly as before.
+ *
+ * Everything probabilistic is still explicit: a confidence slider never
+ * silently writes a number the user didn't choose.
  */
 export default function PredictionCard({
   summary,
@@ -38,8 +45,9 @@ export default function PredictionCard({
   const windowMatured = prediction ? predictionWindowMatured(prediction) : false;
   const canChangeMind = Boolean(prediction) && !prediction!.resolvedAt && !windowMatured;
   const [showForm, setShowForm] = useState(false);
+  const [draftStatement, setDraftStatement] = useState(prediction?.statement ?? predictedOutcome ?? "");
   const [draftConfidence, setDraftConfidence] = useState<number>(
-    prediction?.confidence != null ? Math.round(prediction.confidence * 100) : 70,
+    prediction?.confidence != null ? Math.round(prediction.confidence * 100) : 60,
   );
   const [draftDirection, setDraftDirection] = useState<PredictionDirection | null>(prediction?.direction ?? null);
   const [draftContextTag, setDraftContextTag] = useState(prediction?.contextTag ?? "");
@@ -87,13 +95,13 @@ export default function PredictionCard({
           {typeof prediction.confidence === "number"
             ? `You predicted this with ${Math.round(prediction.confidence * 100)}% confidence`
             : "No probability was recorded"}
-          {prediction.direction ? ` · ${DIRECTION_LABELS[prediction.direction].toLowerCase()}` : ""}
           {prediction.contextTag ? ` · ${prediction.contextTag}` : ""}
+          {prediction.windowEndsAt && ` · check back ${displayDate(prediction.windowEndsAt)}`}
         </p>
       ) : (
         typeof summary.overallConfidence === "number" && (
           <p className="mt-0.5 text-xs text-muted">
-            Reflect&apos;s reading: {confidenceLanguage(summary.overallConfidence).label.toLowerCase()} (
+            Reflect's reading: {confidenceLanguage(summary.overallConfidence).label.toLowerCase()} (
             {Math.round(summary.overallConfidence * 100)}%) — that is its confidence, not yours. Add your own below.
           </p>
         )
@@ -101,8 +109,6 @@ export default function PredictionCard({
 
       {prediction && (
         <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
-          {prediction.targetOutcome !== prediction.statement && <>Counts as landed: {prediction.targetOutcome}. </>}
-          {prediction.resolutionRule && <>Rule: {prediction.resolutionRule} </>}
           Frozen on {displayDate(prediction.createdAt)} — this exact probability is what gets scored.
         </p>
       )}
@@ -123,100 +129,123 @@ export default function PredictionCard({
 
       {onSavePrediction && !prediction?.resolvedAt && showForm && (
         <div className="mt-3 rounded-lg border border-border bg-background p-3">
-          {!prediction && (
-            <label className="mb-2 flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-muted">
-                What would count as it happening? (so &ldquo;landed&rdquo; means the same thing later)
-              </span>
-              <textarea
-                value={draftTargetOutcome}
-                onChange={(e) => setDraftTargetOutcome(e.target.value)}
-                rows={2}
-                placeholder="e.g. A reply about the deadline arrives by Friday evening."
-                className={inputClass}
-              />
-            </label>
-          )}
           <label className="flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-muted">What do you think will happen?</span>
+            <textarea
+              value={draftStatement}
+              onChange={(e) => setDraftStatement(e.target.value)}
+              rows={2}
+              placeholder="Something specific enough to check later…"
+              className={inputClass}
+            />
+          </label>
+
+          <label className="mt-2 flex flex-col gap-1.5">
             <span className="text-xs font-medium text-muted">
-              Your probability that it happens: <span className="tabular-nums text-foreground">{draftConfidence}%</span>
+              How likely? <span className="tabular-nums text-foreground">{draftConfidence}%</span>
             </span>
             <input
               type="range"
-              min={0}
-              max={100}
+              min={5}
+              max={95}
               step={5}
               value={draftConfidence}
               onChange={(e) => setDraftConfidence(Number(e.target.value))}
               className="accent-[var(--accent,#6366f1)]"
+              aria-label="How likely? — probability"
               aria-valuetext={`${draftConfidence} percent`}
             />
           </label>
-          <fieldset className="mt-2">
-            <legend className="text-xs font-medium text-muted">Which way do you expect it to go?</legend>
-            <div className="mt-1.5 flex flex-wrap gap-2">
-              {(Object.keys(DIRECTION_LABELS) as PredictionDirection[]).map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  aria-pressed={draftDirection === d}
-                  onClick={() => setDraftDirection(draftDirection === d ? null : d)}
-                  className={`rounded-full border px-3 py-1 text-xs font-medium ${draftDirection === d ? "border-accent bg-accent/10 text-accent" : "border-border bg-card text-muted hover:bg-card-hover"}`}
-                >
-                  {DIRECTION_LABELS[d]}
-                </button>
-              ))}
-            </div>
-          </fieldset>
+
           <label className="mt-2 flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-muted">Area of life (optional)</span>
-            <input
-              type="text"
-              value={draftContextTag}
-              onChange={(e) => setDraftContextTag(e.target.value)}
-              placeholder="work, family…"
-              maxLength={60}
-              className={inputClassShort}
-            />
-          </label>
-          <label className="mt-2 flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-muted">Evaluate this prediction on</span>
+            <span className="text-xs font-medium text-muted">When will you know?</span>
             <input
               type="date"
               value={draftWindowEndsAt}
               min={dateAfterDays(1)}
               onChange={(e) => setDraftWindowEndsAt(e.target.value)}
+              aria-label="When will you know? — evaluation date"
               className={inputClassShort}
             />
             <span className="text-[11px] text-muted">The forecast cannot be resolved or scored until this date.</span>
           </label>
-          {!prediction && (
-            <label className="mt-2 flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-muted">Edge-case rule (optional)</span>
-              <input
-                type="text"
-                value={draftResolutionRule}
-                onChange={(e) => setDraftResolutionRule(e.target.value)}
-                placeholder="A late reply still counts · silence counts as no"
-                maxLength={200}
-                className={inputClassShort}
-              />
-            </label>
-          )}
+
+          <Disclosure
+            summary="Advanced options"
+            hint="target outcome, direction, context, edge-case rule"
+          >
+            <div className="flex flex-col gap-2.5">
+              {!prediction && (
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-xs font-medium text-muted">
+                    What would count as it happening? (defaults to your prediction wording)
+                  </span>
+                  <textarea
+                    value={draftTargetOutcome}
+                    onChange={(e) => setDraftTargetOutcome(e.target.value)}
+                    rows={2}
+                    placeholder="e.g. A reply about the deadline arrives by Friday evening."
+                    className={inputClass}
+                  />
+                </label>
+              )}
+              <fieldset>
+                <legend className="text-xs font-medium text-muted">Which way do you expect it to go?</legend>
+                <div className="mt-1.5 flex flex-wrap gap-2">
+                  {(Object.keys(DIRECTION_LABELS) as PredictionDirection[]).map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      aria-pressed={draftDirection === d}
+                      onClick={() => setDraftDirection(draftDirection === d ? null : d)}
+                      className={`rounded-full border px-3 py-1 text-xs font-medium ${draftDirection === d ? "border-accent bg-accent/10 text-accent" : "border-border bg-card text-muted hover:bg-card-hover"}`}
+                    >
+                      {DIRECTION_LABELS[d]}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+              <label className="flex flex-col gap-1.5">
+                <span className="text-xs font-medium text-muted">Area of life (optional)</span>
+                <input
+                  type="text"
+                  value={draftContextTag}
+                  onChange={(e) => setDraftContextTag(e.target.value)}
+                  placeholder="work, family…"
+                  maxLength={60}
+                  className={inputClassShort}
+                />
+              </label>
+              {!prediction && (
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-xs font-medium text-muted">Edge-case rule (optional)</span>
+                  <input
+                    type="text"
+                    value={draftResolutionRule}
+                    onChange={(e) => setDraftResolutionRule(e.target.value)}
+                    placeholder="A late reply still counts · silence counts as no"
+                    maxLength={200}
+                    className={inputClassShort}
+                  />
+                </label>
+              )}
+            </div>
+          </Disclosure>
+
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={(!prediction && !draftTargetOutcome.trim()) || !isFuturePredictionWindow(draftWindowEndsAt)}
+              disabled={!draftStatement.trim() || !isFuturePredictionWindow(draftWindowEndsAt)}
               title={
-                !prediction && !draftTargetOutcome.trim()
-                  ? "Name what would count as it happening"
+                !draftStatement.trim()
+                  ? "Say what you think will happen"
                   : !isFuturePredictionWindow(draftWindowEndsAt)
                     ? "Choose a future evaluation date"
                     : undefined
               }
               onClick={() => {
                 onSavePrediction({
-                  statement: prediction?.statement ?? (predictedOutcome ?? ""),
+                  statement: draftStatement.trim(),
                   confidence: draftConfidence / 100,
                   direction: draftDirection,
                   contextTag: draftContextTag.trim() || null,
@@ -246,14 +275,14 @@ export default function PredictionCard({
         </div>
       )}
 
-      {onSavePrediction && !showForm && canChangeMind && (
+      {onSavePrediction && !showForm && (!prediction || canChangeMind) && (
         <button
           type="button"
           onClick={() => setShowForm(true)}
           aria-expanded={showForm}
-          className="mt-2 text-xs font-medium text-accent underline decoration-dotted underline-offset-2 hover:text-accent-hover"
+          className="mt-2 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover"
         >
-          {prediction ? "Changed your mind? Lock a new prediction" : "Add your probability & lock the prediction"}
+          {prediction ? "Changed your mind? Lock a new prediction" : "Make it a testable prediction"}
         </button>
       )}
     </section>

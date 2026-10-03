@@ -227,6 +227,13 @@ test("completed hand-written reflection opens its five-box summary instead of re
   await expect(page.getByText("Box 5 · Follow-up")).toBeVisible();
   await page.getByRole("button", { name: "Complete reflection ✓" }).click();
 
+  // The completion state — a clear "you're done", not another form to inspect.
+  await expect(page.getByTestId("reflection-complete")).toBeVisible();
+  await expect(page.getByText("That’s it — you’re done.")).toBeVisible();
+  await expect(page.getByText("Ask which evidence would strengthen the introduction.")).toBeVisible();
+
+  // Full evidence is one explicit action away.
+  await page.getByRole("button", { name: "View full evidence" }).click();
   await expect(page.getByText("Five boxes — structured trace")).toBeVisible();
   await expect(page.getByText(situation)).toBeVisible();
   // Scoped to the summary section: the same sentence also appears in the

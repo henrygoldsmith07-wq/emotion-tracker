@@ -29,7 +29,7 @@ test.describe.skip("IndexedDB persistence", () => {
       if (i < answers.length - 1) await page.getByRole("button", { name: "Next →" }).click();
     }
     await page.getByRole("button", { name: /Complete reflection ✓/ }).click();
-    await expect(page.getByText("Reflection complete")).toBeVisible();
+    await expect(page.getByTestId("reflection-complete")).toBeVisible();
 
     // Reload — entry survives
     await page.reload();
