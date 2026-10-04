@@ -12,9 +12,12 @@ import { ASK_SUGGESTIONS, askEvidence, type EvidenceAnswer } from "@/lib/askEvid
 
 export default function AskYourEvidence({
   entries,
+  corrections = [],
   onSelect,
 }: {
   entries: Entry[];
+  /** User-rejected interpretations — never resurface in answers. */
+  corrections?: import("@/lib/corrections").Correction[];
   onSelect: (id: string) => void;
 }) {
   const [query, setQuery] = useState("");
@@ -22,7 +25,7 @@ export default function AskYourEvidence({
 
   function ask(q: string): void {
     setQuery(q);
-    setAnswer(askEvidence(entries, q));
+    setAnswer(askEvidence(entries, q, corrections));
   }
 
   return (

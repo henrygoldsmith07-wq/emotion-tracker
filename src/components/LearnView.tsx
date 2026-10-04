@@ -9,6 +9,7 @@ import {
   MIN_EVIDENCE_FOR_STRONG_CLAIM,
   type LearningInsight,
 } from "@/lib/learningInsights";
+import { EVIDENCE_TIER_LABELS } from "@/lib/productContract";
 import { Disclosure } from "./summaryUi";
 import AskYourEvidence from "./AskYourEvidence";
 import LearningTimelineCard from "./LearningTimelineCard";
@@ -96,10 +97,16 @@ function InsightCard({
         )}
         {insight.weakEvidence && (
           <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-700">
-            weak evidence
+            {EVIDENCE_TIER_LABELS[insight.tier]}
           </span>
         )}
       </div>
+
+      {insight.takeaway && (
+        <p className="mt-2 rounded-lg border border-sky-500/25 bg-sky-500/5 px-3 py-2 text-xs leading-relaxed text-sky-800">
+          <span className="font-semibold">Next time:</span> {insight.takeaway}
+        </p>
+      )}
 
       {insight.caveat && (
         <p className="mt-1.5 text-[11px] leading-relaxed text-muted/80">{insight.caveat}</p>
@@ -161,7 +168,7 @@ export default function LearnView({
       </header>
 
       {/* ── 1. This week's strongest learning ────────────────────────── */}
-      <WeeklyReviewCard entries={entries} correctionsCount={corrections.length} onSelect={onSelect} />
+      <WeeklyReviewCard entries={entries} corrections={corrections} correctionsCount={corrections.length} onSelect={onSelect} />
 
       {/* ── 2-5. Evidence-backed findings, then open questions ──────── */}
       <section aria-labelledby="learned-heading" data-testid="learned-synthesis">
@@ -235,7 +242,7 @@ export default function LearnView({
       )}
 
       {/* ── 6. Ask your evidence ─────────────────────────────────────── */}
-      <AskYourEvidence entries={entries} onSelect={onSelect} />
+      <AskYourEvidence entries={entries} corrections={corrections} onSelect={onSelect} />
 
       {/* ── 6. Learning timeline ─────────────────────────────────────── */}
       <LearningTimelineCard entries={entries} onSelect={onSelect} />

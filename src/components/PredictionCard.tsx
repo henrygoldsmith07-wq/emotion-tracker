@@ -7,6 +7,7 @@ import { vaguePredictionReason } from "@/lib/validation";
 import { predictionFeedback } from "@/lib/predictionCalibration";
 import { isFuturePredictionWindow, predictionWindowMatured } from "@/lib/predictionPolicy";
 import { dateAfterDays } from "@/lib/followUp";
+import { PREDICTION_LOCK_COPY } from "@/lib/productContract";
 import { DIRECTION_LABELS, displayDate, Disclosure, inputClass, inputClassShort } from "./summaryUi";
 
 /**
@@ -269,7 +270,7 @@ export default function PredictionCard({
             <span className="self-center text-[11px] text-muted">
               {prediction
                 ? "Creates a NEW record — the earlier commitment stays frozen in history (counted, never scored)."
-                : "You’ll compare this with reality later, so Reflect keeps the original prediction unchanged once you save it."}
+                : PREDICTION_LOCK_COPY}
             </span>
           </div>
         </div>

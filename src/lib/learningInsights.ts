@@ -19,13 +19,21 @@ import { assumptionGroupKey, type Correction } from "./corrections";
 import { detectRecurringAssumptions } from "./longitudinal";
 import { actionOutcomes, learningSnapshot } from "./learningSignals";
 import { allTopics } from "./search";
+import {
+  MAX_SYNTHESIZED_INSIGHTS,
+  MIN_EVIDENCE_FOR_ANY_CLAIM,
+  MIN_EVIDENCE_FOR_STRONG_CLAIM,
+  evidenceTier,
+  type EvidenceTier,
+} from "./productContract";
 
-/** Below this many independent Reality Checks, an insight may still appear
- *  but must carry an explicit weak-evidence line. */
-export const MIN_EVIDENCE_FOR_STRONG_CLAIM = 3;
+/** Evidence tiers live in productContract.ts — re-exported so insight code and
+ *  its callers keep one import surface. */
+export { MIN_EVIDENCE_FOR_ANY_CLAIM, MIN_EVIDENCE_FOR_STRONG_CLAIM, MAX_SYNTHESIZED_INSIGHTS, evidenceTier };
 
-/** Hard floor: an aggregate claim never appears below this many reviews. */
-export const MIN_EVIDENCE_FOR_ANY_CLAIM = 2;
+/** What the per-category builders produce; the synthesis attaches the tier
+ *  (derived from checked cases) and the evidence-grounded takeaway. */
+export type LearningInsightDraft = Omit<LearningInsight, "tier" | "takeaway">;
 
 export type InsightCategory =
   | "assumption-contradicted"
@@ -60,12 +68,16 @@ export interface LearningInsight {
   evidenceCount: number;
   /** Explicit sample-size honesty when evidence is thin. */
   weakEvidence: boolean;
+  /** Evidence tier — the headline's grammar matches this. */
+  tier: EvidenceTier;
   /** Supporting / contradictory / unresolved breakdown. */
   cases: InsightCases;
   /** Underlying reflections this claim rests on. */
   entryIds: string[];
   /** Caveat shown to the user: association, ambiguity, or small n. */
   caveat: string | null;
+  /** One small practical takeaway, only where evidence supports one. */
+  takeaway: string | null;
 }
 
 interface Reviewed {
@@ -117,7 +129,7 @@ function groupCases(entries: readonly Entry[], memberIds: string[]): InsightCase
 
 // ── 1. assumptions repeatedly contradicted by outcomes ─────────────────
 
-function assumptionContradictionInsight(items: Reviewed[], entries: readonly Entry[]): LearningInsight | null {
+function assumptionContradictionInsight(items: Reviewed[], entries: readonly Entry[]): LearningInsightDraft | null {
   const contradicted = items.filter((r) => r.verdict === "unsupported" || r.verdict === "partial");
   if (contradicted.length < MIN_EVIDENCE_FOR_ANY_CLAIM) return null;
 
@@ -155,7 +167,7 @@ function assumptionContradictionInsight(items: Reviewed[], entries: readonly Ent
 
 // ── 2. predictions systematically too optimistic / pessimistic ────────
 
-function predictionBiasInsight(entries: readonly Entry[]): LearningInsight | null {
+function predictionBiasInsight(entries: readonly Entry[]): LearningInsightDraft | null {
   const snapshot = learningSnapshot(entries);
   const confidence = snapshot.confidence;
   if (confidence.scored < MIN_EVIDENCE_FOR_ANY_CLAIM || confidence.gap == null) return null;
@@ -190,7 +202,7 @@ function predictionBiasInsight(entries: readonly Entry[]): LearningInsight | nul
 
 /** Band-level companion: "your 70–90% predictions have happened less often
  *  than you expected", from the same resolved records. */
-function bandInsight(entries: readonly Entry[]): LearningInsight | null {
+function bandInsight(entries: readonly Entry[]): LearningInsightDraft | null {
   const scored: { entry: Entry; confidence: number; value: number }[] = [];
   for (const entry of entries) {
     const record = entry.prediction;
@@ -233,7 +245,7 @@ function bandInsight(entries: readonly Entry[]): LearningInsight | null {
 
 /** Pessimistic forecasts that reality did not confirm ("expected a negative
  *  reaction N times — it did not happen in X of the M checked"). */
-function negativeExpectationInsight(entries: readonly Entry[]): LearningInsight | null {
+function negativeExpectationInsight(entries: readonly Entry[]): LearningInsightDraft | null {
   const doom = entries.filter(
     (e) =>
       e.prediction &&
@@ -273,7 +285,7 @@ function negativeExpectationInsight(entries: readonly Entry[]): LearningInsight 
 
 // ── 3. recurring contexts where a familiar assumption appears ─────────
 
-function recurringContextInsight(entries: readonly Entry[]): LearningInsight | null {
+function recurringContextInsight(entries: readonly Entry[]): LearningInsightDraft | null {
   const topics = allTopics(entries).filter((t) => t.count >= MIN_EVIDENCE_FOR_ANY_CLAIM);
   const groups = detectRecurringAssumptions(entries, 0.4);
   for (const topic of topics) {
@@ -307,7 +319,7 @@ function recurringContextInsight(entries: readonly Entry[]): LearningInsight | n
 /** Context contrast: the same kind of assumption checked more often in one
  *  context than another (e.g. text vs face-to-face). Requires real checked
  *  cases on BOTH sides — no comparison from one side alone. */
-function contextContrastInsight(entries: readonly Entry[]): LearningInsight | null {
+function contextContrastInsight(entries: readonly Entry[]): LearningInsightDraft | null {
   const contrasts: { a: string; b: string; labelA: string; labelB: string }[] = [
     { a: "text", b: "in-person", labelA: "over text", labelB: "face-to-face" },
     { a: "online", b: "social", labelA: "online", labelB: "in-person social" },
@@ -359,7 +371,7 @@ function contextContrastInsight(entries: readonly Entry[]): LearningInsight | nu
 
 // ── 4. actions repeatedly associated with particular outcomes ─────────
 
-function actionOutcomeInsight(entries: readonly Entry[]): LearningInsight | null {
+function actionOutcomeInsight(entries: readonly Entry[]): LearningInsightDraft | null {
   const actions = actionOutcomes(entries);
   const candidates = [
     ...actions.associatedWithWorse.map((a) => ({ ...a, side: "worse" as const })),
@@ -402,7 +414,7 @@ function actionOutcomeInsight(entries: readonly Entry[]): LearningInsight | null
 
 // ── 5. emotions frequently associated with certain contexts ───────────
 
-function emotionContextInsight(entries: readonly Entry[]): LearningInsight | null {
+function emotionContextInsight(entries: readonly Entry[]): LearningInsightDraft | null {
   const topics = allTopics(entries).filter((t) => t.count >= MIN_EVIDENCE_FOR_ANY_CLAIM);
   for (const topic of topics) {
     const topicSet = new Set(topic.entryIds);
@@ -435,7 +447,7 @@ function emotionContextInsight(entries: readonly Entry[]): LearningInsight | nul
 
 // ── 6. assumptions whose evidence has strengthened or weakened ───────
 
-function evidenceShiftInsight(entries: readonly Entry[]): LearningInsight | null {
+function evidenceShiftInsight(entries: readonly Entry[]): LearningInsightDraft | null {
   const groups = detectRecurringAssumptions(entries, 0.4);
   for (const group of groups) {
     const members = group.members
@@ -479,7 +491,7 @@ function evidenceShiftInsight(entries: readonly Entry[]): LearningInsight | null
 
 // ── 7. open questions (never a claim, always actionable) ──────────────
 
-function openQuestionsInsight(entries: readonly Entry[], now = new Date()): LearningInsight | null {
+function openQuestionsInsight(entries: readonly Entry[], now = new Date()): LearningInsightDraft | null {
   const snapshot = learningSnapshot(entries, now);
   const waiting = snapshot.awaitingOutcome.length;
   const unreviewed = snapshot.awaitingReview;
@@ -521,10 +533,6 @@ const CATEGORY_PRIORITY: InsightCategory[] = [
   "emotion-context",
 ];
 
-/** How many observations the synthesis shows at once. Anything beyond this
- *  is still in `learnedInsights` for the full list, just not on the card. */
-export const MAX_SYNTHESIZED_INSIGHTS = 5;
-
 export interface LearningSynthesis {
   /** Ordered, ready to render. At most MAX_SYNTHESIZED_INSIGHTS lead. */
   insights: LearningInsight[];
@@ -534,7 +542,67 @@ export interface LearningSynthesis {
   honestEmpty: boolean;
 }
 
-function candidateInsights(entries: readonly Entry[], now: Date): (LearningInsight | null)[] {
+/** Tier-aware framing for a finding: tentative below the strong threshold,
+ *  plain past it, with "so far" for the early band. Phrasing matches the
+ *  evidence tier so a two-case observation never reads as an established
+ *  pattern. */
+export function tierFraming(checked: number, claim: string): string {
+  const tier = evidenceTier(checked);
+  if (tier === "too-little") return `Something to watch: ${claim}`;
+  if (tier === "early") return `An early pattern may be forming: ${claim} (in the ${checked} checked cases so far).`;
+  return claim;
+}
+
+/**
+ * One small practical takeaway per insight, but only where the user's own
+ *  evidence supports one. Never advice generator output — the wording stays
+ *  conditional and points back at what their record showed.
+ */
+function takeawayFor(draft: LearningInsightDraft): string | null {
+  switch (draft.category) {
+    case "assumption-contradicted":
+    case "evidence-shift":
+      return draft.evidenceCount >= MIN_EVIDENCE_FOR_ANY_CLAIM
+        ? "When this assumption shows up again, give the alternative explanation more weight before you act on it."
+        : null;
+    case "negative-expectation":
+      return "Before assuming something negative, wait for one more observable signal before you decide it is true.";
+    case "prediction-bias":
+      return draft.evidenceCount >= MIN_EVIDENCE_FOR_ANY_CLAIM
+        ? "Next time, try writing your probability before you feel sure — your record says your first number is worth keeping."
+        : null;
+    case "action-outcome":
+      return "Notice what accompanies this action next time — your record shows a pattern worth watching, not a rule to follow.";
+    case "context-contrast":
+      return "In this context, it may be worth waiting for a clearer signal before you settle on your first reading.";
+    case "open-questions":
+      return null;
+    default:
+      return null;
+  }
+}
+
+/** Checked-case count behind an insight (the tier's input). */
+function checkedCases(draft: LearningInsightDraft): number {
+  return draft.category === "open-questions"
+    ? draft.evidenceCount
+    : draft.cases.supported + draft.cases.contradicted + (draft.category === "context-contrast" ? 0 : 0);
+}
+
+function finalize(draft: LearningInsightDraft): LearningInsight {
+  const checked = checkedCases(draft);
+  const tier = draft.category === "open-questions" ? ("too-little" as const) : evidenceTier(checked);
+  return {
+    ...draft,
+    // The claim's grammar matches its evidence tier: tentative wording for a
+    // two-case observation, plain wording only for established patterns.
+    headline: draft.category === "open-questions" ? draft.headline : tierFraming(checked, draft.headline),
+    tier,
+    takeaway: takeawayFor(draft),
+  };
+}
+
+function candidateInsights(entries: readonly Entry[], now: Date): (LearningInsightDraft | null)[] {
   const reviewed = reviewedEntries(entries);
   return [
     assumptionContradictionInsight(reviewed, entries),
@@ -555,7 +623,9 @@ export function learnedInsights(entries: readonly Entry[], corrections: Correcti
   const dismissed = (insight: LearningInsight) => corrections.some((c) => c.key === insight.key);
 
   const all = candidateInsights(entries, now)
-    .filter((c): c is LearningInsight => c !== null && !dismissed(c))
+    .filter((c): c is LearningInsightDraft => c !== null)
+    .map(finalize)
+    .filter((c) => !dismissed(c))
     .sort((a, b) => {
       const rank = CATEGORY_PRIORITY.indexOf(a.category) - CATEGORY_PRIORITY.indexOf(b.category);
       if (rank !== 0) return rank;

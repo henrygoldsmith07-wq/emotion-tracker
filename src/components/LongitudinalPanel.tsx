@@ -119,7 +119,7 @@ export default function LongitudinalPanel({
       {series.length > 0 && (
         <div className="rounded-xl border border-border bg-card p-4">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Readings vs what actually happened</h3>
-          <p className="mt-1 text-xs text-muted">Each reviewed reflection — was your interpretation later supported? (Interpretation calibration, not forecast scoring.)</p>
+          <p className="mt-1 text-xs text-muted">Each checked reflection — was your interpretation later supported? (Kept separate from prediction scoring.)</p>
           <div className="mt-3 flex flex-col gap-2">
             {series.slice(-8).map((p, i) => (
               <div key={i} className="rounded-lg border border-border bg-background px-3 py-2">

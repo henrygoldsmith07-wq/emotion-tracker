@@ -1,31 +1,28 @@
 // reflectJob.ts — the ReflectJob product contract in code, not just prose.
 // Job: write what happened, separate facts from guesses, pick one next action.
 // Five boxes only: event → assumptions → alternatives → action → follow-up.
-// Guardrails: AI off until 3 hand-written entries; never diagnose (hedged
+// Product-level values (unlock threshold, copy, pipeline label) come from
+// productContract.ts — the single source of truth. Guardrails: guided AI off
+// until HANDWRITTEN_THRESHOLD hand-written entries; never diagnose (hedged
 // language enforced in validation.ts); follow-up reminder is the only
 // notification; Pulse needs a second explicit yes with no bulk connect;
 // first-run copy states this is a notebook, not a clinician.
 
 import type { Entry, StructuredTrace } from "./types";
+import {
+  FIRST_RUN_COPY,
+  HANDWRITTEN_THRESHOLD,
+  NOTIFICATION_POLICY,
+  REFLECT_JOB_PIPELINE_LABEL,
+  REFLECT_JOB_TAGLINE,
+} from "./productContract";
 
-/** The five boxes — the only top-level sections the reflection UI presents. */
+export { FIRST_RUN_COPY, HANDWRITTEN_THRESHOLD, NOTIFICATION_POLICY, REFLECT_JOB_PIPELINE_LABEL, REFLECT_JOB_TAGLINE };
+
+/** The five boxes — the only top-level sections the reflection UI presents.
+ *  Must stay aligned with REFLECT_JOB_PIPELINE_LABEL in productContract. */
 export const REFLECT_JOB_BOXES = ["event", "assumptions", "alternatives", "action", "follow-up"] as const;
 export type ReflectJobBox = (typeof REFLECT_JOB_BOXES)[number];
-
-/** One-line job description shown on the entry form. */
-export const REFLECT_JOB_TAGLINE =
-  "write what happened, separate facts from guesses, pick one next action.";
-
-/** Compact pipeline label used in UI copy (never the 9-stage internal trace). */
-export const REFLECT_JOB_PIPELINE_LABEL = "event → assumptions → alternatives → action → follow-up";
-
-/** First-run framing — exact copy required on the home/entry screens. */
-export const FIRST_RUN_COPY = "this is a notebook, not a clinician.";
-
-/** Hand-written entries required before guided AI unlocks.
- *  One is enough: the user should experience the reflection process once
- *  before leaning on AI, without onboarding feeling like a gate. */
-export const HANDWRITTEN_THRESHOLD = 1;
 
 /** Completed reflections genuinely done by hand/local-only.
  *  An entry must be complete and contain real user-written text. New entries
@@ -103,8 +100,8 @@ export function toFiveBoxes(trace: StructuredTrace): FiveBoxView {
 export type NotificationKind = "follow-up" | "marketing" | "social" | "product" | "reminder-other";
 
 /** Follow-up reminders are the sole allowed notification. Everything else —
- *  marketing, social, product nudges, streaks — is out of scope by design. */
-export const NOTIFICATION_POLICY = "follow-up-only" as const;
+ *  marketing, social, product nudges, streaks — is out of scope by design.
+ *  The policy value lives in productContract.ts (re-exported above). */
 
 export function allowsNotification(kind: NotificationKind): boolean {
   return kind === "follow-up";

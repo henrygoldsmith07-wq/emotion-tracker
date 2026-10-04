@@ -13,6 +13,7 @@
 import type { Entry } from "./types";
 import { norm, tokens, jaccard } from "./tokens";
 import { detectRecurringAssumptions } from "./longitudinal";
+import { isGroupDismissed, type Correction } from "./corrections";
 import { contextValueLabel, type ContextDimension } from "./contextTags";
 
 export interface EvidenceExample {
@@ -102,9 +103,9 @@ function insufficientAnswer(counts: EvidenceAnswer["counts"], hint: string): Evi
 
 // ── intent handlers ───────────────────────────────────────────────────
 
-function answerAssumption(entries: readonly Entry[], query: string): EvidenceAnswer {
+function answerAssumption(entries: readonly Entry[], query: string, corrections: readonly Correction[]): EvidenceAnswer {
   // Find the assumption groups whose wording matches the query.
-  const groups = detectRecurringAssumptions(entries, 0.35);
+  const groups = detectRecurringAssumptions(entries, 0.35).filter((g) => !isGroupDismissed(g.representative, corrections));
   const queryTokens = tokens(query);
   const matched = groups
     .map((g) => ({ group: g, sim: jaccard(query, g.representative) + overlap(queryTokens, g.representative) }))
@@ -158,9 +159,9 @@ function overlap(queryTokens: Iterable<string>, text: string): number {
   return size ? hits / size : 0;
 }
 
-function answerMisread(entries: readonly Entry[]): EvidenceAnswer {
+function answerMisread(entries: readonly Entry[], corrections: readonly Correction[]): EvidenceAnswer {
   // "What do I misread most?" = assumption groups with the most contradictions.
-  const groups = detectRecurringAssumptions(entries, 0.4);
+  const groups = detectRecurringAssumptions(entries, 0.4).filter((g) => !isGroupDismissed(g.representative, corrections));
   const ranked = groups
     .map((g) => {
       const ids = new Set(g.members.map((m) => m.entryId));
@@ -339,8 +340,9 @@ function answerGeneral(entries: readonly Entry[], query: string): EvidenceAnswer
   };
 }
 
-/** Answer a question about the user's stored evidence. Pure and local. */
-export function askEvidence(entries: readonly Entry[], query: string): EvidenceAnswer {
+/** Answer a question about the user's stored evidence. Pure and local.
+ *  `corrections` keeps user-rejected interpretations out of the answers. */
+export function askEvidence(entries: readonly Entry[], query: string, corrections: readonly Correction[] = []): EvidenceAnswer {
   const trimmed = query.trim();
   if (!trimmed) {
     return {
@@ -354,9 +356,9 @@ export function askEvidence(entries: readonly Entry[], query: string): EvidenceA
 
   switch (detectIntent(trimmed)) {
     case "assumption":
-      return answerAssumption(entries, trimmed);
+      return answerAssumption(entries, trimmed, corrections);
     case "misread":
-      return answerMisread(entries);
+      return answerMisread(entries, corrections);
     case "action":
       return answerAction(entries, trimmed);
     case "prediction":

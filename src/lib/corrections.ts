@@ -67,6 +67,18 @@ export function dismissedKeys(corrections: Correction[]): Set<string> {
   return new Set((corrections || []).map((c) => c.key));
 }
 
+/** True when a recurring-assumption group was rejected by the user — either
+ *  as a whole ("stop showing this pattern") or as a grouping ("these aren't
+ *  actually similar"). Every surface that surfaces a group claim must consult
+ *  this, so a rejected interpretation never quietly returns. */
+export function isGroupDismissed(
+  representative: string,
+  corrections: readonly Correction[],
+): boolean {
+  const key = assumptionGroupKey(representative);
+  return (corrections || []).some((c) => c.key === key || c.key === `${key}:not-similar`);
+}
+
 /** Filter inferred items (already carrying a stable `key`) by corrections. */
 export function withoutDismissed<T extends { key: string }>(items: T[], corrections: Correction[]): T[] {
   const d = dismissedKeys(corrections);

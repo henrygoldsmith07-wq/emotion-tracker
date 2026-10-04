@@ -13,9 +13,16 @@
 // nothing invented.
 
 import type { Entry, LongitudinalReview } from "./types";
+import { isGroupDismissed, type Correction } from "./corrections";
 import { detectRecurringAssumptions } from "./longitudinal";
 import { actionOutcomes, learningSnapshot } from "./learningSignals";
 import { MIN_EVIDENCE_FOR_ANY_CLAIM, MIN_EVIDENCE_FOR_STRONG_CLAIM } from "./learningInsights";
+
+/** A user-rejected group never resurfaces — including here, in the weekly
+ *  review's lesson and watch-assumption claims. */
+function dismissedGroup(group: { representative: string }, corrections: readonly Correction[]): boolean {
+  return isGroupDismissed(group.representative, corrections);
+}
 
 export interface WeekWindow {
   start: Date;
@@ -75,6 +82,7 @@ export function buildWeeklyReview(
   entries: readonly Entry[],
   correctionsCount = 0,
   now = new Date(),
+  corrections: readonly import("./corrections").Correction[] = [],
 ): WeeklyReview {
   const window = currentWeekWindow(now);
 
@@ -120,7 +128,8 @@ export function buildWeeklyReview(
   });
   let topLesson: WeeklyReview["topLesson"] = null;
   if (contradictedWeek.length > 0) {
-    const groups = detectRecurringAssumptions(contradictedWeek, 0.4);
+    const groups = detectRecurringAssumptions(contradictedWeek, 0.4)
+      .filter((g) => !dismissedGroup(g, corrections));
     const worst = groups.sort((a, b) => b.count - a.count)[0];
     if (worst && worst.count >= 1) {
       const ids = [...new Set(worst.members.map((m) => m.entryId))];
@@ -135,7 +144,8 @@ export function buildWeeklyReview(
   // ── One assumption worth watching (only if enough evidence) ─────────
   let watchAssumption: WeeklyReview["watchAssumption"] = null;
   {
-    const groups = detectRecurringAssumptions(entries, 0.4);
+    const groups = detectRecurringAssumptions(entries, 0.4)
+      .filter((g) => !dismissedGroup(g, corrections));
     const candidate = groups
       .filter((g) => g.count >= MIN_EVIDENCE_FOR_STRONG_CLAIM)
       .sort((a, b) => b.count - a.count)[0];

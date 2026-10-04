@@ -172,7 +172,7 @@ export default function ReasoningDetails({
             <Stat
               label="Assumptions checked later"
               value={summary.trace.assumptions.length === 0 ? "None named" : String(summary.trace.assumptions.length)}
-              note="Each one can be marked supported or unsupported at follow-up, which is what feeds calibration."
+              note="Each one can be marked supported or unsupported at your Reality Check, which is what sharpens Reflect's picture over time."
             />
           </div>
           <p className="text-xs leading-relaxed text-muted">

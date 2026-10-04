@@ -101,7 +101,8 @@ export default function ReflectionSession({
       onError("Local-only mode is on — this reflection has switched to the hand-written five-box flow.");
       return;
     }
-    // ReflectJob guardrail: guided AI stays off until 3 hand-written entries.
+    // ReflectJob guardrail: guided AI stays off until HANDWRITTEN_THRESHOLD
+    // hand-written entries (productContract.ts).
     // The entry form routes locked users to the offline flow; this stops a
     // stale/cached AI session from calling the API before the threshold.
     if (!aiUnlocked(entries ?? [])) {

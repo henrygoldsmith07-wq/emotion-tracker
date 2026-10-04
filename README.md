@@ -7,16 +7,20 @@ and checks it against reality — **predict → test → learn**.
 ## ReflectJob
 
 Write what happened, separate facts from guesses, pick one next action.
-Five boxes only:
 
-`event → assumptions → alternatives → action → follow-up`
+- **Quick** (the default) — three questions plus an optional prediction:
+  *What happened? → What might you be assuming? → What will you do next? →
+  What do you think will happen?*
+- **Full** — the structured five-box pass:
+  `event → assumptions → alternatives → action → follow-up`.
 
-(The richer internal trace — observations, emotion, outcome, predicted outcome,
-falsification checks — is scaffolding for calibration. The UI presents the
-five boxes; see `src/lib/reflectJob.ts` for the contract and mapping.)
+The richer internal trace — observations, emotion, outcome, predicted outcome,
+falsification checks — is scaffolding for calibration. Product-level values
+(thresholds, copy, pipeline labels, evidence tiers) live in one place:
+`src/lib/productContract.ts`.
 
-- **AI off until 3 hand-written entries** — the first three reflections are
-  offline and stay on-device; guided AI unlocks after that.
+- **AI off until 1 hand-written entry** — your first reflection is written by
+  hand and stays on-device; guided AI unlocks after that and is always optional.
 - **Never diagnose** — tentative readings only, hedged (`may involve…` +
   evidence for/against + confidence; below 0.45 the flag is omitted, never
   hedged). If the model hedges, the hedge is shown with its evidence.
@@ -36,16 +40,20 @@ five boxes; see `src/lib/reflectJob.ts` for the contract and mapping.)
 
 ## How it works
 
-1. Describe a situation and your first read on it (**Quick** = 1 focused
-   question, **Full** = up to 5). Prefer no AI? Choose **offline guided mode**
-   and answer the same pipeline yourself.
-2. The assistant asks one careful question per step, advancing:
-   `event → observations → assumptions → emotion → alternatives → outcome → action → predicted outcome`
-3. It concludes with a structured trace: triggers, hedged reasoning-pattern
-   flags (evidence for/against + confidence), the other side's perspective, an
-   honest assessment, caution flags, and a follow-up checkpoint.
-4. The **home screen leads with the loop**: due follow-ups resurface first
-   ("What actually happened?"), followed by this week's verdict tally.
+1. Something happens; you write what happened, what you're assuming, and what
+   you'll do next (**Quick**, ~30–60 seconds). **Full** adds the deeper
+   structured process. Prefer no AI? Choose the hand-written flow — everything
+   works offline.
+2. Optionally make a prediction: what will happen, how likely, when you'll
+   know. It locks at save time and is scored only after its evaluation date.
+3. Reflect brings it back as a **Reality Check**: Then (what you assumed and
+   predicted) vs Now (what actually happened), plus one line to remember.
+4. **Learn** accumulates only what your completed Reality Checks support —
+   evidence tiers, sample counts, source reflections — and says so when the
+   evidence is thin.
+5. The **home screen leads with the loop**: due Reality Checks resurface
+   first ("What actually happened?"), then unfinished reflections, then the
+   Quick Reflection action.
 
 ## Providers
 

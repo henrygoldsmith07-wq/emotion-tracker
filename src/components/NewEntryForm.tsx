@@ -7,10 +7,11 @@ import {
   FIRST_RUN_COPY,
   HANDWRITTEN_THRESHOLD,
 } from "@/lib/reflectJob";
+import { MODE_DESCRIPTIONS } from "@/lib/productContract";
 
 // NewEntryForm — choosing Quick vs Full should feel like choosing between two
 // genuinely different products:
-//   Quick · about a minute — four questions and an optional prediction.
+//   Quick · about a minute — three questions and an optional prediction.
 //   Full  · the deep pass  — the structured five-box process.
 // The situation prompt itself is question 1 of Quick ("What happened?"), so
 // typing here is already the reflection, not preamble.
@@ -24,18 +25,11 @@ interface Props {
   forceLocal?: boolean;
 }
 
-const MODES = [
-  {
-    value: "quick" as const,
-    label: "Quick reflection",
-    detail: "About a minute · three questions · optional prediction",
-  },
-  {
-    value: "full" as const,
-    label: "Full reflection",
-    detail: "The deep pass · structured boxes · full evidence trail",
-  },
-];
+const MODES = (["quick", "full"] as const).map((value) => ({
+  value,
+  label: MODE_DESCRIPTIONS[value].label,
+  detail: MODE_DESCRIPTIONS[value].detail,
+}));
 
 export default function NewEntryForm({ onSubmit, initialMode = "quick", allowOffline = false, handwrittenTotal = HANDWRITTEN_THRESHOLD, forceLocal = false }: Props & { allowOffline?: boolean }) {
   const [situation, setSituation] = useState("");
@@ -128,8 +122,8 @@ export default function NewEntryForm({ onSubmit, initialMode = "quick", allowOff
 
       <p className="text-center text-xs text-muted/70 sm:text-left">
         {handWrittenOnly
-          ? <>This entry stays on this device · no account needed · {FIRST_RUN_COPY}</>
-          : <>Journal stored in this browser · guided AI sends the current reflection to the Reflect server and selected provider · {FIRST_RUN_COPY}</>}
+          ? <>This entry stays on this device · no account needed.</>
+          : <>Journal stored in this browser · guided AI sends the current reflection to the Reflect server and selected provider.</>}
       </p>
     </div>
   );

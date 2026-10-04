@@ -20,14 +20,17 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 export default function WeeklyReviewCard({
   entries,
+  corrections = [],
   correctionsCount = 0,
   onSelect,
 }: {
   entries: Entry[];
+  /** User-rejected interpretations — excluded from lesson/watch claims. */
+  corrections?: import("@/lib/corrections").Correction[];
   correctionsCount?: number;
   onSelect: (id: string) => void;
 }) {
-  const review: WeeklyReview = buildWeeklyReview(entries, correctionsCount);
+  const review: WeeklyReview = buildWeeklyReview(entries, correctionsCount, new Date(), corrections);
 
   return (
     <section aria-labelledby="weekly-heading" className="rounded-2xl border border-border bg-card p-4" data-testid="weekly-review">

@@ -385,7 +385,7 @@ export default function InsightsView({ entries, onBack, corrections = [], onDism
                     ))}
                   </div>
                 ) : (
-                  <p className="mt-3 rounded-lg border border-accent/20 bg-accent/5 px-3 py-2 text-sm text-muted">Complete the loop at follow-up — record what actually happened and whether your original assumption held. Those verdicts build this calibration over time.</p>
+                  <p className="mt-3 rounded-lg border border-accent/20 bg-accent/5 px-3 py-2 text-sm text-muted">Complete the loop at follow-up — record what actually happened and whether your original assumption held. Those verdicts sharpen Reflect's picture of your reasoning over time.</p>
                 )}
               </div>
             );
@@ -401,7 +401,7 @@ export default function InsightsView({ entries, onBack, corrections = [], onDism
             const pctText = (v: number | null) => (v == null ? "—" : `${Math.round(v * 100)}%`);
             return (
               <div className="rounded-xl border border-border bg-card p-4">
-                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted">Your prediction calibration</h3>
+                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted">How your predictions have held up</h3>
                 <p className="mt-1 text-xs text-muted">Your own precommitted forecasts vs what actually happened — scored separately from Reflect&apos;s interpretation quality.</p>
                 <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
                   <div className="rounded-lg border border-border bg-background px-2.5 py-2 text-center">

@@ -13,6 +13,7 @@
 // unfinished Quick reflection resumes exactly where it stopped.
 
 import type { Entry, Message, ReflectionSummary } from "./types";
+import { QUICK_QUESTION_ORDER } from "./productContract";
 
 export const QUICK_QUESTIONS = [
   {
@@ -34,6 +35,11 @@ export const QUICK_QUESTIONS = [
     placeholder: "Your next concrete step…",
   },
 ] as const;
+
+// The contract fixes the question order; this assertion fails to compile if
+// the flow and the contract ever disagree.
+const _orderMatchesContract: ReadonlyArray<(typeof QUICK_QUESTIONS)[number]["key"]> = QUICK_QUESTION_ORDER;
+void _orderMatchesContract;
 
 export type QuickQuestionKey = (typeof QUICK_QUESTIONS)[number]["key"] | "alternative";
 

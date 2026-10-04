@@ -95,7 +95,8 @@ export default function Home() {
   function handleStart(situation: string, mode: ReflectionMode, offline = false): void {
     // Quick is its own product: the four-question flow is always hand-written,
     // on-device and fast. Guided AI is a Full-reflection capability.
-    // ReflectJob guardrail: guided AI stays off until 3 hand-written entries.
+    // ReflectJob guardrail: guided AI stays off until HANDWRITTEN_THRESHOLD
+    // hand-written entries (productContract.ts).
     // The entry form disables the AI path while locked; this is defense in
     // depth — a locked AI request becomes a hand-written (local) entry.
     const useLocal = mode === "quick" || offline || localOnly || !aiUnlocked(entries);
