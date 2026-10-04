@@ -157,7 +157,7 @@ export default function ReasoningDetails({
         <div className="flex flex-col gap-4">
           <div className="grid gap-2 sm:grid-cols-2">
             <Stat
-              label="Reflect's confidence in this reading"
+              label="Reflect’s confidence in this reading"
               value={
                 typeof summary.overallConfidence === "number"
                   ? `${confidenceLanguage(summary.overallConfidence).label} · ${Math.round(summary.overallConfidence * 100)}%`
@@ -172,7 +172,7 @@ export default function ReasoningDetails({
             <Stat
               label="Assumptions checked later"
               value={summary.trace.assumptions.length === 0 ? "None named" : String(summary.trace.assumptions.length)}
-              note="Each one can be marked supported or unsupported at your Reality Check, which is what sharpens Reflect's picture over time."
+              note="Each one can be marked supported or unsupported at your Reality Check, which is what sharpens Reflect’s picture over time."
             />
           </div>
           <p className="text-xs leading-relaxed text-muted">

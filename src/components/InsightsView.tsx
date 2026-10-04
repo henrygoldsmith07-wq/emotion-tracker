@@ -385,7 +385,7 @@ export default function InsightsView({ entries, onBack, corrections = [], onDism
                     ))}
                   </div>
                 ) : (
-                  <p className="mt-3 rounded-lg border border-accent/20 bg-accent/5 px-3 py-2 text-sm text-muted">Complete the loop at follow-up — record what actually happened and whether your original assumption held. Those verdicts sharpen Reflect's picture of your reasoning over time.</p>
+                  <p className="mt-3 rounded-lg border border-accent/20 bg-accent/5 px-3 py-2 text-sm text-muted">Complete the loop at follow-up — record what actually happened and whether your original assumption held. Those verdicts sharpen Reflect’s picture of your reasoning over time.</p>
                 )}
               </div>
             );
