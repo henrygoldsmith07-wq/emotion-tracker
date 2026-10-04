@@ -48,10 +48,11 @@ test.describe("IndexedDB persistence", () => {
     await page.reload();
     await expect.poll(async () => (await readEntries(page)).length, { timeout: 10_000 }).toBe(1);
 
-    // Delete it through History.
+    // Delete it through History. (The test-level dialog handler above
+    // already accepts the confirm — a second handler here would throw
+    // "Cannot accept dialog which is already handled".)
     await page.getByTestId("nav-history").click();
     await expect(page.getByText("E2E persistence check situation")).toBeVisible();
-    page.once("dialog", (d) => d.accept());
     await page.getByRole("button", { name: /Delete E2E persistence check situation/ }).click();
     await expect(page.getByText("E2E persistence check situation")).toHaveCount(0);
 
@@ -67,6 +68,7 @@ test.describe("IndexedDB persistence", () => {
   });
 
   test("undo restores a deleted reflection and the restore persists", async ({ page }) => {
+    page.on("dialog", (d) => d.accept());
     await page.goto("/");
     await page.evaluate(() => localStorage.clear());
     await startQuick(page, "Undo restores this one");
@@ -79,7 +81,6 @@ test.describe("IndexedDB persistence", () => {
     await expect.poll(async () => (await readEntries(page)).length, { timeout: 10_000 }).toBe(1);
 
     await page.getByTestId("nav-history").click();
-    page.once("dialog", (d) => d.accept());
     await page.getByRole("button", { name: /Delete Undo restores this one/ }).click();
     await expect(page.getByText("Reflection deleted.")).toBeVisible();
     await page.getByRole("button", { name: "Undo" }).click();
