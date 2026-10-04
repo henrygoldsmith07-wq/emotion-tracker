@@ -35,13 +35,19 @@ interface FieldDef {
   prompt: string;
   hint: string;
   multiline?: boolean;
+  /** Never blocks the box. Used where the answer genuinely may not exist. */
+  optional?: boolean;
 }
 
 const FIELDS: FieldDef[] = [
   { key: "observations", prompt: "What can you verify actually happened?", hint: "Facts only — what was said or done. One per line.", multiline: true },
   { key: "namedEmotion", prompt: "What emotion best describes your reaction?", hint: "A short label is enough, e.g. hurt, anxiety, anger, relief." },
   { key: "assumptions", prompt: "What are you assuming?", hint: "The inferences you're treating as fact. One per line — 'none' is okay.", multiline: true },
-  { key: "falsifiers", prompt: "What would show you one of these is wrong?", hint: "One concrete thing you could observe — what would count against it. One per assumption, in the same order. Skip if you wrote 'none'.", multiline: true },
+  // Optional on purpose. An assumption with no stated falsifier is a real
+  // gap, and surfacing that gap is what realityChecks.ts does — but forcing a
+  // box on it would punish a reader for an assumption they cannot yet test,
+  // and would push people toward writing a token falsifier to get past it.
+  { key: "falsifiers", prompt: "What would show you one of these is wrong?", hint: "One concrete thing you could observe — what would count against it. One per assumption, in the same order. Skip if you wrote 'none'.", multiline: true, optional: true },
   { key: "alternatives", prompt: "What's another plausible explanation?", hint: "A different reading of the same facts. One per line.", multiline: true },
   { key: "intendedOutcome", prompt: "What outcome do you want?", hint: "What you actually want to happen." },
   { key: "intendedAction", prompt: "What action would help?", hint: "Choose one concrete next step." },
@@ -191,7 +197,9 @@ export default function LocalReflection({
   const eventText = entry.messages[0]?.role === "user" ? entry.messages[0].content.trim() : entry.title;
   const canAdvance = currentBox.id === "follow-up"
     ? Boolean(followUpAt)
-    : currentBox.fields.every((key) => Boolean((answers[key] ?? "").trim()));
+    : currentBox.fields
+        .filter((key) => !FIELD_BY_KEY[key].optional)
+        .every((key) => Boolean((answers[key] ?? "").trim()));
 
   function persistField(key: FieldKey): void {
     const value = (answers[key] ?? "").trim();
