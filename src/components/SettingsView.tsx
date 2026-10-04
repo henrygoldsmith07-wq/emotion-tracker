@@ -14,6 +14,7 @@ import {
 } from "@/lib/outcomeStudy";
 import { applyRetention, getRetentionDays, RETENTION_CHOICES, setRetentionDays } from "@/lib/retention";
 import { downloadText } from "@/lib/download";
+import { CLOSED_LOOP_RATE_DEFINITION, computeProductMetrics } from "@/lib/productMetrics";
 import EmotionMappings from "./EmotionMappings";
 
 async function downloadStudyData(events: import("@/lib/outcomeStudy").OutcomeStudyEvent[]): Promise<void> {
@@ -94,6 +95,52 @@ export default function SettingsView({
         <PrivacyBar entries={entries} setEntries={setEntries} corrections={corrections} setCorrections={setCorrections} localOnly={localOnly} setLocalOnly={setLocalOnly} />
 
         <EmotionMappings entries={entries} />
+
+        {/* Local product measurement: the closed-loop rate and friction
+            numbers the validation plan reads. Computed from the entries
+            already on this device — nothing is uploaded. */}
+        <section className="rounded-2xl border border-border bg-card p-4" aria-labelledby="reflection-data-title">
+          <h2 id="reflection-data-title" className="text-sm font-semibold">Your reflection data</h2>
+          <p className="mt-1 max-w-xl text-xs leading-relaxed text-muted">
+            {CLOSED_LOOP_RATE_DEFINITION} All numbers are computed on this device from your own reflections.
+          </p>
+          {(() => {
+            const m = computeProductMetrics(entries, corrections.length);
+            const pct = (v: number | null) => (v == null ? "—" : `${Math.round(v * 100)}%`);
+            const secs = (v: number | null) => (v == null ? "—" : `${Math.round(v)}s`);
+            return (
+              <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {[
+                  { label: "Closed-loop rate", value: pct(m.closedLoopRate), hint: `${m.closedLoops} of ${m.eligibleReflections} eligible` },
+                  { label: "Quick completed", value: pct(m.quickCompletionRate), hint: `${m.quickCompleted} of ${m.quickStarted} started` },
+                  { label: "Quick median time", value: secs(m.quickMedianSeconds), hint: "continuous sessions" },
+                  { label: "Reality Check median", value: secs(m.realityCheckMedianSeconds), hint: "submitted checks" },
+                  { label: "Predictions resolved", value: pct(m.predictionResolutionRate), hint: `${m.predictionsResolved} of ${m.predictionsLocked} locked` },
+                  { label: "Patterns corrected", value: String(m.patternCorrections), hint: "you rejected these" },
+                ].map((stat) => (
+                  <div key={stat.label} className="rounded-xl border border-border bg-background px-3 py-2">
+                    <p className="text-[11px] text-muted">{stat.label}</p>
+                    <p className="mt-1 text-lg font-semibold tabular-nums">{stat.value}</p>
+                    <p className="mt-0.5 text-[11px] text-muted">{stat.hint}</p>
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
+          <button
+            type="button"
+            onClick={() => {
+              const m = computeProductMetrics(entries, corrections.length);
+              downloadText(
+                `reflect-metrics-${new Date().toISOString().slice(0, 10)}.json`,
+                JSON.stringify({ definition: CLOSED_LOOP_RATE_DEFINITION, ...m }, null, 2),
+              );
+            }}
+            className="mt-3 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium hover:bg-card-hover"
+          >
+            Export metrics JSON
+          </button>
+        </section>
 
         <section className="rounded-2xl border border-border bg-card p-4" aria-labelledby="retention-title">
           <h2 id="retention-title" className="text-sm font-semibold">Data retention</h2>

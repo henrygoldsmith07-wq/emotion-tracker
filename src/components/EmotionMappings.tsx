@@ -39,8 +39,8 @@ export default function EmotionMappings({ entries }: { entries: Entry[] }) {
       <p className="mt-1 text-xs leading-relaxed text-muted">
         Reflect keeps the exact word you wrote on every reflection. To stop the
         same feeling being counted twice, it groups some words together when
-        summarising. That grouping is a guess — correct it here and the Patterns
-        screen will use your version.
+        summarising. That grouping is a guess — correct it here and Reflect
+        will use your version in Learn.
       </p>
 
       {suggestions.length === 0 && Object.keys(overrides).length === 0 ? (

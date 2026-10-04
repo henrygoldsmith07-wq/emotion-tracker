@@ -597,7 +597,7 @@ function takeawayFor(draft: LearningInsightDraft): string | null {
 function checkedCases(draft: LearningInsightDraft): number {
   return draft.category === "open-questions"
     ? draft.evidenceCount
-    : draft.cases.supported + draft.cases.contradicted + (draft.category === "context-contrast" ? 0 : 0);
+    : draft.cases.supported + draft.cases.contradicted;
 }
 
 function finalize(draft: LearningInsightDraft): LearningInsight {

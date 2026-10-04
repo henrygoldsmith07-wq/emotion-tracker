@@ -80,9 +80,9 @@ export default function InsightsView({ entries, onBack, corrections = [], onDism
     <div className={`flex flex-col overflow-y-auto animate-fade-in ${embedded ? "" : "h-full p-6"}`}>
       {!embedded && <div className="mb-8 flex items-center justify-between">
         <div>
-          <h2 className="text-xl font-semibold tracking-tight">Patterns</h2>
+          <h2 className="text-xl font-semibold tracking-tight">Exploration</h2>
           <p className="mt-0.5 text-xs text-muted">
-            Patterns from your completed reflections
+            Deeper pattern history behind the Learn summary
           </p>
         </div>
         {onBack && <button

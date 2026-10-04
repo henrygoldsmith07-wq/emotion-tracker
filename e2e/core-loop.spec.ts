@@ -1,7 +1,8 @@
 import { test, expect } from "@playwright/test";
+import { startQuick } from "./helpers";
 
 // The core product loop, end to end:
-//   Quick reflection (≈60–90s, four questions + optional prediction)
+//   Quick reflection (≈60–90s, three questions + optional prediction)
 //   → due check-in surfaces on Home and in Check
 //   → Reality Check records the outcome in under a minute
 //   → the item leaves the due queue
@@ -90,15 +91,6 @@ test.beforeEach(async ({ page }) => {
   await page.evaluate(() => localStorage.clear());
 });
 
-/** Start a Quick reflection through the real entry form. The intake line IS
- *  question 1 ("What happened?"), so the flow resumes at question 2. */
-async function startQuick(page: import("@playwright/test").Page, situation: string) {
-  await page.getByRole("button", { name: /Quick reflection/ }).first().click();
-  await expect(page.getByPlaceholder("What happened?")).toBeVisible();
-  await page.getByPlaceholder("What happened?").fill(situation);
-  await page.getByRole("button", { name: /Start by hand →|Start quick reflection →/ }).click();
-  await expect(page.getByTestId("quick-reflection")).toBeVisible();
-}
 
 test("Quick reflection completes with the simplified three-question flow", async ({ page }) => {
   await startQuick(page, "A friend replied much later than I expected.");

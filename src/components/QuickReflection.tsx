@@ -54,7 +54,15 @@ export default function QuickReflection({
   const [prediction, setPrediction] = useState(restored.prediction);
   const [probability, setProbability] = useState(restored.probability ?? 60);
   const [probTouched, setProbTouched] = useState(restored.probability != null);
-  const [checkDate, setCheckDate] = useState(restored.checkDate ?? dateAfterDays(3));
+  // A restored check date that has already passed must not kill the
+  // prediction: roll it forward to a fresh default instead. The user came
+  // back late — that is the product's whole premise, not a reason to drop
+  // the forecast they wrote.
+  const [checkDate, setCheckDate] = useState(() =>
+    restored.checkDate && isFuturePredictionWindow(restored.checkDate)
+      ? restored.checkDate
+      : dateAfterDays(3),
+  );
   const [context, setContext] = useState<ReflectionContext>(entry.context ?? {});
   const persisted = useRef<{ answers: Partial<Record<QuickQuestionKey, string>>; prediction: string }>({
     answers: { ...restored.answers },
@@ -97,13 +105,17 @@ export default function QuickReflection({
 
   function finish(skipPrediction: boolean): void {
     if (question) persist(question.key, answers[question.key] ?? "");
+    // A prediction is never dropped for a stale date: if the chosen
+    // check-in has already passed (resumed late), roll it forward rather
+    // than silently discarding the forecast the user wrote.
+    const effectiveDate = isFuturePredictionWindow(checkDate) ? checkDate : dateAfterDays(3);
     const state: QuickState = skipPrediction
       ? { answers, prediction: "", probability: null, checkDate: null }
       : {
           answers,
           prediction: prediction.trim(),
           probability: probTouched ? probability : null,
-          checkDate: prediction.trim() && isFuturePredictionWindow(checkDate) ? checkDate : null,
+          checkDate: prediction.trim() ? effectiveDate : null,
         };
     if (!skipPrediction) persistPrediction();
     onUpdateContext?.(entry.id, context);
