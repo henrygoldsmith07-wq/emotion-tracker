@@ -91,6 +91,12 @@ export default function RealityCheckView({
     },
   );
   const [remember, setRemember] = useState(entry.longitudinalReview?.calibrationNote ?? "");
+  // Per-falsifier verdicts. The reflection-level verdict below is one answer
+  // for the whole reflection; when it carries several falsifiers, recording
+  // that single answer used to retire all of them. These keep them individual.
+  const [checkVerdicts, setCheckVerdicts] = useState<Record<string, AssumptionVerdict>>(
+    () => ({ ...(entry.longitudinalReview?.checkVerdicts ?? {}) }),
+  );
   const [submitted, setSubmitted] = useState(false);
   const [nextCheckDate, setNextCheckDate] = useState("");
   // Session timing for friction measurement (how long a Reality Check takes).
@@ -103,6 +109,12 @@ export default function RealityCheckView({
   const mainAssumption = trace?.assumptions?.[0] ?? entry.title;
   const historicalNote = buildHistoricalNote(allEntries, entry.id, mainAssumption);
 
+  // Falsifiers written when the reflection was made, in the same order. Each
+  // can be answered on its own; none of them is required.
+  const falsifierRows = (trace?.assumptionChecks ?? [])
+    .map((c, i) => ({ index: i, assumption: c.assumption, falsifier: c.falsifier }))
+    .filter((r) => r.falsifier?.trim());
+
   const canSubmit = Boolean(verdict) && (actualOutcome.trim() || actualAction.trim() || remember.trim());
 
   function submit(): void {
@@ -113,6 +125,7 @@ export default function RealityCheckView({
       actualOutcome: actualOutcome.trim() || null,
       actualActionTaken: actualAction.trim() || null,
       assumptionVerdict: verdict,
+      checkVerdicts: Object.keys(checkVerdicts).length > 0 ? checkVerdicts : null,
       calibrationNote: remember.trim() || null,
       predictionRating: rating,
       // Friction measurement only: sessions longer than two hours are dropped
@@ -315,6 +328,55 @@ export default function RealityCheckView({
           </div>
         </fieldset>
 
+        {falsifierRows.length > 0 && (
+          <fieldset>
+            <legend className="text-sm font-medium">
+              And the falsifiers you wrote
+              <span className="ml-1 text-xs font-normal text-muted">
+                (optional — answer what you actually observed)
+              </span>
+            </legend>
+            <p className="mt-1 text-[11px] leading-relaxed text-muted">
+              Each one was a way to disprove a specific reading. Answering these separately keeps
+              the ones you could not check on the list instead of closing them along with the rest.
+            </p>
+            <ul className="mt-3 flex flex-col gap-3">
+              {falsifierRows.map((row) => (
+                <li key={row.index} className="rounded-xl border border-border bg-background p-3">
+                  <p className="text-[11px] text-muted">
+                    To disprove “{row.assumption || mainAssumption}”
+                  </p>
+                  <p className="mt-0.5 text-sm font-medium leading-snug">{row.falsifier}</p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {ASSUMPTION_OPTIONS.map((option) => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        aria-pressed={checkVerdicts[String(row.index)] === option.value}
+                        onClick={() =>
+                          setCheckVerdicts((prev) => {
+                            const next = { ...prev };
+                            if (next[String(row.index)] === option.value) delete next[String(row.index)];
+                            else next[String(row.index)] = option.value;
+                            return next;
+                          })
+                        }
+                        className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+                          checkVerdicts[String(row.index)] === option.value
+                            ? "border-accent bg-accent text-white"
+                            : "border-border bg-background hover:bg-card-hover"
+                        }`}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </fieldset>
+        )}
+
         {(prediction?.statement || trace?.predictedOutcome) && (
           <fieldset>
             <legend className="text-sm font-medium">
@@ -387,8 +449,9 @@ export default function RealityCheckView({
       </div>
 
       <p className="text-[11px] leading-relaxed text-muted">
-        Recorded once, on this device. This is the only thing Reflect counts as evidence about your own reasoning —
-        it never grades you, and {verdictLabel("unsupported").toLowerCase()} is the outcome you learn the most from.
+        Recorded once, on this device. This is the only thing Reflect counts as evidence about your own reasoning.
+        It never grades you: a reading that came back {verdictLabel("unsupported").toLowerCase()} is simply one that
+        reality has since answered, and the check is what let it be answered.
       </p>
     </div>
   );

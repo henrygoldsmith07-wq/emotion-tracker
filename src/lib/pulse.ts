@@ -3,7 +3,8 @@
 // to the Pulse aggregator via a CustomEvent. No content is sent by default.
 
 import type { Entry } from "./types";
-import { calibrationFor, pulseSafeSummary, dueFollowUps } from "./longitudinal";
+import { calibrationFor, pulseSafeSummary } from "./longitudinal";
+import { openRealityChecks } from "./realityChecks";
 
 export const PULSE_EVENT = "reflect:pulse";
 
@@ -23,9 +24,11 @@ export function reflectSnapshot(entries: Entry[], now = new Date()): ReflectPuls
   const reviewed = entries.filter((e) => e.longitudinalReview?.assumptionVerdict).length;
   const calibration = calibrationFor(entries);
   const summary = pulseSafeSummary(entries);
-  // Same counting rule as the Patterns panel (dueFollowUps), so Pulse and UI
-  // can never disagree about what's outstanding.
-  const unresolvedDue = dueFollowUps(entries, now).length;
+  // Same canonical queue the Check tab, the nav badge and the home screen read,
+  // so Pulse and UI can never disagree about what's outstanding. Counts
+  // reflections with at least one open question, not questions: the Check tab
+  // opens one review screen per reflection.
+  const unresolvedDue = openRealityChecks(entries, now).length;
   return { at: new Date(now).toISOString(), totalReflections, completed, reviewed, calibration, summary, unresolvedDue };
 }
 

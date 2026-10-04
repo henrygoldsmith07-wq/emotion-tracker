@@ -251,7 +251,6 @@ function answerPrediction(entries: readonly Entry[]): EvidenceAnswer {
 }
 
 function answerContext(entries: readonly Entry[], query: string): EvidenceAnswer {
-  const q = ` ${norm(query)} `;
   const dims: { dim: ContextDimension; label: string }[] = [
     { dim: "situation", label: "situation" },
     { dim: "interaction", label: "interaction" },

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Entry, LongitudinalReview } from "./types";
-import { sanitizeEntryRow, sanitizeReview } from "./entrySchema";
+import { sanitizeReview } from "./entrySchema";
 import { computeProductMetrics } from "./productMetrics";
 import { learnedInsights } from "./learningInsights";
 

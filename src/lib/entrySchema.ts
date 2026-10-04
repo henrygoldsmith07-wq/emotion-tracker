@@ -17,6 +17,7 @@
 // explicitly; validation alone leaves the stored bytes untouched.
 
 import type {
+  AssumptionVerdict,
   Entry,
   GenerationMetadata,
   LongitudinalReview,
@@ -260,6 +261,7 @@ export function sanitizeReview(raw: unknown, createdAt: string): LongitudinalRev
       typeof lr.durationMs === "number" && Number.isFinite(lr.durationMs) && lr.durationMs >= 0 && lr.durationMs <= 2 * 60 * 60 * 1000
         ? Math.floor(lr.durationMs)
         : null,
+    checkVerdicts: sanitizeCheckVerdicts(lr.checkVerdicts),
   };
   return (
     clean.actualActionTaken ||
@@ -268,10 +270,24 @@ export function sanitizeReview(raw: unknown, createdAt: string): LongitudinalRev
     clean.calibrationNote ||
     clean.predictionRating ||
     clean.nextTimePrediction ||
+    (clean.checkVerdicts && Object.keys(clean.checkVerdicts).length > 0) ||
     clean.reviewedAt
   )
     ? clean
     : undefined;
+}
+
+/** Index-keyed per-falsifier verdicts. Anything malformed is dropped rather
+ *  than passed through — this comes off disk and out of import files. */
+function sanitizeCheckVerdicts(raw: unknown): Record<string, AssumptionVerdict> | null {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const allowed = ["supported", "unsupported", "partial", "unclear"] as const;
+  const out: Record<string, AssumptionVerdict> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!/^\d{1,3}$/.test(key)) continue;
+    if ((allowed as readonly unknown[]).includes(value)) out[key] = value as AssumptionVerdict;
+  }
+  return Object.keys(out).length > 0 ? out : null;
 }
 
 /** Normalise an untrusted prediction row into a structurally safe PredictionRecord.

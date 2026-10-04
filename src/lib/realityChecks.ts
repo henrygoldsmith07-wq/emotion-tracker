@@ -149,7 +149,8 @@ function predictionWindowChecks(entries: Entry[], now: Date): RealityCheck[] {
 function falsifierChecks(entries: Entry[], now: Date): RealityCheck[] {
   const out: RealityCheck[] = [];
   for (const entry of entries) {
-    if (!entry.summary || hasReview(entry)) continue;
+    if (!entry.summary) continue;
+    const review = entry.longitudinalReview;
     const checks = entry.summary.trace.assumptionChecks ?? [];
     if (checks.length === 0) continue;
     const due = entry.summary.trace.followUpAt ?? null;
@@ -167,6 +168,16 @@ function falsifierChecks(entries: Entry[], now: Date): RealityCheck[] {
     for (let i = 0; i < checks.length; i++) {
       const check = checks[i];
       if (!check?.falsifier || !check.falsifier.trim()) continue;
+      // Per-falsifier, not per-entry. `assumptionVerdict` is one answer for the
+      // whole reflection, so treating it as covering every falsifier silently
+      // retired the ones nobody checked. Where per-check verdicts exist they
+      // decide; a legacy review with none still silences the reflection, since
+      // there is no way to know which of its questions was actually answered.
+      if (review?.checkVerdicts && Object.keys(review.checkVerdicts).length > 0) {
+        if (review.checkVerdicts[String(i)]) continue;
+      } else if (hasReview(entry)) {
+        continue;
+      }
       out.push({
         id: `falsifier:${entry.id}:${i}`,
         entryId: entry.id,
@@ -226,6 +237,43 @@ export function realityCheckQueue(entries: Entry[], now = new Date(), topK = 8):
 /** Just the IDs of entries with at least one open check — for nav badges. */
 export function entriesNeedingRealityCheck(entries: Entry[], now = new Date()): Set<string> {
   return new Set(realityCheckQueue(entries, now, 0).map((c) => c.entryId));
+}
+
+/** One row of the queue: a reflection and its single most important question. */
+export interface OpenRealityCheck {
+  entry: Entry;
+  /** Highest-priority open question on this entry. */
+  check: RealityCheck;
+  /** Further open questions answered in the same review session. */
+  alsoOpen: number;
+}
+
+/**
+ * The canonical "what reality can answer right now" — one row per reflection,
+ * in priority order. The nav badge, the Check tab gate, the home screen and
+ * the Pulse snapshot all read this, so they cannot disagree about whether
+ * something is due.
+ *
+ * The entry is the unit, not the question. A reflection with two unchecked
+ * falsifiers is still one Review session, and the Check tab opens one review
+ * screen per entry; counting questions instead would make the "N things to
+ * check" header disagree with the cards actually rendered beneath it.
+ */
+export function openRealityChecks(entries: Entry[], now = new Date()): OpenRealityCheck[] {
+  const byEntry = new Map<string, RealityCheck[]>();
+  // realityCheckQueue already sorts by priority, then by how long it is open.
+  for (const check of realityCheckQueue(entries, now, 0)) {
+    const list = byEntry.get(check.entryId);
+    if (list) list.push(check);
+    else byEntry.set(check.entryId, [check]);
+  }
+  const out: OpenRealityCheck[] = [];
+  for (const [entryId, checks] of byEntry) {
+    const entry = entries.find((e) => e.id === entryId);
+    if (!entry) continue;
+    out.push({ entry, check: checks[0], alsoOpen: checks.length - 1 });
+  }
+  return out;
 }
 
 /** Counts by kind for a single honest sentence. */

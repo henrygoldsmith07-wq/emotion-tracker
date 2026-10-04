@@ -25,13 +25,24 @@ import {
   longitudinalValidation,
 } from "@/lib/validationMetrics";
 import { interRaterReliability } from "@/lib/reviewAgreement";
-import { buildPatternEvidences } from "@/lib/patternEvidence";
+import { buildPatternEvidences, type PatternEvidence } from "@/lib/patternEvidence";
 import { downloadText } from "@/lib/download";
 import { selfCalibration } from "@/lib/selfCalibration";
 import { buildPredictionCalibrationReport } from "@/lib/predictionCalibration";
 
 // TrustPanel — consumer-first: a four-line "How reliable is Reflect?" summary,
 // with every research statistic behind a collapsed Research & validation panel.
+
+// Plain words for the four evidence tiers. "Expired" and "insufficient" are
+// kept distinct on purpose: stale means it may no longer be true, insufficient
+// means there was never enough to say, and collapsing them would read as a
+// verdict on a pattern that was simply never tested.
+const PATTERN_STATUS_LABEL: Record<PatternEvidence["status"], string> = {
+  established: "Established",
+  emerging: "Emerging",
+  expired: "Stale",
+  insufficient: "Not enough evidence",
+};
 
 function Stat({ label, value, hint, tone = "default" }: { label: string; value: string; hint?: string; tone?: "default" | "warn" | "good" }) {
   const toneCls = tone === "warn" ? "text-amber-700" : tone === "good" ? "text-emerald-700" : "text-foreground";
@@ -340,6 +351,54 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
               <Stat label="User-confirmed patterns" value={pct(validation.userConfirmedShare)} tone={validation.userConfirmedShare != null && validation.userConfirmedShare < 0.25 && validation.patternsTracked > 0 ? "warn" : "default"} hint={`${validation.userConfirmedBacked} verified · ${validation.systemInferredOnly} inferred only`} />
               <Stat label="Insufficient-evidence flags" value={String(thinCount)} tone={thinCount > 0 ? "warn" : "default"} hint={thinCount > 0 ? "shown as tentative, never settled" : "all patterns clear the floor"} />
             </div>
+
+            {/* The individual patterns behind those counts. buildPatternEvidences
+                already ranks by effectiveStrength (frequency × decay), so a
+                pattern seen often but not for months sorts below a fresher one —
+                a distinction the aggregate counts above cannot show. */}
+            {evidences.length > 0 && (
+              <details className="mt-4">
+                <summary className="cursor-pointer text-[11px] font-medium uppercase tracking-wide text-muted">
+                  What Reflect treats as established ({evidences.length})
+                </summary>
+                <p className="mt-2 text-[11px] leading-relaxed text-muted">
+                  Ranked by how much weight each currently carries. Frequency alone does not
+                  decide it — evidence fades, so a pattern that has not recurred recently counts
+                  for less however often it appeared.
+                </p>
+                <ul className="mt-2 flex flex-col gap-2">
+                  {evidences.map((ev) => (
+                    <li key={ev.key} className="rounded-lg border border-border bg-background/40 p-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="min-w-0 flex-1 text-xs font-medium leading-snug">{ev.label}</p>
+                        <span
+                          className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] ${
+                            ev.status === "established"
+                              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700"
+                              : ev.status === "expired"
+                                ? "border-border bg-border/50 text-muted"
+                                : "border-amber-500/30 bg-amber-500/10 text-amber-700"
+                          }`}
+                        >
+                          {PATTERN_STATUS_LABEL[ev.status]}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] leading-relaxed text-muted">
+                        {ev.observations} reading{ev.observations === 1 ? "" : "s"}
+                        {ev.recencyDays != null && ` · last seen ${ev.recencyDays}d ago`}
+                        {ev.timespanDays != null && ` · across ${ev.timespanDays}d`}
+                        {ev.contradictoryInstances.length > 0 && ` · ${ev.contradictoryInstances.length} contradicted it`}
+                      </p>
+                      <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
+                        Weight now {(ev.effectiveStrength * 100).toFixed(0)}%
+                        {ev.decay < 0.99 && ` — down from ${(ev.strength * 100).toFixed(0)}% before evidence aged`}
+                        {ev.confidence < ev.strength && ` · ${(ev.strength * 100 - ev.confidence * 100).toFixed(0)} points lost to contradiction`}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </div>
         </div>
       )}

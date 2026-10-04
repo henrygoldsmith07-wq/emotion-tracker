@@ -193,7 +193,7 @@ describe("confidenceVsReality", () => {
     expect(r.reading).toMatch(/No predictions/);
   });
 
-  it("reports a positive gap when predictions ran ahead of outcomes", () => {
+  it("reports a positive gap as an average difference, not a skill claim", () => {
     const entries = [
       resolved(0.9, "not_happened"),
       resolved(0.9, "not_happened"),
@@ -204,13 +204,17 @@ describe("confidenceVsReality", () => {
     expect(r.said).toBeCloseTo(0.8667, 3);
     expect(r.reality).toBeCloseTo(1 / 3, 3);
     expect(r.gap).toBeGreaterThan(0);
-    expect(r.reading).toMatch(/running ahead/);
+    // "averaged ... percentage points" — the mean of N predictions does not
+    // describe a direction, and bare "points" overstated a 0–1 difference.
+    expect(r.reading).toMatch(/averaged 53 percentage points above/);
+    expect(r.reading).not.toMatch(/running ahead/);
   });
 
-  it("reports a negative gap when outcomes outran the calls", () => {
+  it("reports a negative gap as an average difference", () => {
     const r = confidenceVsReality([resolved(0.1, "happened"), resolved(0.2, "happened")]);
     expect(r.gap).toBeLessThan(0);
-    expect(r.reading).toMatch(/under-calling/);
+    expect(r.reading).toMatch(/outcomes you recorded have averaged \d+ percentage points above/);
+    expect(r.reading).not.toMatch(/under-calling/);
   });
 
   it("counts 'partial' as half an outcome", () => {

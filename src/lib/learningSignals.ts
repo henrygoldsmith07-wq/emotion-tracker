@@ -164,10 +164,13 @@ export function confidenceVsReality(entries: readonly Entry[]): ConfidenceRealit
     gap,
     reading:
       gap > 0.1
-        ? `You have been running ahead of outcomes by ${Math.round(gap * 100)} points.${caveat}`
+        // Stated as an average difference between two rates, never as a trend or
+        // a skill gap: the mean of N locked predictions says nothing about a
+        // direction, and "40 points" on a 0–1 scale overstates what it is.
+        ? `The probabilities you set have averaged ${Math.round(gap * 100)} percentage points above the outcomes you recorded.${caveat}`
         : gap < -0.1
-          ? `Outcomes have run ahead of your predictions by ${Math.round(-gap * 100)} points — you have been under-calling it.${caveat}`
-          : `Your calls and outcomes have been close.${caveat}`,
+          ? `The outcomes you recorded have averaged ${Math.round(-gap * 100)} percentage points above the probabilities you set.${caveat}`
+          : `Your stated probabilities and recorded outcomes have been close.${caveat}`,
   };
 }
 

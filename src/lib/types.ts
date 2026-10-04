@@ -163,6 +163,21 @@ export interface LongitudinalReview {
   /** Wall-clock ms for the Reality Check session (absent on legacy reviews).
    *  Product friction measurement only — never engagement scoring. */
   durationMs?: number | null;
+  /**
+   * Verdict per falsifier, keyed by the falsifier's index in
+   * trace.assumptionChecks ("0", "1", …).
+   *
+   * `assumptionVerdict` is one answer for the whole reflection, but a
+   * reflection usually carries several assumptions and therefore several
+   * falsifiers. Without this, recording one verdict silences every falsifier
+   * on that reflection — including the ones nobody actually checked, which is
+   * how a question gets silently dropped from the learning record.
+   *
+   * Keyed by index rather than text to match how falsifiers are paired to
+   * assumptions when the reflection is written. Legacy reviews have none:
+   * those fall back to the entry-level verdict (see realityChecks.ts).
+   */
+  checkVerdicts?: Record<string, AssumptionVerdict> | null;
 }
 
 // A concrete, observable check that could prove an assumption wrong —

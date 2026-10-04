@@ -6,7 +6,6 @@ import type { Entry } from "@/lib/types";
 import {
   learnedInsights,
   learningCounts,
-  MIN_EVIDENCE_FOR_STRONG_CLAIM,
   type LearningInsight,
 } from "@/lib/learningInsights";
 import { EVIDENCE_TIER_LABELS } from "@/lib/productContract";
