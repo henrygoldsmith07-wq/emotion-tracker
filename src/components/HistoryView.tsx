@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { Entry } from "@/lib/types";
+import { isNoPredictionCaptured } from "@/lib/validation";
 import { automaticSearch } from "@/lib/search";
 import {
   DEFAULT_HISTORY_FILTERS,
@@ -221,7 +222,7 @@ export default function HistoryView({ entries, selectedId, onSelect, onDelete, o
                               {verdict && <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-700">{verdict === "partial" ? "partly supported" : verdict}</span>}
                             </div>
                             <p className="mt-1 text-xs text-muted">{new Date(entry.createdAt).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}{entry.summary?.coreEmotion ? ` · ${entry.summary.coreEmotion}` : ""}</p>
-                            {entry.summary?.trace.predictedOutcome && <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-foreground/80"><span className="font-medium">Prediction:</span> {entry.summary.trace.predictedOutcome}</p>}
+                            {entry.summary?.trace.predictedOutcome && !isNoPredictionCaptured(entry.summary.trace.predictedOutcome) && <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-foreground/80"><span className="font-medium">Prediction:</span> {entry.summary.trace.predictedOutcome}</p>}
                             {entry.longitudinalReview?.actualOutcome && <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted"><span className="font-medium text-foreground/80">Actual:</span> {entry.longitudinalReview.actualOutcome}</p>}
                           </button>
                           {due && (

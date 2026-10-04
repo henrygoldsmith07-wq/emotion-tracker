@@ -24,6 +24,7 @@
 //   binary math and reported separately rather than forced to 0 or 1.
 
 import type { Entry, PredictionOutcome, PredictionRecord } from "./types";
+import { assessPrediction } from "./falsifiability";
 
 /**
  * Frozen mechanics contract for scoring personal forecasts. Bumped ONLY when
@@ -35,8 +36,17 @@ import type { Entry, PredictionOutcome, PredictionRecord } from "./types";
  * bands <50 / 50–69 / 70–89 / 90+; Wilson intervals z=1.96; sample-size
  * stages 5 / 15; "partial" outcomes excluded from binary math; withdrawn
  * commitments excluded from scoring and reported in the funnel.
+ *
+ * v2: adds the UNINFORMATIVE exclusion (lib/falsifiability.ts). A commitment
+ * that cannot discriminate between outcomes — unfalsifiable wording
+ * ("it'll be fine") or so self-determined that landing it only proves
+ * follow-through ("I will send the email") — carries no information about
+ * whether the user's reading of the situation was good. Including those would
+ * let Brier be improved by predicting less. They are EXCLUDED from scoring
+ * and COUNTED in the funnel under `uninformative`, exactly like withdrawn
+ * commitments: the denominator can never quietly shrink to flatter the user.
  */
-export const SCORING_VERSION = 1 as const;
+export const SCORING_VERSION = 2 as const;
 
 /** Deliberate stage thresholds — see module docblock. Do not tweak casually;
  *  consumer wording depends on these exact cut-points. */
@@ -224,6 +234,8 @@ export interface ResolutionFunnel {
   open: number;
   /** Superseded before maturity — visible, counted, never scored. */
   withdrawn: number;
+  /** Locked commitments that carry no information about a reading (v2). */
+  uninformative: number;
   /** Resolved ÷ matured. Low coverage = rates lean on what got resolved. */
   coverage: number | null;
 }
@@ -238,7 +250,17 @@ export function resolutionFunnel(entries: Entry[], now = new Date()): Resolution
   let partial = 0;
   let unresolved = 0;
   let couldNotTest = 0;
+  let uninformative = 0;
   for (const sp of all) {
+    if (!isInformative(sp.record)) {
+      // Counted so the denominator can't shrink, but never scored.
+      uninformative++;
+      const endU = parseDay(sp.record.windowEndsAt);
+      const pastU = !Number.isNaN(endU) && endU <= t;
+      if (sp.outcome || pastU) matured++;
+      else open++;
+      continue;
+    }
     const end = parseDay(sp.record.windowEndsAt);
     const pastWindow = !Number.isNaN(end) && end <= t;
     if (sp.outcome) {
@@ -270,6 +292,7 @@ export function resolutionFunnel(entries: Entry[], now = new Date()): Resolution
     partial,
     open,
     withdrawn: withdrawnRecords.length,
+    uninformative,
     coverage: matured > 0 ? resolved / matured : null,
   };
 }
@@ -282,16 +305,28 @@ export interface BinaryPair {
   y: 0 | 1; // 1 = happened
 }
 
-/** Binary pairs for Brier/band math. "partial" outcomes and withdrawn
- *  commitments are deliberately excluded — no informal partial credit. */
+/** Binary pairs for Brier/band math. "partial" outcomes, withdrawn
+ *  commitments, and UNINFORMATIVE commitments (v2) are deliberately excluded
+ *  — no informal partial credit, and no credit for unfalsifiable or
+ *  self-determined predictions. */
 export function binaryPairs(entries: Entry[]): BinaryPair[] {
   const out: BinaryPair[] = [];
   for (const sp of collectPredictions(entries)) {
     if (sp.record.confidence == null) continue;
+    if (!isInformative(sp.record)) continue;
     if (sp.outcome === "happened") out.push({ id: sp.entryId, p: sp.record.confidence, y: 1 });
     else if (sp.outcome === "not_happened") out.push({ id: sp.entryId, p: sp.record.confidence, y: 0 });
   }
   return out;
+}
+
+/**
+ * Whether a locked commitment carries information about whether the user's
+ * reading was good. Delegated to lib/falsifiability.ts so the UI warning and
+ * the scoring gate can never disagree about what counts.
+ */
+export function isInformative(record: Pick<PredictionRecord, "statement">): boolean {
+  return !assessPrediction(record.statement).uninformative;
 }
 
 /** Mean (p − outcome)² — the headline quality metric. Returns null with no pairs. */

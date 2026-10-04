@@ -219,14 +219,30 @@ describe("decision improvement", () => {
       createdAt: `2026-0${Math.floor(i / 2) + 1}-${String((i % 2) * 10 + 5).padStart(2, "0")}T12:00:00.000Z`,
       longitudinalReview: { actualActionTaken: "a", actualOutcome: "o", assumptionVerdict: verdict, calibrationNote: null, reviewedAt: new Date().toISOString() },
     });
-    const entries = [mk(0, "unsupported"), mk(1, "unsupported"), mk(2, "unsupported"), mk(3, "supported"), mk(4, "supported"), mk(5, "supported")];
+    // 4 unsupported then 4 supported = 100% → 0% across halves (n=8, the floor).
+    const entries = [
+      mk(0, "unsupported"), mk(1, "unsupported"), mk(2, "unsupported"), mk(3, "unsupported"),
+      mk(4, "supported"), mk(5, "supported"), mk(6, "supported"), mk(7, "supported"),
+    ];
     const d = decisionImprovement(entries);
     expect(d.improved).toBe(true);
     expect(d.before).toBe(100);
     expect(d.after).toBe(0);
   });
-  it("needs at least 4 reviewed reflections", () => {
+  it("needs enough reviewed reflections and refuses to read noise as a trend", () => {
     expect(decisionImprovement([entry()]).improved).toBe(false);
+    // A single flipped review must not count as improvement — and at n=8 a
+    // small difference is explicitly inconclusive rather than a verdict.
+    const mk = (i: number, verdict: "supported" | "unsupported") => entry({
+      createdAt: `2026-0${Math.floor(i / 2) + 1}-${String((i % 2) * 10 + 5).padStart(2, "0")}T12:00:00.000Z`,
+      longitudinalReview: { actualActionTaken: "a", actualOutcome: "o", assumptionVerdict: verdict, calibrationNote: null, reviewedAt: new Date().toISOString() },
+    });
+    // 3 unsupported + 1 supported, then 3 supported + 1 unsupported → 75%→25%, a 50pt gap, reportable.
+    const mixed = [
+      mk(0, "unsupported"), mk(1, "unsupported"), mk(2, "unsupported"), mk(3, "supported"),
+      mk(4, "supported"), mk(5, "supported"), mk(6, "supported"), mk(7, "unsupported"),
+    ];
+    expect(decisionImprovement(mixed).inconclusive).toBe(false);
   });
 });
 
@@ -268,14 +284,24 @@ describe("longitudinal summary respects corrections", () => {
     const dismissed = [{ key: "pattern:emotion:shame", kind: "pattern" as const, rejectedAt: "2026-01-01" }];
     expect(longitudinalSummary([a, b], dismissed)).not.toMatch(/shame/);
   });
-  it("mentions calibration improvement when present", () => {
+  it("mentions calibration movement only when it clears the floor", () => {
     const mk = (i: number, verdict: "supported" | "unsupported") => entry({
       createdAt: `2026-0${Math.floor(i / 2) + 1}-${String((i % 2) * 10 + 5).padStart(2, "0")}T12:00:00.000Z`,
       summary: summary({}, { predictedOutcome: "p" }),
       longitudinalReview: { actualActionTaken: "a", actualOutcome: "o", assumptionVerdict: verdict, calibrationNote: null, reviewedAt: new Date().toISOString() },
     });
-    const entries = [mk(0, "unsupported"), mk(1, "unsupported"), mk(2, "unsupported"), mk(3, "supported"), mk(4, "supported"), mk(5, "supported")];
-    expect(longitudinalSummary(entries)).toMatch(/improving over time/);
+    // Below the floor: a 100%→0% split on six reviews must NOT be reported as
+    // movement. Six data points cannot support the claim.
+    const tooFew = [mk(0, "unsupported"), mk(1, "unsupported"), mk(2, "unsupported"), mk(3, "supported"), mk(4, "supported"), mk(5, "supported")];
+    expect(longitudinalSummary(tooFew)).not.toMatch(/fell from|improving over time/);
+
+    // At the floor, the honest hedged wording appears.
+    const enough = [
+      mk(0, "unsupported"), mk(1, "unsupported"), mk(2, "unsupported"), mk(3, "unsupported"),
+      mk(4, "supported"), mk(5, "supported"), mk(6, "supported"), mk(7, "supported"),
+    ];
+    expect(longitudinalSummary(enough)).toMatch(/fell from 100% in earlier entries to 0% in later ones/);
+    expect(longitudinalSummary(enough)).toMatch(/not proof the practice caused it/);
   });
 });
 

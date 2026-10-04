@@ -5,6 +5,7 @@ import type { BiasFlag, Entry, ReflectionSummary } from "@/lib/types";
 import { evidenceLinksFor } from "@/lib/longitudinal";
 import { patternKey, type Correction } from "@/lib/corrections";
 import { confidenceLanguage } from "@/lib/confidence";
+import { auditFactSeparation, separateClaim } from "@/lib/factSeparation";
 import { Disclosure, BulletList } from "./summaryUi";
 
 /**
@@ -45,6 +46,9 @@ export default function ReasoningDetails({
 
   const linkedObservations = evidenceLinks.filter((l) => l.linkedAssumptions.length || l.linkedAlternatives.length);
   const assumptionChecks = trace.assumptionChecks ?? [];
+  // Which observations actually read as events, and which are interpretations
+  // that slipped into the fact box. A field name is not a tier.
+  const separation = useMemo(() => auditFactSeparation(trace), [trace]);
 
   return (
     <div className="flex flex-col gap-3">
@@ -53,6 +57,37 @@ export default function ReasoningDetails({
           <Subheading>Observations</Subheading>
           <BulletList items={trace.observations} />
           {trace.observations.length === 0 && <Muted>No observations were recorded.</Muted>}
+
+          {/* Facts vs interpretations, item by item. Nothing here rewrites the
+              user's words — it just labels which lines are events and which are
+              readings, so an inference can never borrow the authority of a fact. */}
+          {trace.observations.length > 0 && (
+            <div className="rounded-xl border border-border bg-background px-3 py-3">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Facts vs interpretations</p>
+              <ul className="mt-2 flex flex-col gap-2">
+                {trace.observations.map((o, i) => {
+                  const sep = separateClaim(o);
+                  const flagged = sep.tier === "inference_risk";
+                  return (
+                    <li key={i} className="flex flex-col gap-1 text-xs leading-relaxed">
+                      <span className="flex items-center gap-2">
+                        <span className={flagged ? "rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-700" : "rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700"}>
+                          {flagged ? "Reads as a reading" : "Observed"}
+                        </span>
+                        <span className="text-foreground">{o}</span>
+                      </span>
+                      {flagged && (
+                        <span className="pl-1 text-muted">{sep.reason} {sep.markers[0].fix}{sep.observableCandidate ? ` Observable core: “${sep.observableCandidate}”.` : ""}</span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              {!separation.clean && (
+                <p className="mt-3 text-[11px] leading-relaxed text-muted">{separation.note}</p>
+              )}
+            </div>
+          )}
 
           <Subheading>What actually triggered it</Subheading>
           <BulletList items={summary.underlyingTriggers} />
@@ -70,6 +105,22 @@ export default function ReasoningDetails({
                 ))}
               </ul>
             </>
+          )}
+
+          {/* A reading with no way to disprove it cannot be scored later, and
+              saying so here is more useful than quietly leaving it untestable. */}
+          {separation.uncheckableAssumptions.length > 0 && (
+            <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-3 py-3">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-700">No way to disprove yet</p>
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-relaxed">
+                {separation.uncheckableAssumptions.map((a, i) => (
+                  <li key={i}>{truncate(a, 90)}</li>
+                ))}
+              </ul>
+              <p className="mt-2 text-[11px] leading-relaxed text-muted">
+                These readings have no observation that could count against them, so the follow-up cannot score them. Adding one is what makes a reflection testable rather than just plausible.
+              </p>
+            </div>
           )}
 
           {linkedObservations.length > 0 && (

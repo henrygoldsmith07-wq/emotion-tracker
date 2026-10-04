@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import type { Entry } from "@/lib/types";
-import { dueFollowUps, resurfacingQueue } from "@/lib/longitudinal";
+import { resurfacingQueue } from "@/lib/longitudinal";
+import { realityCheckQueue, REALITY_CHECK_LABEL, type RealityCheck } from "@/lib/realityChecks";
 import {
   HANDWRITTEN_THRESHOLD,
   handwrittenCount,
@@ -14,6 +15,12 @@ import {
 // "N things to check" block with one action per card. Once they are done,
 // Home returns to the calm reflection-first state. Nothing else competes
 // with the core loop — no analytics, no banners.
+//
+// The due queue comes from lib/realityChecks.ts rather than a plain date scan,
+// because a date is not a question. It also surfaces the two items a date-only
+// queue misses entirely: a prediction whose window closed with no outcome (a
+// hole in the calibration denominator), and a falsifier that was written but
+// never checked — the most precise question Reflect ever produces.
 
 function daysAgoLabel(iso: string | null, nowMs: number | null): string {
   if (!iso) return "Scheduled";
@@ -22,6 +29,13 @@ function daysAgoLabel(iso: string | null, nowMs: number | null): string {
   if (days <= 0) return "Today";
   if (days === 1) return "1 day overdue";
   return `${days} days overdue`;
+}
+
+/** Overdue label for a reality check that may be due today or in the future. */
+function realityDueLabel(check: RealityCheck, nowMs: number | null): string {
+  if (check.kind === "follow_up") return daysAgoLabel(check.dueAt, nowMs);
+  if (check.daysOpen <= 0) return "Due today";
+  return check.daysOpen === 1 ? "1 day overdue" : `${check.daysOpen} days overdue`;
 }
 
 export default function HomeView({ entries, onNew, onSelect, onRealityCheck }: {
@@ -38,11 +52,12 @@ export default function HomeView({ entries, onNew, onSelect, onRealityCheck }: {
 
   // Due queue = things reality can answer NOW. This is the whole point of the
   // product, so it outranks everything else on this screen.
-  const due = dueFollowUps(entries);
+  const dueChecks = realityCheckQueue(entries, undefined, 3);
+  const due = dueChecks.map((c) => ({ entry: entries.find((e) => e.id === c.entryId)!, check: c }));
   // Beyond the dated queue: reflections still sitting open with no check-in
   // (or an "unclear" verdict) — surfaced only when nothing dated is due.
   const openLoose = resurfacingQueue(entries)
-    .filter(({ entry }) => !due.some((d) => d.id === entry.id))
+    .filter(({ entry }) => !due.some((d) => d.entry.id === entry.id))
     .slice(0, 3);
 
   const inProgress = entries
@@ -66,33 +81,28 @@ export default function HomeView({ entries, onNew, onSelect, onRealityCheck }: {
             the learning happens — usually under a minute each.
           </p>
           <ul className="mt-4 flex flex-col gap-3">
-            {due.map((entry) => {
-              const trace = entry.summary?.trace;
-              return (
-                <li key={entry.id} className="rounded-2xl border-2 border-amber-500/40 bg-amber-500/5 p-4">
+            {due.map(({ entry, check }) => (
+              <li key={check.id} className="rounded-2xl border-2 border-amber-500/40 bg-amber-500/5 p-4">
+                <div className="flex items-baseline justify-between gap-3">
                   <p className="text-[11px] font-medium uppercase tracking-wide text-amber-700">
-                    {daysAgoLabel(trace?.followUpAt ?? null, nowMs)}
+                    {REALITY_CHECK_LABEL[check.kind]} · {realityDueLabel(check, nowMs)}
                   </p>
-                  <p className="mt-1.5 text-sm leading-relaxed">
-                    <span className="font-medium">Situation:</span> {trace?.event || entry.title}
-                  </p>
-                  {(trace?.assumptions?.[0] || trace?.predictedOutcome) && (
-                    <p className="mt-1 text-sm italic leading-relaxed text-foreground/80">
-                      {trace?.predictedOutcome
-                        ? <>Predicted: “{trace.predictedOutcome}”</>
-                        : <>Assumed: “{trace?.assumptions?.[0]}”</>}
-                    </p>
+                  {check.blocksCalibration && (
+                    <span className="text-[10px] uppercase tracking-wide text-amber-700">affects your calibration</span>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => onRealityCheck(entry.id)}
-                    className="mt-3 w-full rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 sm:w-auto"
-                  >
-                    Check what happened →
-                  </button>
-                </li>
-              );
-            })}
+                </div>
+                <p className="mt-1.5 text-sm font-medium leading-relaxed">{check.question}</p>
+                <p className="mt-1 text-sm italic leading-relaxed text-foreground/80">“{check.committed}”</p>
+                <p className="mt-1 text-[11px] leading-relaxed text-muted">{check.reason}</p>
+                <button
+                  type="button"
+                  onClick={() => onRealityCheck(entry.id)}
+                  className="mt-3 w-full rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 sm:w-auto"
+                >
+                  {check.kind === "falsifier" ? "Check this →" : "Check what happened →"}
+                </button>
+              </li>
+            ))}
           </ul>
         </section>
       )}

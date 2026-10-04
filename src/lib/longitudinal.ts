@@ -229,8 +229,17 @@ export interface Calibration {
   unsupported: number;
   partial: number;
   unclear: number;
-  accuracy: number | null; // unsupported = miscalibrated assumption — lower is better insight?
-  calibrationScore: number | null; // 0..100 — higher = more predictions matched reality
+  /** % of reviewed readings that held up (supported ÷ reviewed). Higher = more
+   *  readings survived contact with reality. */
+  accuracy: number | null;
+  /** 0..100 — how often a reviewed reading did NOT fully hold
+   *  (unsupported + half-credit for partial, ÷ reviewed). This is the share of
+   *  readings that were challenged, NOT a quality score: higher means more
+   *  readings were tested and pushed back on, which is the point of the loop.
+   *  Never present it where a higher number looks like "better judgement" —
+   *  it is the count of useful friction, renamed from the old, misleadingly
+   *  "calibrationScore" (which read as higher=better while rewarding failure). */
+  challengeRate: number | null;
 }
 
 export function calibrationFor(entries: Entry[]): Calibration {
@@ -245,11 +254,13 @@ export function calibrationFor(entries: Entry[]): Calibration {
     else if (v === "unclear") unclear++;
   }
   const denom = totalReviewed || 0;
-  // Calibration: unsupported assumptions discovered = learning; but accuracy = supported rate
+  // accuracy = supported rate. How often the reading survived reality.
   const accuracy = denom ? Math.round((supported / denom) * 100) : null;
-  // calibrationScore: weighted — unsupported + partial show insight growth
-  const calibrationScore = denom ? Math.round(((unsupported + partial * 0.5) / denom) * 100) : null;
-  return { totalReviewed, supported, unsupported, partial, unclear, accuracy, calibrationScore };
+  // challengeRate = share of readings that were pushed back on (fully or
+  // partly). This is the friction that produces learning, NOT a skill score:
+  // it is deliberately NOT framed as "higher is better judgement" anywhere.
+  const challengeRate = denom ? Math.round(((unsupported + partial * 0.5) / denom) * 100) : null;
+  return { totalReviewed, supported, unsupported, partial, unclear, accuracy, challengeRate };
 }
 
 /** One reviewed reading: the predicted-outcome text shown next to it is
@@ -543,37 +554,61 @@ export function actionFollowThrough(entries: Entry[]): ActionFollowThrough {
 }
 
 // ── does reflection improve later decisions? ───────────────────────────
-// Split reviewed reflections chronologically; if the unsupported-assumption
-// rate drops in the second half, the loop is working (predictions track
-// reality better over time).
+// Split reviewed reflections chronologically and compare the
+// unsupported-assumption rate across halves.
+//
+// HONESTY CONTRACT (deliberate, and deliberately stricter than it used to be):
+// this used to fire at n=4 and report "reflection is tracking reality better
+// over time" — a causal claim about the user, drawn from an observational
+// before/after split of four data points. Three fixes:
+//   1. the floor is raised to 8 reviewed reflections, and
+//   2. a difference of one or two reflections cannot count as a trend, and
+//   3. the wording is observational throughout. Nothing here can attribute a
+//      change to the practice; harder weeks look identical to learning.
+export const IMPROVEMENT_FLOOR = 8;
+
 export function decisionImprovement(entries: Entry[]): {
   n: number;
   before: number | null;
   after: number | null;
   improved: boolean;
+  /** True when the gap is too small, or n too low, to read as a trend. */
+  inconclusive: boolean;
   note: string;
 } {
   const withReview = entries.filter((e) => e.summary && e.longitudinalReview?.assumptionVerdict);
-  if (withReview.length < 4) {
-    return { n: withReview.length, before: null, after: null, improved: false, note: "Need 4+ reviewed reflections to compare before/after calibration." };
+  if (withReview.length < IMPROVEMENT_FLOOR) {
+    return {
+      n: withReview.length, before: null, after: null, improved: false, inconclusive: true,
+      note: `Comparing earlier and later readings needs ${IMPROVEMENT_FLOOR} reviewed reflections — ${withReview.length} so far.`,
+    };
   }
   const sorted = withReview.slice().sort((a, b) => (parseDate(a.createdAt) || 0) - (parseDate(b.createdAt) || 0));
   const half = Math.ceil(sorted.length / 2);
+  const earlier = sorted.slice(0, half);
+  const later = sorted.slice(half);
   const unsupportedRate = (list: Entry[]) => {
     const u = list.filter((e) => e.longitudinalReview!.assumptionVerdict === "unsupported").length;
     return list.length ? Math.round((u / list.length) * 100) : null;
   };
-  const before = unsupportedRate(sorted.slice(0, half));
-  const after = unsupportedRate(sorted.slice(half));
-  const improved = before !== null && after !== null && after < before;
+  const before = unsupportedRate(earlier);
+  const after = unsupportedRate(later);
+  const rawImproved = before !== null && after !== null && after < before;
+  // A single review moving between halves shifts the rate by ~12–25 points on
+  // its own; anything smaller than that is noise, not movement.
+  const meaningful = rawImproved && before - after >= 15;
+  const inconclusive = !meaningful && Math.abs((before ?? 0) - (after ?? 0)) < 15;
   return {
     n: sorted.length,
     before,
     after,
-    improved,
-    note: improved
-      ? `Unsupported assumptions dropped from ${before}% → ${after}% — reflection is tracking reality better over time.`
-      : `Unsupported-rate ${before}% → ${after}% — no clear improvement yet.`,
+    improved: meaningful,
+    inconclusive,
+    note: meaningful
+      ? `Readings marked unsupported fell from ${before}% in earlier entries to ${after}% in later ones. That is a shift worth watching — it is not proof the practice caused it, and an easier stretch of weeks would look the same.`
+      : inconclusive
+        ? `Unsupported readings: ${before}% earlier, ${after}% later — too close to call at ${sorted.length} reviews.`
+        : `Unsupported readings: ${before}% earlier, ${after}% later — no downward movement yet.`,
   };
 }
 
@@ -600,10 +635,13 @@ export function summaryInsights(entries: Entry[], corrections: Correction[] = []
   }
   const cal = calibrationFor(entries);
   if (cal.totalReviewed >= 1) {
+    // Deliberately does NOT show a single "score": the challenged share and the
+    // held share point in opposite directions, and collapsing them into one
+    // number is what made the old "insight score" readable as a grade.
     out.push({
       kind: "calibration", key: "calibration",
       title: `${cal.supported} supported / ${cal.unsupported} unsupported predictions`,
-      detail: `Insight score ${cal.calibrationScore}% — unsupported readings are where the model learned.`,
+      detail: `${cal.accuracy}% of reviewed readings held up; ${cal.challengeRate}% were pushed back on — that is where the useful correction happens.`,
       entryIds: entries.filter((e) => e.longitudinalReview?.assumptionVerdict).map((e) => e.id),
     });
   }
@@ -625,12 +663,12 @@ export function longitudinalSummary(entries: Entry[], corrections: Correction[] 
   const actions = actionFollowThrough(entries);
   const parts: string[] = [];
   parts.push(`${total} reflection${total === 1 ? "" : "s"} · ${cal.totalReviewed} reviewed.`);
-  if (cal.totalReviewed > 0) parts.push(`Calibration: ${cal.unsupported} unsupported / ${cal.supported} supported${cal.calibrationScore !== null ? ` · insight score ${cal.calibrationScore}%` : ""}.`);
+  if (cal.totalReviewed > 0) parts.push(`Calibration: ${cal.unsupported} unsupported / ${cal.supported} supported${cal.accuracy !== null ? ` · ${cal.accuracy}% held up` : ""}.`);
   if (recurring.length) parts.push(`Recurring assumption: “${recurring[0].representative.slice(0, 60)}” ×${recurring[0].count}.`);
   if (patterns.length) parts.push(`Common pattern: ${patterns[0].label} ×${patterns[0].count}.`);
   if (contras.length) parts.push(`${contras.length} possible contradiction${contras.length === 1 ? "" : "s"} detected.`);
   if (unresolved.length) parts.push(`${unresolved.length} unresolved follow-up${unresolved.length === 1 ? "" : "s"} due.`);
-  if (improvement.improved) parts.push(`Calibration improving over time (unsupported ${improvement.before}% → ${improvement.after}%).`);
+  if (improvement.improved) parts.push(improvement.note);
   if (actions.actionLoggedPct != null && actions.actionLoggedPct < 50) parts.push(`Only ${actions.actionLoggedPct}% of reviewed reflections logged an action — tracking actions closes the loop.`);
   return parts.join(" ");
 }
@@ -655,7 +693,7 @@ export function pulseSafeSummary(entries: Entry[], corrections: Correction[] = [
   if (patterns) parts.push(`${patterns} common pattern${patterns === 1 ? "" : "s"}.`);
   if (contras) parts.push(`${contras} possible contradiction${contras === 1 ? "" : "s"} detected.`);
   if (unresolved) parts.push(`${unresolved} unresolved follow-up${unresolved === 1 ? "" : "s"} due.`);
-  if (improvement.improved) parts.push("Calibration improving over time.");
+  if (improvement.improved) parts.push("Readings marked unsupported are lower in later entries (counts only).");
   if (actions.actionLoggedPct != null && actions.actionLoggedPct < 50) parts.push(`Only ${actions.actionLoggedPct}% of reviewed reflections logged an action.`);
   return parts.join(" ");
 }
