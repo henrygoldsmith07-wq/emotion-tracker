@@ -6,7 +6,8 @@ import { startQuick } from "./helpers";
 // deleted rows because removals were never written to the store. This spec
 // was disabled during the localStorage → IndexedDB move; it is re-enabled
 // against the current entry-form flow because untested deletion semantics is
-// exactly where data-loss bugs hide.
+// exactly where data-loss bugs hide. Store state is polled rather than slept
+// on, so the test stays deterministic and well inside the per-test timeout.
 
 async function readEntries(page: import("@playwright/test").Page): Promise<Record<string, unknown>[]> {
   return page.evaluate(
@@ -39,9 +40,11 @@ test.describe("IndexedDB persistence", () => {
     await page.getByRole("button", { name: "Next →" }).click();
     await page.getByRole("button", { name: "Skip prediction" }).click();
     await expect(page.getByTestId("reflection-complete")).toBeVisible();
-    await page.waitForTimeout(600); // let the debounced IndexedDB write land
 
-    // Reload — the entry survives in IndexedDB.
+    // The write lands in IndexedDB (polled, not slept on).
+    await expect.poll(async () => (await readEntries(page)).length, { timeout: 10_000 }).toBe(1);
+
+    // Reload — the entry survives.
     await page.reload();
     await expect.poll(async () => (await readEntries(page)).length, { timeout: 10_000 }).toBe(1);
 
@@ -51,7 +54,9 @@ test.describe("IndexedDB persistence", () => {
     page.once("dialog", (d) => d.accept());
     await page.getByRole("button", { name: /Delete E2E persistence check situation/ }).click();
     await expect(page.getByText("E2E persistence check situation")).toHaveCount(0);
-    await page.waitForTimeout(600);
+
+    // The removal is written before the reload (polled, not slept on).
+    await expect.poll(async () => (await readEntries(page)).length, { timeout: 10_000 }).toBe(0);
 
     // Reload — it MUST remain deleted (the bug: rows resurrected).
     await page.reload();
@@ -61,7 +66,7 @@ test.describe("IndexedDB persistence", () => {
     await expect(page.getByText("This will get deleted.")).toHaveCount(0);
   });
 
-  test("undo restores a deleted reflection across the session", async ({ page }) => {
+  test("undo restores a deleted reflection and the restore persists", async ({ page }) => {
     await page.goto("/");
     await page.evaluate(() => localStorage.clear());
     await startQuick(page, "Undo restores this one");
@@ -71,7 +76,7 @@ test.describe("IndexedDB persistence", () => {
     await page.getByRole("button", { name: "Next →" }).click();
     await page.getByRole("button", { name: "Skip prediction" }).click();
     await expect(page.getByTestId("reflection-complete")).toBeVisible();
-    await page.waitForTimeout(600);
+    await expect.poll(async () => (await readEntries(page)).length, { timeout: 10_000 }).toBe(1);
 
     await page.getByTestId("nav-history").click();
     page.once("dialog", (d) => d.accept());
@@ -79,8 +84,12 @@ test.describe("IndexedDB persistence", () => {
     await expect(page.getByText("Reflection deleted.")).toBeVisible();
     await page.getByRole("button", { name: "Undo" }).click();
     await expect(page.getByText("Undo restores this one")).toBeVisible();
-    await page.waitForTimeout(600);
+
+    // The restore is written too — undo must survive a reload.
+    await expect.poll(async () => (await readEntries(page)).length, { timeout: 10_000 }).toBe(1);
     await page.reload();
     await expect.poll(async () => (await readEntries(page)).length, { timeout: 10_000 }).toBe(1);
+    await page.getByTestId("nav-history").click();
+    await expect(page.getByText("Undo restores this one")).toBeVisible();
   });
 });
