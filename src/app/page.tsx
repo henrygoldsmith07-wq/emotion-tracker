@@ -59,6 +59,8 @@ export default function Home() {
   const [localOnly, setLocalOnly] = useLocalStorage<boolean>(LOCAL_ONLY_KEY, false);
   const [screen, setScreen] = useState<Screen>({ kind: "view", view: "reflect" });
   const [newMode, setNewMode] = useState<ReflectionMode>("full");
+  /** Prefill for a new reflection — a learning's takeaway seeds the loop. */
+  const [newSeed, setNewSeed] = useState("");
   const [toast, setToast] = useState<ToastState | null>(null);
 
   const { startEntry, appendMessage, completeEntry, updateFollowUp, savePrediction, resolvePrediction, updateLongitudinalReview, continueByHand, updateContext, deleteEntry } = useEntries(entries, setEntries);
@@ -87,8 +89,9 @@ export default function Home() {
     setScreen({ kind: "view", view: next });
   }
 
-  function handleNew(mode: ReflectionMode = "full"): void {
+  function handleNew(mode: ReflectionMode = "full", seed?: string): void {
     setNewMode(mode);
+    setNewSeed(seed ?? "");
     setScreen({ kind: "new" });
   }
 
@@ -329,7 +332,7 @@ export default function Home() {
           <ReflectionSession key={selectedEntry.id} entry={selectedEntry} entries={entries} corrections={corrections} apiKey={apiKey} onContinueByHand={continueByHand} onAppendMessage={appendMessage} onCompleteEntry={handleCompleteEntry} onUpdateFollowUp={handleUpdateFollowUp} onSavePrediction={handleSavePrediction} calibrationFeedbackDisabled={calibrationFeedbackDisabled} onOpenRealityCheck={handleRealityCheck} onDismissPattern={handleDismissBias} onError={(message) => setToast({ message })} />
           )
         ) : screen.kind === "new" ? (
-          <NewEntryForm initialMode={newMode} allowOffline handwrittenTotal={handwrittenCount(entries)} forceLocal={localOnly} onSubmit={handleStart} />
+          <NewEntryForm key={newSeed} initialMode={newMode} initialSituation={newSeed} allowOffline handwrittenTotal={handwrittenCount(entries)} forceLocal={localOnly} onSubmit={handleStart} />
         ) : screen.kind === "view" && screen.view === "history" ? (
           <HistoryView entries={entries} selectedId={null} onSelect={handleSelect} onDelete={handleDelete} onNew={handleNew} onRealityCheck={handleRealityCheck} />
         ) : screen.kind === "view" && screen.view === "check" ? (
@@ -355,6 +358,7 @@ export default function Home() {
             onSelect={handleSelect}
             onDismissInsight={handleDismissInsight}
             onDismissPattern={handleDismissCorrection}
+            onUseTakeaway={(insight) => handleNew("quick", insight.takeaway ?? undefined)}
             onNew={() => handleNew("quick")}
           />
         ) : screen.kind === "view" && screen.view === "settings" ? (

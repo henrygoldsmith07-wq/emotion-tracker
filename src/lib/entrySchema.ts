@@ -256,6 +256,10 @@ export function sanitizeReview(raw: unknown, createdAt: string): LongitudinalRev
         : null,
     predictionRating: validatePredictionRating(lr.predictionRating as PredictionRating) ? ((lr.predictionRating ?? null) as PredictionRating | null) : null,
     nextTimePrediction: typeof lr.nextTimePrediction === "string" && lr.nextTimePrediction.trim() ? lr.nextTimePrediction.slice(0, MAX_MESSAGE_CHARS) : null,
+    durationMs:
+      typeof lr.durationMs === "number" && Number.isFinite(lr.durationMs) && lr.durationMs >= 0 && lr.durationMs <= 2 * 60 * 60 * 1000
+        ? Math.floor(lr.durationMs)
+        : null,
   };
   return (
     clean.actualActionTaken ||

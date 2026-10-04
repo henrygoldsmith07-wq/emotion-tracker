@@ -31,8 +31,8 @@ const MODES = (["quick", "full"] as const).map((value) => ({
   detail: MODE_DESCRIPTIONS[value].detail,
 }));
 
-export default function NewEntryForm({ onSubmit, initialMode = "quick", allowOffline = false, handwrittenTotal = HANDWRITTEN_THRESHOLD, forceLocal = false }: Props & { allowOffline?: boolean }) {
-  const [situation, setSituation] = useState("");
+export default function NewEntryForm({ onSubmit, initialMode = "quick", initialSituation = "", allowOffline = false, handwrittenTotal = HANDWRITTEN_THRESHOLD, forceLocal = false }: Props & { allowOffline?: boolean; initialSituation?: string }) {
+  const [situation, setSituation] = useState(initialSituation);
   const [mode, setMode] = useState<ReflectionMode>(initialMode);
   const aiLocked = handwrittenTotal < HANDWRITTEN_THRESHOLD;
   const handWrittenOnly = aiLocked || forceLocal;

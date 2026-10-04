@@ -33,7 +33,10 @@ export { MIN_EVIDENCE_FOR_ANY_CLAIM, MIN_EVIDENCE_FOR_STRONG_CLAIM, MAX_SYNTHESI
 
 /** What the per-category builders produce; the synthesis attaches the tier
  *  (derived from checked cases) and the evidence-grounded takeaway. */
-export type LearningInsightDraft = Omit<LearningInsight, "tier" | "takeaway">;
+export type LearningInsightDraft = Omit<LearningInsight, "tier" | "takeaway" | "groupTexts"> & {
+  /** Populated by group-based builders; others leave it out. */
+  groupTexts?: string[];
+};
 
 export type InsightCategory =
   | "assumption-contradicted"
@@ -78,6 +81,9 @@ export interface LearningInsight {
   caveat: string | null;
   /** One small practical takeaway, only where evidence supports one. */
   takeaway: string | null;
+  /** The user's own wording of the grouped cases, for "why was this grouped"
+   *  inspection. Empty for insights that do not group. */
+  groupTexts: string[];
 }
 
 interface Reviewed {
@@ -141,6 +147,7 @@ function assumptionContradictionInsight(items: Reviewed[], entries: readonly Ent
     .map((g) => ({
       representative: g.representative,
       memberIds: [...new Set(g.members.map((m) => m.entryId))],
+      memberTexts: g.members.map((m) => m.assumption.trim()).filter(Boolean),
       contradictedCount: g.members.filter((m) => contradicted.some((r) => r.entry.id === m.entryId)).length,
     }))
     .filter((g) => g.contradictedCount >= MIN_EVIDENCE_FOR_ANY_CLAIM)
@@ -161,6 +168,7 @@ function assumptionContradictionInsight(items: Reviewed[], entries: readonly Ent
     weakEvidence: n < MIN_EVIDENCE_FOR_STRONG_CLAIM,
     cases,
     entryIds: worst.memberIds,
+    groupTexts: worst.memberTexts,
     caveat: weaknessCaveat(n),
   };
 }
@@ -294,6 +302,7 @@ function recurringContextInsight(entries: readonly Entry[]): LearningInsightDraf
       .map((g) => ({
         representative: g.representative,
         entryIds: g.members.map((m) => m.entryId),
+        memberTexts: g.members.map((m) => m.assumption.trim()).filter(Boolean),
         inTopic: g.members.filter((m) => topicSet.has(m.entryId)).length,
       }))
       .filter((g) => g.inTopic >= MIN_EVIDENCE_FOR_ANY_CLAIM)
@@ -310,6 +319,7 @@ function recurringContextInsight(entries: readonly Entry[]): LearningInsightDraf
       weakEvidence: n < MIN_EVIDENCE_FOR_STRONG_CLAIM,
       cases: groupCases(entries, ids),
       entryIds: ids,
+      groupTexts: recurring.memberTexts,
       caveat: "Repetition is not proof — it may reflect what you tend to write about here, not what is true.",
     };
   }
@@ -483,6 +493,7 @@ function evidenceShiftInsight(entries: readonly Entry[]): LearningInsightDraft |
       weakEvidence: n < MIN_EVIDENCE_FOR_STRONG_CLAIM,
       cases: groupCases(entries, ids),
       entryIds: ids,
+      groupTexts: group.members.map((m) => m.assumption.trim()).filter(Boolean),
       caveat: weaknessCaveat(n),
     };
   }
@@ -599,6 +610,7 @@ function finalize(draft: LearningInsightDraft): LearningInsight {
     headline: draft.category === "open-questions" ? draft.headline : tierFraming(checked, draft.headline),
     tier,
     takeaway: takeawayFor(draft),
+    groupTexts: draft.groupTexts ?? [],
   };
 }
 

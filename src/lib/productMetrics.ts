@@ -39,6 +39,8 @@ export interface ProductMetrics {
   /** Median wall-clock seconds for a completed Quick reflection, when the
    *  session was continuous (durationMs recorded). */
   quickMedianSeconds: number | null;
+  /** Median wall-clock seconds for a completed Reality Check session. */
+  realityCheckMedianSeconds: number | null;
   /** Locked predictions later resolved. */
   predictionsLocked: number;
   predictionsResolved: number;
@@ -101,6 +103,11 @@ export function computeProductMetrics(
     .filter((ms): ms is number => typeof ms === "number" && Number.isFinite(ms))
     .map((ms) => ms / 1000);
 
+  const checkDurations = closedLoops
+    .map((e) => e.longitudinalReview?.durationMs)
+    .filter((ms): ms is number => typeof ms === "number" && Number.isFinite(ms))
+    .map((ms) => ms / 1000);
+
   const locked = entries.filter((e) => e.prediction && !e.prediction.withdrawnAt);
   const resolved = locked.filter((e) => e.prediction!.outcome != null);
 
@@ -124,6 +131,7 @@ export function computeProductMetrics(
     fullCompleted: full.length,
     fullCompletionRate: rate(full.length, fullStarted),
     quickMedianSeconds: median(quickDurations),
+    realityCheckMedianSeconds: median(checkDurations),
     predictionsLocked: locked.length,
     predictionsResolved: resolved.length,
     predictionResolutionRate: rate(resolved.length, locked.length),

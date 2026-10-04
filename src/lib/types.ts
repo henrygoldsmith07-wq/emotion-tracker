@@ -160,6 +160,9 @@ export interface LongitudinalReview {
   predictionRating?: PredictionRating | null;
   // What I would predict next time (optional; absent on legacy reviews).
   nextTimePrediction?: string | null;
+  /** Wall-clock ms for the Reality Check session (absent on legacy reviews).
+   *  Product friction measurement only — never engagement scoring. */
+  durationMs?: number | null;
 }
 
 // A concrete, observable check that could prove an assumption wrong —

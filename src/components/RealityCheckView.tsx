@@ -120,6 +120,9 @@ export default function RealityCheckView({
   const [remember, setRemember] = useState(entry.longitudinalReview?.calibrationNote ?? "");
   const [submitted, setSubmitted] = useState(false);
   const [nextCheckDate, setNextCheckDate] = useState("");
+  // Session timing for friction measurement (how long a Reality Check takes).
+  // Local only — never engagement scoring, capped like the entry duration.
+  const [openedAt] = useState(() => Date.now());
 
   // Historical comparison — surfaced only when backed by enough evidence.
   // Three or more prior checked assumptions of the same shape, never a bare
@@ -132,12 +135,17 @@ export default function RealityCheckView({
   function submit(): void {
     if (!verdict || !canSubmit) return;
     const rating = predictionCheck ? RATING_FOR_CHECK[predictionCheck] : null;
+    const elapsed = Date.now() - openedAt;
     onSaveReview(entry.id, {
       actualOutcome: actualOutcome.trim() || null,
       actualActionTaken: actualAction.trim() || null,
       assumptionVerdict: verdict,
       calibrationNote: remember.trim() || null,
       predictionRating: rating,
+      // Friction measurement only: sessions longer than two hours are dropped
+      // rather than counted (left open ≠ slow to complete), same rule as the
+      // reflection duration.
+      durationMs: elapsed >= 0 && elapsed <= 2 * 60 * 60 * 1000 ? elapsed : null,
     });
     // Resolve the frozen forecast exactly once — write-once, and only inside
     // its own evaluation window (guarded upstream and again here).
