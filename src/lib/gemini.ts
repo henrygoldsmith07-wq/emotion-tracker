@@ -1,5 +1,5 @@
 import type { Entry, Message, ReflectionMode, ReflectionSummary } from "./types";
-import { validateSummary } from "./validation";
+import { NO_PREDICTION_CAPTURED, validateSummary } from "./validation";
 import { diverseQuestionHint, personalAdaptationHint } from "./promptDiversity";
 import { correctionPromptHint, violatesCorrection } from "./corrections";
 import { detectAdversarial } from "./adversarial";
@@ -335,8 +335,12 @@ function finalizeSummary(raw: ReflectionSummary, opts?: { corrections?: Correcti
   if (summary.trace) {
     const t = summary.trace as unknown as Record<string, unknown>;
     if (typeof t.predictedOutcome !== "string" || !String(t.predictedOutcome).trim()) {
-      summary.trace.predictedOutcome =
-        "No specific prediction was captured — compare your intended outcome vs what actually happened at follow-up.";
+      // Deliberately the shared NO_PREDICTION_CAPTURED sentinel, not an
+      // ad-hoc sentence. It keeps `validateTrace`'s required-field check
+      // honest (the backfill no longer masquerades as a real prediction to
+      // the "is it vague?" test — they now recognise each other), and the UI
+      // renders it as "nothing captured" rather than as a prediction.
+      summary.trace.predictedOutcome = NO_PREDICTION_CAPTURED;
     }
     if (summary.trace.followUpAt === undefined) summary.trace.followUpAt = null;
     if (summary.trace.followUpNote === undefined) summary.trace.followUpNote = null;

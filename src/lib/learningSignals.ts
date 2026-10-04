@@ -18,6 +18,7 @@
 // useful than a confident bar chart.
 
 import type { Entry } from "./types";
+import { isInformative } from "./predictionScoring";
 
 /** Below this many independent instances, nothing is claimed. */
 export const MIN_INSTANCES_FOR_CLAIM = 3;
@@ -33,8 +34,12 @@ export interface AwaitingOutcome {
   entryId: string;
   statement: string;
   windowEndsAt: string | null;
-  /** Days past the window with no outcome recorded. */
+  /** Days past the window with no outcome recorded. 0 when not yet due. */
   daysOverdue: number;
+  /** Has the window actually closed? Distinguishes "overdue" from "due <date>". */
+  matured: boolean;
+  /** The commitment could not have discriminated between outcomes either way. */
+  uninformative: boolean;
 }
 
 function hasReview(entry: Entry): boolean {
@@ -78,17 +83,26 @@ export function predictionsAwaitingOutcome(entries: readonly Entry[], now = new 
     const review = entry.longitudinalReview;
     if (review?.predictionRating && review.predictionRating !== "not_testable") continue;
     const window = record.windowEndsAt ? new Date(record.windowEndsAt) : null;
-    const daysOverdue = window && !Number.isNaN(window.getTime())
-      ? Math.floor((today - startOfDay(window)) / 86_400_000)
+    const validWindow = window && !Number.isNaN(window.getTime());
+    const daysOverdue = validWindow
+      ? Math.floor((today - startOfDay(window!)) / 86_400_000)
       : 0;
     out.push({
       entryId: entry.id,
       statement: record.statement,
       windowEndsAt: record.windowEndsAt,
       daysOverdue: Math.max(0, daysOverdue),
+      matured: Boolean(validWindow) && daysOverdue >= 0,
+      uninformative: !isInformative(record),
     });
   }
-  return out.sort((a, b) => b.daysOverdue - a.daysOverdue);
+  // Most-overdue first, then still-to-come, then by entry id for stability.
+  return out.sort(
+    (a, b) =>
+      Number(b.matured) - Number(a.matured) ||
+      b.daysOverdue - a.daysOverdue ||
+      a.entryId.localeCompare(b.entryId),
+  );
 }
 
 export interface ConfidenceReality {
@@ -120,6 +134,10 @@ export function confidenceVsReality(entries: readonly Entry[]): ConfidenceRealit
     const record = entry.prediction;
     if (!record || record.withdrawnAt) continue;
     if (record.outcome === null || typeof record.confidence !== "number") continue;
+    // Same exclusion as Brier (lib/predictionScoring.ts v2): a commitment that
+    // could not discriminate either way would flatter this gap just as it
+    // would flatter the Brier score.
+    if (!isInformative(record)) continue;
     said.push(record.confidence);
     reality.push(outcomeValue(record.outcome));
   }

@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { PredictionDirection, PredictionRecord, ReflectionSummary } from "@/lib/types";
 import { confidenceLanguage } from "@/lib/confidence";
 import { vaguePredictionReason } from "@/lib/validation";
+import { assessPrediction } from "@/lib/falsifiability";
 import { predictionFeedback } from "@/lib/predictionCalibration";
 import { isFuturePredictionWindow, predictionWindowMatured } from "@/lib/predictionPolicy";
 import { dateAfterDays } from "@/lib/followUp";
@@ -66,6 +67,18 @@ export default function PredictionCard({
   if (!predictedOutcome && !prediction) return null;
 
   const vague = !prediction && vaguePredictionReason(predictedOutcome ?? "");
+  // Full falsifiability check (unfalsifiable / self-determined / unbounded),
+  // run against whatever will actually be locked — and kept visible AFTER the
+  // lock, because the honest disclosure matters most once the commitment is
+  // frozen. Pre-lock we surface even advisory notes; post-lock only the
+  // structural ones (the ones that actually affect scoring).
+  const lockedStatement = prediction?.statement ?? predictedOutcome ?? "";
+  const assessment = assessPrediction(lockedStatement);
+  const showFalsifiability = prediction
+    ? assessment.uninformative
+    : assessment.issues.length > 0;
+  const targetAssessment = assessPrediction(prediction ? prediction.targetOutcome ?? "" : draftTargetOutcome ?? "");
+  const showTargetNote = targetAssessment.uninformative;
 
   return (
     <section
@@ -85,9 +98,24 @@ export default function PredictionCard({
 
       <p className="mt-1 text-sm font-medium leading-relaxed">{prediction?.statement ?? predictedOutcome}</p>
 
-      {vague && (
+      {(vague || showFalsifiability) && (
+        <div className="mt-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-800">
+          {vague && <p>Heads-up: {vague}</p>}
+          {showFalsifiability && (
+            <p className="mt-1 leading-relaxed">
+              {assessment.uninformative
+                ? "As written this can't be scored — "
+                : "Worth tightening — "}
+              {assessment.guidance}
+            </p>
+          )}
+        </div>
+      )}
+
+      {showTargetNote && (
         <p className="mt-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-800">
-          Heads-up: {vague}
+          The &ldquo;counts as landed&rdquo; line is what your probability is scored against —{" "}
+          {targetAssessment.guidance}
         </p>
       )}
 

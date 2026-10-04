@@ -132,14 +132,15 @@ export function runLongitudinalBenchmark(): LongitudinalCheck[] {
   const patterns = detectRecurringPatterns(recurring);
   const contras = detectContradictions(contrad);
 
-  // Planted: 6 reviewed reflections — first 3 unsupported, last 3 supported
-  // (calibration improves after reviews start landing).
-  const reviewed = [0, 1, 2, 3, 4, 5].map((i) =>
+  // Planted: 8 reviewed reflections — first 4 unsupported, last 4 supported
+  // (calibration movement appears after reviews start landing). 8 is the
+  // floor below which decisionImprovement refuses to read a trend.
+  const reviewed = [0, 1, 2, 3, 4, 5, 6, 7].map((i) =>
     benchEntry(
       "d" + i,
       `2026-0${Math.floor(i / 2) + 1}-${String((i % 2) * 10 + 5).padStart(2, "0")}T12:00:00.000Z`,
       {},
-      { actualActionTaken: "asked", actualOutcome: "x", assumptionVerdict: i < 3 ? "unsupported" : "supported", calibrationNote: "n", reviewedAt: `2026-0${Math.floor(i / 2) + 1}-${String((i % 2) * 10 + 6).padStart(2, "0")}T12:00:00.000Z` },
+      { actualActionTaken: "asked", actualOutcome: "x", assumptionVerdict: i < 4 ? "unsupported" : "supported", calibrationNote: "n", reviewedAt: `2026-0${Math.floor(i / 2) + 1}-${String((i % 2) * 10 + 6).padStart(2, "0")}T12:00:00.000Z` },
     ),
   );
   const improvement = decisionImprovement(reviewed);

@@ -2,6 +2,7 @@
 // They enforce the structured pipeline and the hedged-language contract.
 
 import type { BiasFlag, LongitudinalReview, PredictionRecord, PredictionRating, ReflectionSummary, StructuredTrace } from "./types";
+import { separateClaim } from "./factSeparation";
 
 const FORBIDDEN_CERTAINTY_RE = /\b(you have|you are suffering from|diagnosis|you suffer from)\b/i;
 const MIN_CONFIDENCE_THRESHOLD = 0.45;
@@ -52,10 +53,18 @@ export function validateTrace(t: StructuredTrace): string[] {
   if (!t.intendedOutcome || !t.intendedOutcome.trim()) errors.push("trace.intendedOutcome is required");
   if (!t.intendedAction || !t.intendedAction.trim()) errors.push("trace.intendedAction is required");
   if (!t.predictedOutcome || !String(t.predictedOutcome).trim()) errors.push("trace.predictedOutcome is required (what did I think would happen?)");
-  // Check false certainty in observation vs assumption leakage — observations shouldn't contain mind-reading
-  const obsText = Array.isArray(t.observations) ? t.observations.join(" ") : "";
-  if (obsText && /\b(they think|they believe|they want to make me)\b/i.test(obsText)) {
-    errors.push("observations should be factual, not mind-reading; move inferences to assumptions");
+  // Observation vs assumption leakage. This used to be a three-phrase regex
+  // ("they think|they believe|they want to make me"), which caught the rarest
+  // form and missed the dominant one: an inference frame ("she was being
+  // dismissive", "it felt like a test", "they'll definitely pull out"). Those
+  // pass every other gate, get rendered with observation styling, and then get
+  // counted as evidence for the very assumption they were smuggled in to
+  // support. The full detector is in lib/factSeparation.ts.
+  for (const obs of Array.isArray(t.observations) ? t.observations : []) {
+    const sep = separateClaim(obs);
+    if (sep.tier === "inference_risk") {
+      errors.push(`observations should be factual, not mind-reading — “${String(obs).trim().slice(0, 48)}” reads as an interpretation (${sep.markers[0].kind.replace(/_/g, " ")}); ${sep.markers[0].fix}`);
+    }
   }
   return errors;
 }
@@ -132,6 +141,20 @@ export function validateSummary(s: ReflectionSummary): string[] {
         errors.push("overallConfidence ≥ 0.9 requires at least one falsification check (assumptionChecks) — an unfalsifiable reading cannot be strongly supported");
       }
     }
+    // TIGHTENING (was: only enforced at confidence ≥ 0.9). Any reading that
+    // opts into a scored confidence and names an assumption must also name a
+    // way to disprove it. Below 0.9 the claim is weak, but it is still a claim
+    // that self-calibration will later score against a real outcome — and a
+    // reading with no falsifier can never be scored either way, so the
+    // confidence number would be unfalsifiable measurement. Legacy summaries
+    // that never set overallConfidence are untouched.
+    else if (
+      Array.isArray(s.trace?.assumptions) &&
+      s.trace.assumptions.length > 0 &&
+      !(s.trace.assumptionChecks?.length)
+    ) {
+      errors.push("a scored reading (overallConfidence set) that names an assumption must include at least one falsification check — an unfalsifiable reading cannot be calibrated");
+    }
   }
   return errors;
 }
@@ -195,6 +218,28 @@ export function validatePrediction(p: PredictionRecord | null | undefined): stri
 }
 
 /**
+ * The single, shared sentinel for "the reflection captured no prediction".
+ *
+ * This used to be a sentence duplicated in two places — the provider
+ * post-processor wrote it into `trace.predictedOutcome`, and the vagueness
+ * detector matched it with `/^no specific prediction/i`. Two copies of the same
+ * string in two files is exactly how they drift, and they had: the backfill ran
+ * BEFORE validation, so `validateTrace`'s "predictedOutcome is required" error
+ * could never fire, while the fake sentence was rendered in the summary as
+ * though the user had actually predicted something.
+ *
+ * One constant, one matcher. The UI uses `isNoPredictionCaptured` to say
+ * "nothing was captured to test" instead of displaying a non-prediction as one.
+ */
+export const NO_PREDICTION_CAPTURED =
+  "No specific prediction was captured — compare your intended outcome vs what actually happened at follow-up." as const;
+
+/** True when `text` is the no-prediction sentinel (case-insensitive). */
+export function isNoPredictionCaptured(text: string | null | undefined): boolean {
+  return /^no specific prediction/i.test(String(text ?? "").trim());
+}
+
+/**
  * Returns WHY a prediction text is too vague to test, or null when it names
  * something checkable. Deliberately conservative: this guards against the two
  * failure modes that make calibration fake — predictions so vague they can be
@@ -205,7 +250,7 @@ export function validatePrediction(p: PredictionRecord | null | undefined): stri
 export function vaguePredictionReason(text: string): string | null {
   const t = String(text ?? "").trim();
   if (!t) return null; // absence is handled elsewhere; vagueness needs content
-  if (/^no specific prediction/i.test(t)) {
+  if (isNoPredictionCaptured(t)) {
     return "This is a placeholder, not a prediction — it can't be right or wrong later.";
   }
   if (t.length < 12) {
@@ -215,6 +260,40 @@ export function vaguePredictionReason(text: string): string | null {
   // "it'll be fine" is compatible with almost any outcome.
   if (/^(i (think|reckon|bet) )?(it'?ll|it will|it should|things will|everything will|they'?ll|he'?ll|she'?ll|i'?ll) (be |go |work out |end up |turn out )?(fine|ok|okay|good|great|well|bad|badly|terrible|terribly|awful|awfully|better|worse|different)\.?$/i.test(t)) {
     return "This could fit almost any outcome — name who does what, and what you'd see if it went differently.";
+  }
+  return null;
+}
+
+/**
+ * How UNTESTABLE a prediction is, as a severity rather than a yes/no.
+ *
+ * `vaguePredictionReason` is a soft authoring-time warning and deliberately
+ * fires on thin sentences ("too short"). That is the right signal when you are
+ * still writing, but it is the WRONG signal for deciding what enters
+ * calibration math: a user who explicitly locks a 70% probability on a
+ * four-word commitment has made a real commitment, and the short-ness of the
+ * text is not evidence that the score should be discarded.
+ *
+ * So the two are separated:
+ *   "placeholder"    — the literal no-prediction backfill string. Carries no
+ *                      commitment at all; never scorable.
+ *   "unfalsifiable"  — compatible with essentially any outcome ("it'll be
+ *                      fine"). True under every possible world, so it cannot
+ *                      discriminate and would flatter Brier by saying nothing.
+ *   "thin"           — merely terse. An authoring hint only. Still scorable,
+ *                      because the user chose it deliberately.
+ *
+ * Only the first two are structural. See lib/falsifiability.ts.
+ */
+export type VaguenessKind = "placeholder" | "unfalsifiable" | "thin";
+
+export function vaguePredictionKind(text: string): VaguenessKind | null {
+  const t = String(text ?? "").trim();
+  if (!t) return null;
+  if (isNoPredictionCaptured(t)) return "placeholder";
+  if (t.length < 12) return "thin";
+  if (/^(i (think|reckon|bet) )?(it'?ll|it will|it should|things will|everything will|they'?ll|he'?ll|she'?ll|i'?ll) (be |go |work out |end up |turn out )?(fine|ok|okay|good|great|well|bad|badly|terrible|terribly|awful|awfully|better|worse|different)\.?$/i.test(t)) {
+    return "unfalsifiable";
   }
   return null;
 }

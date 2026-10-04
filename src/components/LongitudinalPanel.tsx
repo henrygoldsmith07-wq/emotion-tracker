@@ -17,6 +17,7 @@ import {
   unresolvedEntries,
 } from "@/lib/longitudinal";
 import { allTopics, entryRelationships } from "@/lib/search";
+import { assumptionOutcomePatterns } from "@/lib/patternOutcomes";
 import { getLearnedEmbeddingFn, warmup } from "@/lib/localEmbedder";
 import { setSemanticEmbedder } from "@/lib/semantic";
 
@@ -80,6 +81,10 @@ export default function LongitudinalPanel({
       series: verdictOutcomeSeries(entries),
       weeks: weeklyReviews(entries).slice(-6),
       months: monthlyReviews(entries).slice(-6),
+      // What actually happened to the recurring readings, not just how often
+      // they recur. A pattern seen 5× and supported 5× looks identical to one
+      // seen 5× and unsupported 5× to frequency counting alone.
+      outcomes: assumptionOutcomePatterns(entries),
     }),
     [entries, corrections],
   );
@@ -174,6 +179,32 @@ export default function LongitudinalPanel({
                     </button>
                   )}
                 </details>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Did it hold? — frequency is not the whole story. This pairs the same
+          recurring readings with what actually happened when each was
+          reviewed, which is the part that makes a pattern actionable. */}
+      {analytics.outcomes.length > 0 && (
+        <div className="rounded-xl border border-border bg-card p-4">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Did it hold?</h3>
+          <p className="mt-1 text-[11px] leading-relaxed text-muted">
+            Recurring readings paired with what actually happened once reviewed. Below the sample floor, no percentage is shown.
+          </p>
+          <div className="mt-2 flex flex-col gap-2">
+            {analytics.outcomes.slice(0, 5).map((p) => (
+              <div key={p.key} className="rounded-lg border border-border bg-background px-3 py-2">
+                <p className="text-sm font-medium">“{p.label.slice(0, 80)}”</p>
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {p.unsupported > 0 && <Badge tone="emerald">{p.unsupported} not held</Badge>}
+                  {p.supported > 0 && <Badge tone="sky">{p.supported} held</Badge>}
+                  {p.partial > 0 && <Badge tone="amber">{p.partial} partial</Badge>}
+                  {!p.reportable && <Badge>{p.n} reviewed · not enough to judge</Badge>}
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-muted">{p.note}</p>
               </div>
             ))}
           </div>

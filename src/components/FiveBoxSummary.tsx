@@ -2,6 +2,7 @@
 
 import type { PredictionRecord, StructuredTrace } from "@/lib/types";
 import { isFuturePredictionWindow } from "@/lib/predictionPolicy";
+import { isNoPredictionCaptured } from "@/lib/validation";
 import { isDue } from "./summaryUi";
 
 /**
@@ -94,7 +95,13 @@ export default function FiveBoxSummary({
                 <p className="text-[11px] font-medium uppercase tracking-wide text-accent">
                   What I expected to happen
                 </p>
-                <p className="mt-0.5 text-sm leading-relaxed">{predictedOutcome}</p>
+                {isNoPredictionCaptured(predictedOutcome) ? (
+                  <p className="mt-0.5 text-sm leading-relaxed text-muted">
+                    Nothing was captured here — there is no prediction to test against reality in this reflection.
+                  </p>
+                ) : (
+                  <p className="mt-0.5 text-sm leading-relaxed">{predictedOutcome}</p>
+                )}
               </div>
             )}
           </div>

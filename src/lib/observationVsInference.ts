@@ -1,6 +1,8 @@
 // observationVsInference.ts — strong separation between tiers of evidence.
 // Tiers never render with equal certainty; UI maps each to distinct styling/language.
 
+import { separateClaim } from "./factSeparation";
+
 export type EvidenceTier =
   | "user_stated_fact" // what the user directly reported as fact
   | "direct_observation" // verifiable, camera-checkable observation
@@ -42,10 +44,23 @@ export function tierStyle(tier: EvidenceTier): string {
   }
 }
 
-/** Classify a trace field into its tier automatically. */
-export function classifyTraceField(field: "observations" | "assumptions" | "alternativeInterpretations" | "event" | "predictedOutcome"): EvidenceTier {
+/**
+ * Classify a trace field into its tier automatically.
+ *
+ * `observations` is the interesting case. The field name says "observation",
+ * but the text inside it may actually be an inference in observation clothing
+ * ("she was being dismissive"). We do NOT trust the field name: each observation
+ * is run through the fact-separation detector, and one carrying an inference
+ * marker is DOWNGRADED to `hypothesis` so it can never render with the visual
+ * authority of an observed event. This is the whole point of the module — a
+ * field name is not evidence of a tier.
+ */
+export function classifyTraceField(field: "observations" | "assumptions" | "alternativeInterpretations" | "event" | "predictedOutcome", text?: string): EvidenceTier {
   switch (field) {
-    case "observations": return "direct_observation";
+    case "observations":
+      // A single observation may be judged on its own text.
+      if (typeof text === "string" && separateClaim(text).tier === "inference_risk") return "hypothesis";
+      return "direct_observation";
     case "assumptions": return "hypothesis";
     case "alternativeInterpretations": return "hypothesis";
     case "event": return "user_stated_fact";
@@ -71,9 +86,14 @@ export function tieredTrace(summary: import("./types").ReflectionSummary) {
   const t = summary.trace;
   const out: TieredInterpretation[] = [];
   out.push({ text: t.event, tier: "user_stated_fact", confidence: null, evidenceFor: [], evidenceAgainst: [] });
-  for (const o of t.observations) out.push({ text: o, tier: "direct_observation", confidence: null, evidenceFor: [o], evidenceAgainst: [] });
-  for (const a of t.assumptions) out.push({ text: a, tier: "hypothesis", confidence: null, evidenceFor: [], evidenceAgainst: t.alternativeInterpretations });
-  for (const alt of t.alternativeInterpretations) out.push({ text: alt, tier: "hypothesis", confidence: null, evidenceFor: [], evidenceAgainst: [] });
+  for (const o of t.observations) {
+    const tier = classifyTraceField("observations", o);
+    // A downgraded observation carries no real confidence of its own; 0 is
+    // honest — it was asserted as fact but reads as interpretation.
+    out.push({ text: o, tier, confidence: tier === "hypothesis" ? 0 : null, evidenceFor: tier === "direct_observation" ? [o] : [], evidenceAgainst: [] });
+  }
+  for (const a of t.assumptions) out.push({ text: a, tier: "hypothesis", confidence: 0, evidenceFor: [], evidenceAgainst: t.alternativeInterpretations });
+  for (const alt of t.alternativeInterpretations) out.push({ text: alt, tier: "hypothesis", confidence: 0, evidenceFor: [], evidenceAgainst: [] });
   for (const b of summary.possibleBiases) {
     out.push({ text: b.description, tier: "hypothesis", confidence: b.confidence, evidenceFor: b.evidenceFor, evidenceAgainst: b.evidenceAgainst });
   }
