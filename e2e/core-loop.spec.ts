@@ -299,7 +299,9 @@ test("Learn leads with evidence-backed findings and honest empty states", async 
   await page.getByRole("button", { name: "Learn", exact: true }).click();
   await expect(page.getByTestId("learned-synthesis")).toBeVisible();
   await expect(page.getByText(/Based on \d+ check-in/).first()).toBeVisible();
-  await expect(page.getByText("weak evidence").first()).toBeVisible();
+  // Evidence tiers label tiny samples honestly (product behaviour change:
+  // the old "weak evidence" badge became the tier label).
+  await expect(page.getByText("too little evidence").first()).toBeVisible();
 });
 
 test("Learn keeps research detail behind a disclosure", async ({ page }) => {
@@ -360,11 +362,16 @@ test("Quick reflection survives a reload through IndexedDB", async ({ page }) =>
   await startQuick(page, "Persistence across reload.");
   await page.locator('textarea[aria-label="What might you be assuming?"]').fill("It will vanish.");
   await page.getByRole("button", { name: "Next →" }).click();
+  await expect(page.getByText("Question 3 of 3")).toBeVisible();
   await expect(page.locator('textarea[aria-label="What will you do next?"]')).toBeVisible();
+  // Let the debounced IndexedDB write land before reloading — the entry log
+  // is the resume source, so the reload must see the just-typed answer.
+  await page.waitForTimeout(600);
 
   await page.reload();
   await expect(page.getByTestId("continue-reflection")).toBeVisible();
   await page.getByRole("button", { name: "Continue →" }).click();
   await expect(page.getByTestId("quick-reflection")).toBeVisible();
+  await expect(page.getByText("Question 3 of 3")).toBeVisible();
   await expect(page.locator('textarea[aria-label="What will you do next?"]')).toBeVisible();
 });

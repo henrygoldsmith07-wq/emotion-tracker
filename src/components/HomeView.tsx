@@ -142,14 +142,14 @@ export default function HomeView({ entries, onNew, onSelect, onRealityCheck }: {
           <button
             type="button"
             onClick={() => onNew("quick")}
-            className="rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-accent-hover"
+            className="rounded-xl bg-accent px-5 py-3 text-sm font-medium text-white shadow-sm hover:bg-accent-hover"
           >
             Quick reflection · about a minute
           </button>
           <button
             type="button"
             onClick={() => onNew("full")}
-            className="rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-medium hover:bg-card-hover"
+            className="rounded-xl border border-border bg-card px-4 py-3 text-sm font-medium hover:bg-card-hover"
           >
             Full reflection →
           </button>
