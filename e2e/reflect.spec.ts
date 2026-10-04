@@ -309,40 +309,51 @@ test("create reflection → receive structured output → inspect evidence", asy
   await expect(evidence.getByText(/tentative readings, not diagnoses/i).first()).toBeVisible();
 });
 
-test.fixme("reject/correct interpretation and verify correction later", async ({ page }) => {
-  // TODO: corrections now live in IndexedDB � re-seed via IDB API, not localStorage
-  // Seed a completed entry directly
-  await page.evaluate((summary) => {
-    localStorage.setItem(
-      "reflectEntries",
-      JSON.stringify([
-        {
-          id: "e-dismiss-1",
-          createdAt: new Date().toISOString(),
-          title: "Manager feedback",
-          messages: [{ role: "user", content: "Manager said handover thin" }],
-          status: "complete",
-          summary,
-        },
-      ]),
-    );
-    localStorage.setItem("reflectCorrections", JSON.stringify([]));
-  }, SUMMARY);
+test("reject/correct interpretation and verify correction later", async ({ page }) => {
+  // Corrections live in IndexedDB alongside the entries (moved from
+  // localStorage earlier in the project's history). Seed the entries store
+  // directly and read the corrections store back the same way.
+  await seedEntries(page, [
+    {
+      id: "e-dismiss-1",
+      createdAt: new Date().toISOString(),
+      title: "Manager feedback",
+      messages: [{ role: "user", content: "Manager said handover thin" }],
+      status: "complete",
+      reflectionEngine: "local",
+      summary: SUMMARY,
+    },
+  ]);
   await page.reload();
 
-  // Open the entry via History
+  // Open the entry via History, then its full evidence
   await page.getByRole("button", { name: "History", exact: true }).click();
   await page.getByText("Manager feedback").first().click();
+  await expect(page.getByText("Five boxes — structured trace")).toBeVisible();
+  const evidence = page.locator("details").filter({ hasText: "Evidence & reasoning" });
+  await evidence.locator("summary").click();
   await expect(page.getByText(/Patterns to consider/i)).toBeVisible();
 
   // Reject the interpretation
   await page.getByRole("button", { name: /Stop showing this pattern/i }).first().click();
 
-  // Correction stored locally
-  const corrections = await page.evaluate(() => JSON.parse(localStorage.getItem("reflectCorrections") ?? "[]"));
+  // Correction stored in IndexedDB with rich propagation fields
+  const corrections = await page.evaluate(
+    () =>
+      new Promise<Record<string, unknown>[]>((resolve, reject) => {
+        const open = indexedDB.open("reflect");
+        open.onerror = () => reject(open.error ?? new Error("failed to open database"));
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction("corrections", "readonly");
+          const request = tx.objectStore("corrections").getAll();
+          request.onsuccess = () => { db.close(); resolve(request.result); };
+          request.onerror = () => { db.close(); reject(request.error); };
+        };
+      }),
+  );
   expect(corrections.length).toBeGreaterThan(0);
   expect(String(corrections[0].key)).toContain("catastrophizing");
-  // Rich propagation fields present
   expect(corrections[0].rejectedInterpretation ?? corrections[0].reason).toBeTruthy();
   expect(corrections[0].rejectedAt || corrections[0].timestamp).toBeTruthy();
 
@@ -351,8 +362,12 @@ test.fixme("reject/correct interpretation and verify correction later", async ({
 
   // Correction persists across reloads — rejected pattern must not resurface
   await page.reload();
-  const persisted = await page.evaluate(() => JSON.parse(localStorage.getItem("reflectCorrections") ?? "[]"));
-  expect(persisted.length).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await page.getByText("Manager feedback").first().click();
+  await expect(page.getByText("Five boxes — structured trace")).toBeVisible();
+  const evidence2 = page.locator("details").filter({ hasText: "Evidence & reasoning" });
+  await evidence2.locator("summary").click();
+  await expect(page.getByText(/Patterns to consider/i)).not.toBeVisible({ timeout: 5000 });
 });
 
 test("export/delete privacy controls", async ({ page }) => {
@@ -387,7 +402,7 @@ test("export/delete privacy controls", async ({ page }) => {
   await expect.poll(async () => (await readEntries(page)).length, { timeout: 10_000 }).toBe(0);
 });
 
-test.fixme("AI-provider failure shows error and allows retry", async ({ page }) => {
+test("AI-provider failure shows error and allows retry", async ({ page }) => {
   await seedHandwrittenEntries(page, 3);
   let called = 0;
   await page.route("**/api/reflect", async (route) => {
@@ -404,6 +419,13 @@ test.fixme("AI-provider failure shows error and allows retry", async ({ page }) 
   // First request fails — error surfaces to the user, not silently swallowed
   await expect(page.getByText(/Claude did not return a structured response|Something went wrong/i).first()).toBeVisible({ timeout: 10_000 });
 
-  // The session retries automatically after failure (no duplicate user message)
-  await expect(page.getByText(/Try again/i)).toBeVisible({ timeout: 10_000 });
+  // Failures never auto-retry (a transient error must not loop against the
+  // paid API): the user gets an explicit Try again action instead.
+  const retry = page.getByRole("button", { name: /Try again/i });
+  await expect(retry).toBeVisible({ timeout: 10_000 });
+  await retry.click();
+
+  // The retried request succeeds and the question appears — no duplicated
+  // user message, the same in-flight turn resumes.
+  await expect(page.getByText("Retry question: what was observed?")).toBeVisible({ timeout: 10_000 });
 });

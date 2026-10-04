@@ -9,6 +9,7 @@ import type {
 } from "@/lib/types";
 import { canResolvePrediction } from "@/lib/predictionPolicy";
 import { dateAfterDays } from "@/lib/followUp";
+import { buildHistoricalNote } from "@/lib/realityCheckComparison";
 import { displayDate, verdictLabel } from "./summaryUi";
 
 // RealityCheckView — the dedicated check-in experience.
@@ -52,34 +53,6 @@ const OUTCOME_FOR_CHECK: Record<Exclude<PredictionCheck, "impossible">, Predicti
   partial: "partial",
   not_happened: "not_happened",
 };
-
-/** Historical comparison for the result screen: only when three or more prior
- *  checked assumptions of the same shape exist. Returns null otherwise —
- *  one similar case is an anecdote, not a comparison worth showing. */
-export function buildHistoricalNote(
-  entries: readonly Entry[],
-  currentId: string,
-  mainAssumption: string,
-): string | null {
-  const words = new Set(mainAssumption.toLowerCase().split(/\W+/).filter((w) => w.length > 3));
-  if (words.size === 0) return null;
-
-  const similar = entries.filter((e) => {
-    if (e.id === currentId) return false;
-    const verdict = e.longitudinalReview?.assumptionVerdict;
-    if (!verdict) return false;
-    const own = (e.summary?.trace.assumptions[0] ?? "").toLowerCase().split(/\W+/);
-    return own.filter((w) => words.has(w)).length >= 2;
-  });
-  if (similar.length < 3) return null;
-
-  const contradicted = similar.filter((e) =>
-    ["unsupported", "partial"].includes(e.longitudinalReview!.assumptionVerdict!),
-  ).length;
-  return contradicted > similar.length / 2
-    ? `Across ${similar.length} earlier check-ins shaped like this one, reality contradicted the read ${contradicted} times.`
-    : `Across ${similar.length} earlier check-ins shaped like this one, this read has held up most of the time.`;
-}
 
 export default function RealityCheckView({
   entry,

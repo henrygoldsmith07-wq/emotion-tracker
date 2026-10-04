@@ -1,49 +1,86 @@
 import { expect, test } from "@playwright/test";
+import { startQuick } from "./helpers";
 
 // E2E regression for the IndexedDB deletion bug: a deleted reflection must
 // STAY deleted across reloads. putMany-only persistence previously resurrected
-// deleted rows because removals were never written to the store.
+// deleted rows because removals were never written to the store. This spec
+// was disabled during the localStorage → IndexedDB move; it is re-enabled
+// against the current entry-form flow because untested deletion semantics is
+// exactly where data-loss bugs hide.
 
-test.describe.skip("IndexedDB persistence", () => {
+async function readEntries(page: import("@playwright/test").Page): Promise<Record<string, unknown>[]> {
+  return page.evaluate(
+    () =>
+      new Promise<Record<string, unknown>[]>((resolve, reject) => {
+        const open = indexedDB.open("reflect");
+        open.onerror = () => reject(open.error ?? new Error("failed to open database"));
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction("entries", "readonly");
+          const request = tx.objectStore("entries").getAll();
+          request.onsuccess = () => { db.close(); resolve(request.result); };
+          request.onerror = () => { db.close(); reject(request.error); };
+        };
+      }),
+  );
+}
+
+test.describe("IndexedDB persistence", () => {
   test("create → reload → delete → reload stays deleted", async ({ page }) => {
     page.on("dialog", (d) => d.accept());
-
     await page.goto("/");
-    await page.getByRole("button", { name: "Start full reflection →" }).click();
-    await page.getByLabel("Describe the situation and your first read on it").fill("E2E persistence check situation");
-    await page.getByRole("button", { name: "Walk me through it myself — no AI (offline)" }).click();
+    await page.evaluate(() => localStorage.clear());
 
-    // Walk all offline steps
-    const answers = [
-      "E2E event",
-      "Verifiable fact one",
-      "none",
-      "hurt",
-      "They were overloaded",
-      "To be heard",
-      "Ask directly",
-      "They will listen",
-    ];
-    for (let i = 0; i < answers.length; i++) {
-      await page.getByLabel(/What (happened|can you verify|are you assuming|emotion best|another plausible|outcome do you want|action would help|do you predict)/).fill(answers[i]);
-      if (i < answers.length - 1) await page.getByRole("button", { name: "Next →" }).click();
-    }
-    await page.getByRole("button", { name: /Complete reflection ✓/ }).click();
+    // Create a reflection through the real flow (Quick, the default path).
+    await startQuick(page, "E2E persistence check situation");
+    await page.locator('textarea[aria-label="What might you be assuming?"]').fill("This will get deleted.");
+    await page.getByRole("button", { name: "Next →" }).click();
+    await page.locator('textarea[aria-label="What will you do next?"]').fill("Delete it later.");
+    await page.getByRole("button", { name: "Next →" }).click();
+    await page.getByRole("button", { name: "Skip prediction" }).click();
     await expect(page.getByTestId("reflection-complete")).toBeVisible();
+    await page.waitForTimeout(600); // let the debounced IndexedDB write land
 
-    // Reload — entry survives
+    // Reload — the entry survives in IndexedDB.
     await page.reload();
-    await page.getByRole("link", { name: "History" }).click().catch(async () => {
-      await page.getByRole("button", { name: "History" }).click();
-    });
-    await expect(page.getByText("E2E event").first()).toBeVisible();
+    await expect.poll(async () => (await readEntries(page)).length, { timeout: 10_000 }).toBe(1);
 
-    // Delete it
-    await page.getByRole("button", { name: /Delete E2E event/ }).click();
-
-    // Reload — it MUST remain deleted (the bug: it resurrected)
-    await page.reload();
+    // Delete it through History.
+    await page.getByTestId("nav-history").click();
+    await expect(page.getByText("E2E persistence check situation")).toBeVisible();
+    page.once("dialog", (d) => d.accept());
+    await page.getByRole("button", { name: /Delete E2E persistence check situation/ }).click();
     await expect(page.getByText("E2E persistence check situation")).toHaveCount(0);
-    await expect(page.getByText("E2E event")).toHaveCount(0);
+    await page.waitForTimeout(600);
+
+    // Reload — it MUST remain deleted (the bug: rows resurrected).
+    await page.reload();
+    await expect.poll(async () => (await readEntries(page)).length, { timeout: 10_000 }).toBe(0);
+    await page.getByTestId("nav-history").click();
+    await expect(page.getByText("E2E persistence check situation")).toHaveCount(0);
+    await expect(page.getByText("This will get deleted.")).toHaveCount(0);
+  });
+
+  test("undo restores a deleted reflection across the session", async ({ page }) => {
+    await page.goto("/");
+    await page.evaluate(() => localStorage.clear());
+    await startQuick(page, "Undo restores this one");
+    await page.locator('textarea[aria-label="What might you be assuming?"]').fill("It will vanish.");
+    await page.getByRole("button", { name: "Next →" }).click();
+    await page.locator('textarea[aria-label="What will you do next?"]').fill("Test undo.");
+    await page.getByRole("button", { name: "Next →" }).click();
+    await page.getByRole("button", { name: "Skip prediction" }).click();
+    await expect(page.getByTestId("reflection-complete")).toBeVisible();
+    await page.waitForTimeout(600);
+
+    await page.getByTestId("nav-history").click();
+    page.once("dialog", (d) => d.accept());
+    await page.getByRole("button", { name: /Delete Undo restores this one/ }).click();
+    await expect(page.getByText("Reflection deleted.")).toBeVisible();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByText("Undo restores this one")).toBeVisible();
+    await page.waitForTimeout(600);
+    await page.reload();
+    await expect.poll(async () => (await readEntries(page)).length, { timeout: 10_000 }).toBe(1);
   });
 });
