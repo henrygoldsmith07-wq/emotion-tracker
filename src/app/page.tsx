@@ -8,7 +8,7 @@ import { useApiKey } from "@/lib/apiKey";
 import { coerceStoredEntry, useDbCollection, isValidEntry, isValidCorrection } from "@/lib/db";
 import { useEntries } from "@/lib/useEntries";
 import type { BiasFlag, Entry, LongitudinalReview, PredictionOutcome, PredictionRecord, ReflectionMode, ReflectionSummary, ToastState } from "@/lib/types";
-import { dueFollowUps } from "@/lib/longitudinal";
+import { openRealityChecks } from "@/lib/realityChecks";
 import { emitPulseGuarded } from "@/lib/pulse";
 import { aiUnlocked, handwrittenCount } from "@/lib/reflectJob";
 import { canResolvePrediction } from "@/lib/predictionPolicy";
@@ -67,7 +67,7 @@ export default function Home() {
   const selectedEntry = screen.kind === "entry" || screen.kind === "reality-check" || screen.kind === "complete"
     ? entries.find((entry) => entry.id === screen.id) ?? null
     : null;
-  const due = useMemo(() => dueFollowUps(entries), [entries]);
+  const due = useMemo(() => openRealityChecks(entries), [entries]);
   // Adaptive note from past Reality Checks — shown only when evidence exists.
   const quickEvidenceNote = useMemo(
     () => assumptionEvidenceNote(entries, corrections)?.text ?? null,

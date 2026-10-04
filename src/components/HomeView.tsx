@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { Entry } from "@/lib/types";
 import { resurfacingQueue } from "@/lib/longitudinal";
-import { realityCheckQueue, REALITY_CHECK_LABEL, type RealityCheck } from "@/lib/realityChecks";
+import { openRealityChecks, REALITY_CHECK_LABEL, type RealityCheck } from "@/lib/realityChecks";
 import {
   HANDWRITTEN_THRESHOLD,
   handwrittenCount,
@@ -51,9 +51,12 @@ export default function HomeView({ entries, onNew, onSelect, onRealityCheck }: {
   }, []);
 
   // Due queue = things reality can answer NOW. This is the whole point of the
-  // product, so it outranks everything else on this screen.
-  const dueChecks = realityCheckQueue(entries, undefined, 3);
-  const due = dueChecks.map((c) => ({ entry: entries.find((e) => e.id === c.entryId)!, check: c }));
+  // product, so it outranks everything else on this screen. Reads the same
+  // canonical queue as the nav badge and the Check tab gate, so this screen can
+  // never render a question the rest of the app considers due (or vice versa).
+  const allDue = openRealityChecks(entries);
+  const due = allDue.slice(0, 3);
+  const dueCount = allDue.length;
   // Beyond the dated queue: reflections still sitting open with no check-in
   // (or an "unclear" verdict) — surfaced only when nothing dated is due.
   const openLoose = resurfacingQueue(entries)
@@ -74,8 +77,14 @@ export default function HomeView({ entries, onNew, onSelect, onRealityCheck }: {
         <section aria-labelledby="home-due" data-testid="due-queue">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-amber-700">Reality check</p>
           <h1 id="home-due" className="mt-1 text-2xl font-semibold tracking-tight">
-            {due.length === 1 ? "1 thing to check" : `${due.length} things to check`}
+            {dueCount === 1 ? "1 thing to check" : `${dueCount} things to check`}
           </h1>
+          {dueCount > due.length && (
+            <p className="mt-1 text-xs text-muted">
+              Showing the {due.length} most pressing — {dueCount - due.length} more{" "}
+              {dueCount - due.length === 1 ? "is" : "are"} waiting in History.
+            </p>
+          )}
           <p className="mt-1.5 max-w-md text-sm leading-relaxed text-muted">
             These came due. Comparing what you assumed with what actually happened is where
             the learning happens — usually under a minute each.

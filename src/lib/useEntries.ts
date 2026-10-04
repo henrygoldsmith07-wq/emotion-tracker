@@ -108,7 +108,14 @@ export function useEntries(entries: Entry[], setEntries: SetEntries) {
             entryId: e.id,
             createdAt: nowIso,
             statement: (patch.statement ?? e.summary?.trace.predictedOutcome ?? "").trim(),
-            targetOutcome: (patch.targetOutcome ?? "").trim() || (patch.statement ?? e.summary?.trace.predictedOutcome ?? "").trim(),
+            // targetOutcome is stored exactly as written. It used to be
+            // backfilled from the statement when blank, which meant a record
+            // could carry an outcome criterion the user never actually wrote —
+            // and the field's whole job is to be the crisp, observable test
+            // that "it happened" is judged against. Blank stays blank and is
+            // surfaced as blank; scoring never depended on it (binaryPairs
+            // gates on the statement), so nothing is silently re-scored.
+            targetOutcome: (patch.targetOutcome ?? "").trim(),
             windowEndsAt: patch.windowEndsAt !== undefined ? patch.windowEndsAt : (e.summary?.trace.followUpAt ?? null),
             confidence: patch.confidence !== undefined ? patch.confidence : null,
             resolutionRule: patch.resolutionRule !== undefined ? patch.resolutionRule : null,
@@ -121,7 +128,12 @@ export function useEntries(entries: Entry[], setEntries: SetEntries) {
             scoringVersion: SCORING_VERSION,
             studyArm: patch.studyArm ?? null,
           };
-          if (!next.statement || !next.targetOutcome) return e; // a lock without content is not a lock
+          // A lock needs the commitment itself. targetOutcome used to be required here
+          // too, but nothing in the UI asks for it — PredictionCard only warns
+          // when one is supplied and turns out to be unfalsifiable — so the
+          // requirement silently rejected Quick-flow locks that were otherwise
+          // complete, and a backfill hid it by copying the statement across.
+          if (!next.statement) return e; // a lock without content is not a lock
           if (!isFuturePredictionWindow(next.windowEndsAt)) return e; // prospective forecasts need a real future horizon
           return { ...e, prediction: next };
         }
@@ -132,7 +144,7 @@ export function useEntries(entries: Entry[], setEntries: SetEntries) {
         // ── CHANGE OF MIND → new record, old one preserved & withdrawn ──
         const statement = (patch.statement ?? cur.statement).trim();
         const targetOutcome = (patch.targetOutcome ?? cur.targetOutcome).trim();
-        if (!statement || !targetOutcome) return e;
+        if (!statement) return e;
         const withdrawn: PredictionRecord = { ...cur, withdrawnAt: nowIso };
         const next: PredictionRecord = {
           ...cur,

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { realityCheckQueue, realityCheckSummary, entriesNeedingRealityCheck, REALITY_CHECK_PRIORITY } from "./realityChecks";
+import { realityCheckQueue, realityCheckSummary, entriesNeedingRealityCheck, openRealityChecks, REALITY_CHECK_PRIORITY } from "./realityChecks";
 import type { Entry, PredictionRecord } from "./types";
 
 const NOW = new Date("2026-03-20T12:00:00.000Z");
@@ -149,6 +149,90 @@ describe("realityCheckQueue", () => {
     const q = realityCheckQueue(entries, NOW, 5);
     expect(q[0].entryId).toBe("a"); // more overdue first
     expect(realityCheckQueue(entries, NOW, 1)).toHaveLength(1);
+  });
+});
+
+describe("per-falsifier verdicts", () => {
+  function twoFalsifiers(review: Partial<NonNullable<Entry["longitudinalReview"]>>) {
+    return withTrace("f", {
+      followUpAt: "2026-03-05",
+      assumptionChecks: [
+        { assumption: "A", falsifier: "She reopens my ticket" },
+        { assumption: "B", falsifier: "She replies before standup" },
+      ],
+    }, { longitudinalReview: { actualActionTaken: "asked", actualOutcome: "waited", assumptionVerdict: "supported", calibrationNote: null, reviewedAt: "2026-03-06T09:00:00.000Z", ...review } });
+  }
+
+  it("keeps an unchecked falsifier open after the entry was reviewed", () => {
+    // One reflection-level verdict used to retire every falsifier on the entry,
+    // including the one nobody observed. Only "0" was answered here.
+    const q = realityCheckQueue([twoFalsifiers({ checkVerdicts: { "0": "supported" } })], NOW);
+    expect(q.map((c) => c.id)).toEqual(["falsifier:f:1"]);
+  });
+
+  it("drops a falsifier once it has its own verdict", () => {
+    const q = realityCheckQueue([twoFalsifiers({ checkVerdicts: { "0": "supported", "1": "unsupported" } })], NOW);
+    expect(q).toHaveLength(0);
+  });
+
+  it("still silences every falsifier for a legacy review with no per-check verdicts", () => {
+    // Nothing says which question was answered, so the old behaviour stands
+    // rather than re-asking a reflection the user has already closed.
+    expect(realityCheckQueue([twoFalsifiers({})], NOW)).toHaveLength(0);
+  });
+});
+
+describe("openRealityChecks", () => {
+  it("returns one row per entry, not one per question", () => {
+    // Two unchecked falsifiers on the same reflection. The Check tab opens one
+    // review screen for it, so counting questions would inflate the badge and
+    // put a count above a card list that does not match.
+    // Two unchecked falsifiers on the same reflection, and no follow-up date, so
+    // the only open questions are the falsifier pair. The Check tab opens one
+    // review screen for it, so counting questions would inflate the badge and
+    // put a count above a card list that does not match.
+    const e = withTrace("multi", {
+      followUpAt: null,
+      assumptionChecks: [
+        { assumption: "A", falsifier: "She reopens my ticket" },
+        { assumption: "B", falsifier: "She replies before standup" },
+      ],
+    });
+    const rows = openRealityChecks([e], NOW);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].entry.id).toBe("multi");
+    expect(rows[0].check.kind).toBe("falsifier");
+    expect(rows[0].alsoOpen).toBe(1);
+  });
+
+  it("carries the highest-priority question for the entry", () => {
+    const e = withTrace("both", {
+      followUpAt: "2026-03-05",
+      assumptionChecks: [{ assumption: "A", falsifier: "She reopens my ticket" }],
+    }, { prediction: prediction() });
+    const rows = openRealityChecks([e], NOW);
+    expect(rows[0].check.kind).toBe("prediction_window");
+  });
+
+  it("orders rows by the queue's priority ranking", () => {
+    const mature = entry("p", { prediction: prediction() });
+    const plain = withTrace("u", { followUpAt: "2026-03-05" });
+    const rows = openRealityChecks([plain, mature], NOW);
+    expect(rows.map((r) => r.entry.id)).toEqual(["p", "u"]);
+  });
+
+  it("is empty when nothing is open", () => {
+    expect(openRealityChecks([], NOW)).toEqual([]);
+  });
+
+  it("agrees with the question-level queue on which entries are open", () => {
+    // The badge, the tab gate and the Pulse snapshot all read this, so it must
+    // never cover a different set of entries than realityCheckQueue reports.
+    const e1 = entry("a", { prediction: prediction() });
+    const e2 = withTrace("b", { followUpAt: "2026-03-05" });
+    const fromRows = openRealityChecks([e1, e2], NOW).map((r) => r.entry.id);
+    const fromQueue = [...new Set(realityCheckQueue([e1, e2], NOW, 0).map((c) => c.entryId))];
+    expect(fromRows).toEqual(fromQueue);
   });
 });
 
