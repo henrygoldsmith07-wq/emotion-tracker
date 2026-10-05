@@ -29,6 +29,9 @@ import { buildPatternEvidences, type PatternEvidence } from "@/lib/patternEviden
 import { downloadText } from "@/lib/download";
 import { selfCalibration } from "@/lib/selfCalibration";
 import { buildPredictionCalibrationReport } from "@/lib/predictionCalibration";
+import { buildDomainCalibration } from "@/lib/domainCalibration";
+import { CalibrationChart } from "./CalibrationChart";
+import { DomainCalibrationCard } from "./DomainCalibrationCard";
 
 // TrustPanel — consumer-first: a four-line "How reliable is Reflect?" summary,
 // with every research statistic behind a collapsed Research & validation panel.
@@ -81,6 +84,7 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
   // System 2 of 3 — PERSONAL PREDICTION CALIBRATION: the user's own frozen
   // forecasts vs what actually happened (Brier / bands / coverage).
   const predictions = buildPredictionCalibrationReport(entries);
+  const domains = useMemo(() => buildDomainCalibration(entries), [entries]);
   const evidences = buildPatternEvidences(entries);
   const staleCount = evidences.filter((e) => e.status === "expired").length;
   const thinCount = evidences.filter((e) => e.status === "insufficient").length;
@@ -333,9 +337,16 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
                 ))}
               </div>
             )}
+            <CalibrationChart bands={predictions.bands} />
+            <DomainCalibrationCard calibration={domains} />
             <p className="mt-2 text-[11px] leading-relaxed text-muted">{predictions.headline}</p>
             <p className="mt-1 text-[11px] leading-relaxed text-muted">
               {predictions.funnel.made} made ({predictions.funnel.withdrawn} withdrawn before maturity, counted never scored) · {predictions.funnel.matured} matured · {predictions.funnel.resolved} resolved{predictions.funnel.partial ? ` · ${predictions.funnel.partial} partial` : ""} · {predictions.funnel.unresolved} unresolved · {predictions.funnel.couldNotTest} could not be tested
+              {/* The v2 contract promises the uninformative count is visible
+                  exactly like withdrawn: these are predictions that look like
+                  commitments but cannot be scored, and leaving them out lets
+                  the denominator quietly improve. */}
+              {predictions.funnel.uninformative > 0 && ` · ${predictions.funnel.uninformative} too vague to score`}
             </p>
             {predictions.notes.map((n, i) => <p key={i} className="mt-1 text-[11px] text-muted">{n}</p>)}
           </div>
