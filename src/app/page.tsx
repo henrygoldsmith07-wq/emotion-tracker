@@ -14,7 +14,7 @@ import { aiUnlocked, handwrittenCount } from "@/lib/reflectJob";
 import { shouldShowOnboarding } from "@/lib/onboarding";
 import { ONBOARDING_DISMISSED_KEY } from "@/lib/productContract";
 import { canResolvePrediction } from "@/lib/predictionPolicy";
-import { patternKey, type Correction } from "@/lib/corrections";
+import { patternKey, correctionsReferencing, type Correction } from "@/lib/corrections";
 import { assumptionEvidenceNote } from "@/lib/adaptivePrompt";
 import {
   isOutcomeStudyOptIn,
@@ -58,7 +58,7 @@ export default function Home() {
   const [corrections, setCorrections, correctionsDb] = useDbCollection<Correction>("corrections", isValidCorrection);
   // Session-first: the key stays in memory unless the user explicitly asks for
   // it to be remembered on this device (Settings → Guided AI key).
-  const { apiKey, setApiKey } = useApiKey();
+  const { apiKey, setApiKey, storageMode, setRememberOnDevice, forgetApiKey } = useApiKey();
   const [localOnly, setLocalOnly] = useLocalStorage<boolean>(LOCAL_ONLY_KEY, false);
   const [screen, setScreen] = useState<Screen>({ kind: "view", view: "reflect" });
   const [newMode, setNewMode] = useState<ReflectionMode>("full");
@@ -135,10 +135,21 @@ export default function Home() {
     const deleted = index >= 0 ? entries[index] : null;
     if (!deleted) return;
 
+    // Corrections carry verbatim text copied out of the reflection that
+    // produced them, so they are part of what "delete this reflection" means.
+    // They are purged alongside it — and restored by undo, or Undo would
+    // silently return a reflection whose corrections had vanished.
+    const removedKeys = correctionsReferencing(corrections, id);
+    const removedCorrections = corrections.filter((c) => removedKeys.has(c.key));
+    const purgedCorrections = corrections.filter((c) => !removedKeys.has(c.key));
+
     deleteEntry(id);
+    setCorrections(purgedCorrections);
     if (screen.kind !== "view" && screen.kind !== "new" && screen.id === id) setScreen({ kind: "view", view: "reflect" });
     setToast({
-      message: "Reflection deleted.",
+      message: removedCorrections.length > 0
+        ? "Reflection deleted, along with the corrections you made from it."
+        : "Reflection deleted.",
       actionLabel: "Undo",
       onAction: () => {
         setEntries((current) => {
@@ -147,6 +158,12 @@ export default function Home() {
           restored.splice(Math.min(index, restored.length), 0, deleted);
           return restored;
         });
+        if (removedCorrections.length > 0) {
+          setCorrections((current) => {
+            const present = new Set(current.map((c) => c.key));
+            return [...current, ...removedCorrections.filter((c) => !present.has(c.key))];
+          });
+        }
         setToast(null);
       },
     });
@@ -210,17 +227,47 @@ export default function Home() {
     setToast({ message: "Pattern hidden. You can still find the underlying reflections in History." });
   }
 
-  function handleDismissInsight(insight: LearningInsight): void {
+  function handleDismissInsight(
+    insight: LearningInsight,
+    detail?: { reason?: string; replacement?: string },
+  ): void {
+    const at = new Date().toISOString();
+    // A reason the user actually wrote is the whole point of the correction —
+    // it is what Reflect reads next time something similar shows up. The old
+    // fixed string made every rejection indistinguishable and meaningless.
+    const reason = detail?.reason?.trim() ? detail.reason.trim() : "User asked to stop showing this learning insight.";
+    const replacement = detail?.replacement?.trim() ? detail.replacement.trim() : null;
     handleDismissCorrection({
       key: insight.key,
       kind: "pattern",
-      rejectedAt: new Date().toISOString(),
-      timestamp: new Date().toISOString(),
-      reason: "User asked to stop showing this learning insight.",
+      rejectedAt: at,
+      timestamp: at,
+      reason,
       rejectedInterpretation: insight.headline,
       affectedPatterns: [insight.category],
-      replacementUnderstanding: null,
+      replacementUnderstanding: replacement,
     });
+  }
+
+  /** Confirming a reading is the opposite verdict — it withdraws nothing. */
+  function handleAcceptInsight(insight: LearningInsight): void {
+    const at = new Date().toISOString();
+    setCorrections((current) => {
+      // Replacing any earlier rejection of the same claim: the user's latest
+      // word on it is the one that counts.
+      const without = current.filter((c) => c.key !== insight.key);
+      return [...without, {
+        key: insight.key,
+        kind: "accepted" as const,
+        rejectedAt: at,
+        timestamp: at,
+        reason: "User confirmed this reading.",
+        rejectedInterpretation: insight.headline,
+        affectedPatterns: [insight.category],
+        replacementUnderstanding: null,
+      }];
+    });
+    setToast({ message: "Kept. Reflect will keep showing readings like this one." });
   }
 
   function handleDismissBias(bias: BiasFlag): void {
@@ -368,12 +415,13 @@ export default function Home() {
             corrections={corrections}
             onSelect={handleSelect}
             onDismissInsight={handleDismissInsight}
+            onAcceptInsight={handleAcceptInsight}
             onDismissPattern={handleDismissCorrection}
             onUseTakeaway={(insight) => handleNew("quick", insight.takeaway ?? undefined)}
             onNew={() => handleNew("quick")}
           />
         ) : screen.kind === "view" && screen.view === "settings" ? (
-          <SettingsView entries={entries} setEntries={setEntries} corrections={corrections} setCorrections={setCorrections} apiKey={apiKey} setApiKey={setApiKey} localOnly={localOnly} setLocalOnly={setLocalOnly} />
+          <SettingsView entries={entries} setEntries={setEntries} corrections={corrections} setCorrections={setCorrections} apiKey={apiKey} setApiKey={setApiKey} storageMode={storageMode} onRememberChange={setRememberOnDevice} onForgetKey={forgetApiKey} localOnly={localOnly} setLocalOnly={setLocalOnly} />
         ) : (
           <>
             {showOnboarding && <OnboardingPanel onDismiss={() => setOnboardingDismissed(true)} />}

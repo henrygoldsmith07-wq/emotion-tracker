@@ -81,3 +81,41 @@ describe("longitudinal pattern evidence", () => {
     expect(e2[0]?.confidence).toBeDefined();
   });
 });
+
+// This is the ledger the Trust panel renders — "what Reflect believes about
+// you, and what backs it". It used to take no corrections at all, so a pattern
+// the user had explicitly rejected was still listed here and still counted in
+// the pattern-lifespan and validation metrics behind it.
+describe("pattern evidence respects corrections", () => {
+  const es = [
+    entry("a","2026-01-01T00:00:00.000Z", { summary: summary({coreEmotion:"shame"}) }),
+    entry("b","2026-01-08T00:00:00.000Z", { summary: summary({coreEmotion:"shame"}) }),
+    entry("c","2026-01-15T00:00:00.000Z", { summary: summary({coreEmotion:"shame"}) }),
+  ];
+
+  it("removes a pattern the user rejected", () => {
+    const before = buildPatternEvidences(es);
+    expect(before.length).toBeGreaterThan(0);
+    const rejected = buildPatternEvidences(es, undefined, {
+      corrections: before.map((p) => ({ key: p.key, kind: "pattern" as const, rejectedAt: "2026-01-20T00:00:00.000Z" })),
+    });
+    expect(rejected).toEqual([]);
+  });
+
+  it("keeps everything when the correction accepts rather than rejects", () => {
+    const before = buildPatternEvidences(es);
+    const accepted = buildPatternEvidences(es, undefined, {
+      corrections: before.map((p) => ({ key: p.key, kind: "accepted" as const, rejectedAt: "2026-01-20T00:00:00.000Z" })),
+    });
+    expect(accepted).toHaveLength(before.length);
+  });
+
+  it("leaves unrejected patterns in place", () => {
+    const before = buildPatternEvidences(es);
+    const target = before[before.length - 1];
+    const partial = buildPatternEvidences(es, undefined, {
+      corrections: [{ key: target.key, kind: "pattern" as const, rejectedAt: "2026-01-20T00:00:00.000Z" }],
+    });
+    expect(partial).toHaveLength(before.length - 1);
+  });
+});

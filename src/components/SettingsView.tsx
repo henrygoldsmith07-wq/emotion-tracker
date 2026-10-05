@@ -4,6 +4,7 @@ import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import type { Entry } from "@/lib/types";
 import type { Correction } from "@/lib/corrections";
 import ApiKeyBar from "./ApiKeyBar";
+import type { ApiKeyStorageMode } from "@/lib/apiKey";
 import PrivacyBar from "./PrivacyBar";
 import {
   clearOutcomeStudyEvents,
@@ -31,6 +32,9 @@ export default function SettingsView({
   setCorrections,
   apiKey,
   setApiKey,
+  storageMode,
+  onRememberChange,
+  onForgetKey,
   localOnly,
   setLocalOnly,
 }: {
@@ -40,6 +44,9 @@ export default function SettingsView({
   setCorrections: Dispatch<SetStateAction<Correction[]>>;
   apiKey: string;
   setApiKey: (value: string) => void;
+  storageMode: ApiKeyStorageMode;
+  onRememberChange: (remember: boolean) => void;
+  onForgetKey: () => void;
   localOnly: boolean;
   setLocalOnly: (value: boolean) => void;
 }) {
@@ -89,7 +96,7 @@ export default function SettingsView({
         <section className="rounded-2xl border border-border bg-card p-4" aria-labelledby="connection-title">
           <h2 id="connection-title" className="text-sm font-semibold">AI connection</h2>
           <p className="mt-1 text-xs text-muted">Your key is stored only in this browser. When you send a guided AI step, it is sent to the Reflect server for that request and forwarded to the selected provider; Reflect does not persist it server-side.</p>
-          <div className="mt-3"><ApiKeyBar apiKey={apiKey} onChange={setApiKey} /></div>
+          <div className="mt-3"><ApiKeyBar apiKey={apiKey} onChange={setApiKey} storageMode={storageMode} onRememberChange={onRememberChange} onForget={onForgetKey} /></div>
         </section>
 
         <PrivacyBar entries={entries} setEntries={setEntries} corrections={corrections} setCorrections={setCorrections} localOnly={localOnly} setLocalOnly={setLocalOnly} />

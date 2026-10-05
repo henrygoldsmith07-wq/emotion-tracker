@@ -128,7 +128,7 @@ export function longitudinalValidation(
   entries: Entry[],
   corrections: Correction[],
   now = new Date(),
-  opts: { expiryDays?: number } = {},
+  opts: { expiryDays?: number; corrections?: readonly Correction[] } = {},
 ): LongitudinalValidation {
   const evidences = buildPatternEvidences(entries, now, opts);
   const verdictById = new Map<string, NonNullable<Entry["longitudinalReview"]>["assumptionVerdict"]>();
@@ -211,7 +211,11 @@ function isoTime(value: string): number | null {
   return Number.isNaN(t) ? null : t;
 }
 
-export function patternLifespans(entries: Entry[], now = new Date(), opts: { expiryDays?: number } = {}): PatternLifespan[] {
+export function patternLifespans(
+  entries: Entry[],
+  now = new Date(),
+  opts: { expiryDays?: number; corrections?: readonly Correction[] } = {},
+): PatternLifespan[] {
   return buildPatternEvidences(entries, now, opts).map((ev) => {
     const times = ev.evidenceInstances.map((i) => isoTime(i.createdAt)).filter((t): t is number => t !== null).sort((a, b) => a - b);
     const first = times.length ? times[0] : null;
@@ -253,7 +257,7 @@ export interface ConfirmationSeparation {
 export function confirmationSeparation(
   entries: Entry[],
   now = new Date(),
-  opts: { expiryDays?: number } = {},
+  opts: { expiryDays?: number; corrections?: readonly Correction[] } = {},
 ): ConfirmationSeparation {
   const verdictIds = new Set(entries.filter((e) => e.longitudinalReview?.assumptionVerdict).map((e) => e.id));
   const evidences = buildPatternEvidences(entries, now, opts);
