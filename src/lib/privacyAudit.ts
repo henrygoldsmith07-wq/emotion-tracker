@@ -27,6 +27,10 @@ export const USER_DATA_KEYS = [
   "reflectPulseOptIn",
   "reflectOutcomeStudyOptIn",
   "reflectLocalOnly",
+  // The live key slot is `reflectApiKey`. The audit listed only the legacy
+  // `geminiApiKey` slot, which migrateLegacyApiKey() deletes on mount — so the
+  // one credential actually on disk was the one deletion never checked for.
+  "reflectApiKey",
   "geminiApiKey",
 ] as const;
 

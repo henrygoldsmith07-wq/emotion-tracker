@@ -393,6 +393,79 @@ test("reject/correct interpretation and verify correction later", async ({ page 
   await expect(page.getByText(/Patterns to consider/i)).not.toBeVisible({ timeout: 5000 });
 });
 
+// Corrections used to be write-only from the user's side: stored, counted in
+// two panels, and never once shown. These lock in that the claim, the reason,
+// and the user's own corrected reading are all visible and persist.
+test("corrections are visible to the user with the reason they gave", async ({ page }) => {
+  await seedEntries(page, [
+    {
+      id: "e-ledger-1",
+      createdAt: new Date().toISOString(),
+      title: "Monday standup",
+      messages: [{ role: "user", content: "He cut me off again in the meeting" }],
+      status: "complete",
+      reflectionEngine: "local",
+      summary: SUMMARY,
+    },
+  ]);
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open("reflect");
+        open.onerror = () => reject(open.error ?? new Error("failed to open database"));
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction("corrections", "readwrite");
+          tx.objectStore("corrections").put({
+            key: "contradiction:e-ledger-1:e-ledger-2",
+            kind: "contradiction",
+            rejectedAt: "2026-01-05T00:00:00.000Z",
+            timestamp: "2026-01-05T00:00:00.000Z",
+            reason: "Different weeks entirely, not a contradiction.",
+            rejectedInterpretation: "Two readings pull in opposite directions.",
+          });
+          tx.oncomplete = () => { db.close(); resolve(); };
+          tx.onerror = () => { db.close(); reject(tx.error ?? new Error("seed failed")); };
+        };
+      }),
+  );
+  await page.reload();
+
+  await page.getByRole("button", { name: "Learn", exact: true }).click();
+  const ledger = page.locator("details").filter({ hasText: "What you have corrected" });
+  await expect(ledger).toBeVisible();
+  await ledger.locator("summary").click();
+
+  await expect(page.getByText("Two readings pull in opposite directions.")).toBeVisible();
+  await expect(page.getByText(/Different weeks entirely/)).toBeVisible();
+
+  // It survives a reload — the record of what Reflect changed is not ephemeral.
+  await page.reload();
+  await page.getByRole("button", { name: "Learn", exact: true }).click();
+  await expect(page.locator("details").filter({ hasText: "What you have corrected" })).toBeVisible();
+});
+
+// A stored key had no way to be erased: forgetApiKey() existed and nothing
+// called it, and the UI claimed the key was "stored at rest in this browser"
+// when the default is memory-only.
+test("a saved API key can actually be forgotten", async ({ page }) => {
+  await page.evaluate(() => {
+    localStorage.setItem("reflectApiKey", "sk-or-test-key-not-real");
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+
+  await expect(page.getByLabel("Remember on this device")).toBeChecked();
+  await expect(page.getByText(/Saved in this browser's storage/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Forget key" }).click();
+
+  await expect(page.getByLabel("Remember on this device")).not.toBeChecked();
+  await expect(page.getByText(/Held in memory for this tab only/)).toBeVisible();
+  const leftover = await page.evaluate(() => localStorage.getItem("reflectApiKey"));
+  expect(leftover).toBeNull();
+});
+
 test("export/delete privacy controls", async ({ page }) => {
   // Seeded into IndexedDB and verified there. This used to seed localStorage
   // and assert localStorage was emptied afterwards — which passed for the wrong

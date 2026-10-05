@@ -3,7 +3,8 @@
 
 import type { Entry } from "./types";
 import { detectContradictions, detectRecurringAssumptions, detectRecurringPatterns } from "./longitudinal";
-import { norm } from "./tokens";
+import { assumptionGroupKey, patternKey, dismissedKeys } from "./corrections";
+import type { Correction } from "./corrections";
 
 export interface EvidenceInstance {
   entryId: string;
@@ -50,9 +51,9 @@ function daysSince(date: string, now = new Date()): number | null {
   return Math.max(0, Math.round((now.getTime() - t) / 86400000));
 }
 
-function patternKey(kind: string, label: string): string {
-  return `pattern:${kind}:${norm(label).slice(0, 80)}`;
-}
+/** Keys come from corrections.ts so a rejection written by one surface always
+ *  matches the pattern rebuilt by another. Two private copies of this function
+ *  is precisely how rejected patterns used to keep reappearing. */
 
 const MIN_EVIDENCE = 3; // do not generate patterns from minimal data
 const MIN_TIMESPAN_DAYS = 2; // at least spread across days, not same-session
@@ -88,7 +89,7 @@ function strengthFor(count: number, timespanDays: number | null, contradictions:
 export function buildPatternEvidences(
   entries: Entry[],
   now = new Date(),
-  opts: { expiryDays?: number; minEvidence?: number } = {},
+  opts: { expiryDays?: number; minEvidence?: number; corrections?: readonly Correction[] } = {},
 ): PatternEvidence[] {
   const expiryDays = opts.expiryDays ?? DEFAULT_EXPIRY_DAYS;
   // Callers may lower the floor (e.g. to inspect emerging signals); they can
@@ -96,8 +97,19 @@ export function buildPatternEvidences(
   const minEvidence = Math.min(Math.max(1, opts.minEvidence ?? MIN_EVIDENCE), MIN_EVIDENCE);
   const completed = entries.filter((e) => e.summary);
   if (completed.length < minEvidence) return [];
-  const patterns = detectRecurringPatterns(completed);
-  const assumptions = detectRecurringAssumptions(completed);
+
+  // A pattern the user has already rejected must not reappear here — this is
+  // the surface that renders the ledger of what Reflect believes about them, so
+  // showing a dismissed pattern contradicts the correction directly.
+  // dismissedKeys is kind-aware: confirming a reading must not withdraw it.
+  const rejected = dismissedKeys(opts.corrections ?? []);
+
+  const patterns = detectRecurringPatterns(completed).filter(
+    (p) => !rejected.has(patternKey({ kind: p.kind, label: p.label })),
+  );
+  const assumptions = detectRecurringAssumptions(completed).filter(
+    (a) => !rejected.has(assumptionGroupKey(a.representative)) && !rejected.has(`${assumptionGroupKey(a.representative)}:not-similar`),
+  );
   const contradictions = detectContradictions(completed);
 
   // Map entryId -> date for quick timespan
@@ -141,7 +153,7 @@ export function buildPatternEvidences(
     const status = statusFor({ observations: p.entryIds.length, timespanDays, recencyDays, contradictions: contradictoryInstances.length, expiryDays, minEvidence });
 
     out.push({
-      key: patternKey(p.kind, p.label),
+      key: patternKey({ kind: p.kind, label: p.label }),
       kind: p.kind,
       label: p.label,
       count: p.count,
@@ -191,7 +203,7 @@ export function buildPatternEvidences(
     const decay = evidenceDecay(recencyDays);
     const status = statusFor({ observations: g.members.length, timespanDays, recencyDays, contradictions: contradictoryInstances.length, expiryDays, minEvidence });
     out.push({
-      key: `assumption:${norm(g.representative).slice(0, 80)}`,
+      key: assumptionGroupKey(g.representative),
       kind: "assumption",
       label: g.representative.slice(0, 80),
       count: g.count,
@@ -212,7 +224,11 @@ export function buildPatternEvidences(
   return out.sort((a, b) => b.effectiveStrength - a.effectiveStrength);
 }
 
-export function patternEvidencesWithThreshold(entries: Entry[], opts: { minEvidence?: number; minTimespanDays?: number; expiryDays?: number } = {}, now = new Date()): PatternEvidence[] {
+export function patternEvidencesWithThreshold(
+  entries: Entry[],
+  opts: { minEvidence?: number; minTimespanDays?: number; expiryDays?: number; corrections?: readonly Correction[] } = {},
+  now = new Date(),
+): PatternEvidence[] {
   const evs = buildPatternEvidences(entries, now, opts);
   const minEv = opts.minEvidence ?? MIN_EVIDENCE;
   const minSpan = opts.minTimespanDays ?? 0;

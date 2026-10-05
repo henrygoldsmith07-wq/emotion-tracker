@@ -1,5 +1,5 @@
 import type { Entry, LongitudinalReview } from "./types";
-import { withoutDismissed, annotatePatterns, annotateAssumptionGroups } from "./corrections";
+import { withoutDismissed, annotatePatterns, annotateAssumptionGroups, contradictionKey, dismissedKeys } from "./corrections";
 import type { Correction, AnnotatedPattern } from "./corrections";
 import { norm, tokens, jaccard, simTokens } from "./tokens";
 import { localIsoDate } from "./followUp";
@@ -631,7 +631,12 @@ export function summaryInsights(entries: Entry[], corrections: Correction[] = []
     out.push({ kind: "pattern", key: g.key, title: g.representative.slice(0, 64), detail: `Recurring assumption ×${g.count}`, entryIds: g.members.map((m) => m.entryId) });
   }
   for (const c of detectContradictions(entries).slice(0, 3)) {
-    out.push({ kind: "contradiction", key: `contradiction:${c.entryA}:${c.entryB}`, title: c.reason, detail: c.reason, entryIds: [c.entryA, c.entryB] });
+    // contradictionKey() sorts the pair. Building the key by hand here made the
+    // id order-dependent, so a rejection saved from the panel matched a
+    // differently-ordered key and the contradiction resurfaced anyway.
+    const key = contradictionKey(c.entryA, c.entryB);
+    if (dismissedKeys(corrections).has(key)) continue;
+    out.push({ kind: "contradiction", key, title: c.reason, detail: c.reason, entryIds: [c.entryA, c.entryB] });
   }
   const cal = calibrationFor(entries);
   if (cal.totalReviewed >= 1) {

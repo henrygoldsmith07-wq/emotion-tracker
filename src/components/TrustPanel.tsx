@@ -85,7 +85,7 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
   // forecasts vs what actually happened (Brier / bands / coverage).
   const predictions = buildPredictionCalibrationReport(entries);
   const domains = useMemo(() => buildDomainCalibration(entries), [entries]);
-  const evidences = buildPatternEvidences(entries);
+  const evidences = buildPatternEvidences(entries, undefined, { corrections });
   const staleCount = evidences.filter((e) => e.status === "expired").length;
   const thinCount = evidences.filter((e) => e.status === "insufficient").length;
   const contradictedCount = evidences.filter((e) => e.contradictoryInstances.length > 0).length;

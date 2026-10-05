@@ -34,7 +34,7 @@ export function localOnlyAudit(): PrivacyAudit {
     network: [
       { what: "Reflect API conversation — the current reflection's messages only (when a key is present and the user sends a message)", when: "per user message" },
       { what: "Lightweight entry hints — id + short sanitized emotion/trigger labels only, max 5; no event, assumption or note text (optional)", when: "per user message" },
-      { what: "BYOK API key — sent to the Reflect server with the request, used only to authenticate that provider call, and not persisted server-side", when: "only when using a browser-saved key" },
+      { what: "BYOK API key — sent to the Reflect server with every provider request, whether it was typed for this tab or saved to the device, used only to authenticate that call, and not persisted server-side", when: "only when a key is entered at all" },
     ],
   };
 }
@@ -50,8 +50,11 @@ export function whatLeavesDevice(entry: Entry, opts: { includeEntryHints?: boole
   if (opts.includeEntryHints) {
     fields.push("Entry hints: id + short sanitized emotion/trigger labels (max 5 entries; no event text, no assumptions, no notes)");
   }
+  // Named `usingBrowserApiKey` historically implied only device-saved keys
+  // travelled. That was wrong: a memory-only key is sent with every request
+  // too, so the disclosure now describes the key, not where it is kept.
   if (opts.usingBrowserApiKey) {
-    fields.push("Browser-saved API key: sent transiently to the Reflect server for this provider request; not stored server-side");
+    fields.push("Your API key: sent transiently to the Reflect server to authenticate this provider call, whether or not it is saved on this device; not stored server-side");
   }
   // Local-only mode sends nothing at all — no key, no API call:
   if (entry.messages.length === 0) return ["Nothing — local-only mode, no API call."];

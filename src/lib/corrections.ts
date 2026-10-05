@@ -14,7 +14,20 @@ export type CorrectionKind =
   | "assumption" // detectRecurringAssumptions group
   | "contradiction"
   | "calibration"
-  | "unresolved";
+  | "unresolved"
+  /** The user confirmed a reading. Records agreement; suppresses nothing. */
+  | "accepted";
+
+/**
+ * Kinds that withdraw a claim. An "accepted" row is deliberately absent: it is
+ * the opposite verdict, and treating every row as a dismissal would make
+ * confirming an insight hide it.
+ */
+const SUPPRESSING_KINDS: readonly CorrectionKind[] = ["pattern", "assumption", "contradiction", "calibration", "unresolved"];
+
+export function isSuppressingCorrection(c: Correction): boolean {
+  return SUPPRESSING_KINDS.includes(c.kind);
+}
 
 export interface Correction {
   key: string;
@@ -63,8 +76,9 @@ export function contradictionKey(entryA: string, entryB: string): string {
   return `contradiction:${[entryA, entryB].sort().join(":")}`;
 }
 
-export function dismissedKeys(corrections: Correction[]): Set<string> {
-  return new Set((corrections || []).map((c) => c.key));
+/** Keys of claims the user has actually withdrawn. Acceptances are excluded. */
+export function dismissedKeys(corrections: readonly Correction[]): Set<string> {
+  return new Set((corrections || []).filter(isSuppressingCorrection).map((c) => c.key));
 }
 
 /** True when a recurring-assumption group was rejected by the user — either
@@ -80,9 +94,39 @@ export function isGroupDismissed(
 }
 
 /** Filter inferred items (already carrying a stable `key`) by corrections. */
-export function withoutDismissed<T extends { key: string }>(items: T[], corrections: Correction[]): T[] {
+export function withoutDismissed<T extends { key: string }>(items: T[], corrections: readonly Correction[]): T[] {
   const d = dismissedKeys(corrections);
   return (items || []).filter((i) => !d.has(i.key));
+}
+
+/**
+ * True when a correction suppresses a *synthesised* insight.
+ *
+ * Insights are keyed `insight:<builder>:<baseKey>`, while a rejection of the
+ * same idea from another surface stores the bare `<baseKey>` — a user who
+ * dismisses an assumption group on the Patterns panel was rejecting the same
+ * reading the Learn tab phrases as an insight. Comparing keys with `===`
+ * alone therefore let the rejected conclusion return in a new wording, which is
+ * the single most trust-breaking thing this product can do.
+ *
+ * Containment, not equality, is the match: it is the same prefix semantics the
+ * key builders already use (keys truncate to 80 characters), and it catches
+ * both the bare key and any builder-prefixed variant of it.
+ */
+export function suppressesInsight(
+  insight: { key: string; headline?: string | null },
+  corrections: readonly Correction[],
+): boolean {
+  for (const c of corrections || []) {
+    if (!c.key) continue;
+    if (insight.key === c.key || insight.key.includes(c.key)) return true;
+    // The insight may have been rebuilt under a different key but the same
+    // wording; fall back to the recorded rejection text.
+    const rejected = c.rejectedInterpretation?.trim();
+    const headline = insight.headline?.trim();
+    if (rejected && headline && norm(rejected) === norm(headline)) return true;
+  }
+  return false;
 }
 
 /** Attach stable keys to BehaviourPattern[] so they can be filtered. */
@@ -163,4 +207,82 @@ export function violatesCorrection(candidate: string, corrections: Correction[])
 
 export function filterAssumptionsByCorrections(assumptions: string[], corrections: Correction[]): string[] {
   return assumptions.filter((a) => !violatesCorrection(a, corrections));
+}
+
+/**
+ * Corrections that reference a deleted entry.
+ *
+ * A Correction carries verbatim `rejectedInterpretation` and `affectedFacts`
+ * copied out of the reflection that produced it, and it keeps influencing
+ * future readings via violatesCorrection. Deleting the reflection but keeping
+ * the correction therefore leaves the user's own words behind in a store the
+ * delete did not touch — and keeps their rejected conclusion suppressing
+ * interpretations built from data that no longer exists.
+ *
+ * Links are matched by the entry ids that appear inside the key (the
+ * contradiction key is `contradiction:<a>:<b>`, so both ids must be checked)
+ * rather than by a separate field, because there is no other place an entry id
+ * is recorded.
+ */
+export function correctionsReferencing(corrections: readonly Correction[], entryId: string): Set<string> {
+  const out = new Set<string>();
+  if (!entryId) return out;
+  for (const c of corrections || []) {
+    if (!c.key) continue;
+    const key = c.key;
+    // id appears as a whole token, so "e1" never matches inside "e10".
+    if (new RegExp(`(^|:)${escapeRegExp(entryId)}(:|$)`).test(key)) out.add(c.key);
+  }
+  return out;
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export interface CorrectionSummary {
+  key: string;
+  kind: CorrectionKind;
+  /** What Reflect claimed, in the user's terms where we recorded it. */
+  claim: string;
+  /** Why the user withdrew it, or what they think is actually going on. */
+  why: string | null;
+  correctedTo: string | null;
+  at: string;
+  accepted: boolean;
+}
+
+/**
+ * Human-readable record of what the user has told Reflect.
+ *
+ * Until now a correction was write-only from the user's side: the product
+ * counted them ("Corrections remembered", "Patterns corrected") and never once
+ * showed which claim was withdrawn or why. A system that silently obeys you is
+ * reassuring; a system that shows you what it changed because you corrected it
+ * is trustworthy, and it is the only way to notice when it has quietly dropped
+ * something you still care about.
+ */
+export function summarizeCorrections(
+  corrections: readonly Correction[],
+  opts: { includeAccepted?: boolean } = {},
+): CorrectionSummary[] {
+  return (corrections || [])
+    .filter((c) => opts.includeAccepted || isSuppressingCorrection(c))
+    .map((c) => {
+      const accepted = !isSuppressingCorrection(c);
+      const autoReason = c.reason?.startsWith("User asked to stop showing");
+      return {
+        key: c.key,
+        kind: c.kind,
+        // The internal key is the fallback so a claim is never rendered blank.
+        claim: c.rejectedInterpretation?.trim() || c.key,
+        // The old automatic reasons said nothing; showing them as if the user
+        // had written them would be dishonest, so they collapse to null.
+        why: autoReason ? null : c.reason?.trim() || null,
+        correctedTo: c.replacementUnderstanding?.trim() || null,
+        at: c.rejectedAt,
+        accepted,
+      };
+    })
+    .sort((a, b) => (a.at < b.at ? 1 : -1));
 }

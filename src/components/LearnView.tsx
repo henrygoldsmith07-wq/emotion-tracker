@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { Correction } from "@/lib/corrections";
+import { summarizeCorrections } from "@/lib/corrections";
 import type { Entry } from "@/lib/types";
 import {
   learnedInsights,
@@ -37,6 +38,7 @@ interface Props {
   corrections: Correction[];
   onSelect: (id: string) => void;
   onDismissInsight: (insight: LearningInsight) => void;
+  onAcceptInsight?: (insight: LearningInsight) => void;
   onDismissPattern: (correction: Correction) => void;
   onUseTakeaway?: (insight: LearningInsight) => void;
   onNew: () => void;
@@ -49,32 +51,175 @@ function insightTone(category: LearningInsight["category"]): string {
   return "border-border bg-card";
 }
 
+/**
+ * What you told Reflect, and what it did about it.
+ *
+ * A correction used to be invisible from the user's side — the panels counted
+ * them ("Corrections remembered", "Patterns corrected") but never once showed
+ * which reading had been withdrawn or why. Silently obeying someone is
+ * reassuring; showing them what changed because they asked is what makes the
+ * system accountable, and it is the only way to notice if Reflect has quietly
+ * dropped something you still think matters.
+ */
+function CorrectionsLedger({
+  corrections,
+  onSelect,
+}: {
+  corrections: Correction[];
+  onSelect: (id: string) => void;
+}) {
+  const summaries = summarizeCorrections(corrections, { includeAccepted: true });
+  if (summaries.length === 0) return null;
+  const withdrawn = summaries.filter((s) => !s.accepted);
+  const kept = summaries.filter((s) => s.accepted);
+
+  return (
+    <section aria-label="Corrections you have made">
+      <Disclosure
+        summary={withdrawn.length > 0 ? `What you have corrected (${withdrawn.length})` : `Readings you confirmed (${kept.length})`}
+        hint="Reflect stopped showing these, and kept the ones you agreed with"
+      >
+        <ul className="flex flex-col gap-2">
+          {summaries.map((s) => {
+            // Contradiction keys embed the entry ids, so the claim can be opened.
+            const entryIds = s.key.startsWith("contradiction:") ? s.key.split(":").slice(1) : [];
+            return (
+              <li key={`${s.kind}:${s.key}`} className="rounded-xl border border-border p-3">
+                <p className="text-[11px] font-medium uppercase tracking-wide text-muted">
+                  {s.accepted ? "You confirmed" : "You stopped seeing"}
+                </p>
+                <p className="mt-1 text-xs leading-relaxed">{s.claim}</p>
+                {s.why && <p className="mt-1 text-xs leading-relaxed text-muted">Why: {s.why}</p>}
+                {s.correctedTo && (
+                  <p className="mt-1 text-xs leading-relaxed">Your reading: {s.correctedTo}</p>
+                )}
+                {!s.why && !s.correctedTo && !s.accepted && (
+                  <p className="mt-1 text-[11px] leading-relaxed text-muted">
+                    No reason was given.
+                  </p>
+                )}
+                {entryIds.length > 0 && (
+                  <div className="mt-1.5 flex flex-wrap gap-2">
+                    {entryIds.map((id) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => onSelect(id)}
+                        className="rounded-lg border border-border px-2 py-0.5 text-[11px] text-muted hover:bg-card-hover hover:text-foreground"
+                      >
+                        Open reflection
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </Disclosure>
+    </section>
+  );
+}
+
 function InsightCard({
   insight,
   onSelect,
   onDismiss,
+  onAccept,
   onUseTakeaway,
+  accepted,
 }: {
   insight: LearningInsight;
   onSelect: (id: string) => void;
-  onDismiss: (insight: LearningInsight) => void;
+  onDismiss: (insight: LearningInsight, detail?: { reason?: string; replacement?: string }) => void;
+  onAccept?: (insight: LearningInsight) => void;
+  accepted: boolean;
   onUseTakeaway?: (insight: LearningInsight) => void;
 }) {
   const [showSources, setShowSources] = useState(false);
   const [showGrouping, setShowGrouping] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState("");
+  const [replacement, setReplacement] = useState("");
+
+  function submitRejection() {
+    onDismiss(insight, { reason: reason.trim(), replacement: replacement.trim() });
+    setRejecting(false);
+    setReason("");
+    setReplacement("");
+  }
+
   return (
     <li className={`rounded-2xl border p-4 ${insightTone(insight.category)}`}>
       <div className="flex items-start justify-between gap-3">
         <p className="text-sm font-medium leading-relaxed">{insight.headline}</p>
-        <button
-          type="button"
-          onClick={() => onDismiss(insight)}
-          aria-label="Hide this insight"
-          className="shrink-0 rounded-lg px-2 py-1 text-xs text-muted hover:bg-card-hover hover:text-foreground"
-        >
-          Hide
-        </button>
+        {/* Confirm / reject rather than a bare "Hide". A rejection used to be
+            filed with a fixed reason string the user never wrote, so Reflect
+            could obey it but could not explain it — and neither could the user. */}
+        {accepted ? (
+          <span className="shrink-0 rounded-lg px-2 py-1 text-xs text-muted">Kept</span>
+        ) : (
+          <div className="flex shrink-0 items-center gap-1">
+            {onAccept && (
+              <button
+                type="button"
+                onClick={() => onAccept(insight)}
+                aria-label="This reading is right — keep it"
+                className="rounded-lg px-2 py-1 text-xs text-muted hover:bg-card-hover hover:text-foreground"
+              >
+                Useful
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setRejecting((v) => !v)}
+              aria-expanded={rejecting}
+              aria-label="This reading is wrong — tell Reflect why"
+              className="rounded-lg px-2 py-1 text-xs text-muted hover:bg-card-hover hover:text-foreground"
+            >
+              Not right
+            </button>
+          </div>
+        )}
       </div>
+      {rejecting && (
+        <div className="mt-2 rounded-xl border border-border bg-background p-3">
+          <label className="block text-[11px] font-medium uppercase tracking-wide text-muted" htmlFor={`reason-${insight.key}`}>
+            Why is it wrong?
+          </label>
+          <textarea
+            id={`reason-${insight.key}`}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            rows={2}
+            placeholder="Optional — but it is what Reflect reads next time it sees something like this."
+            className="mt-1 w-full resize-y rounded-lg border border-border bg-card px-2 py-1.5 text-xs"
+          />
+          <label className="mt-2 block text-[11px] font-medium uppercase tracking-wide text-muted" htmlFor={`replacement-${insight.key}`}>
+            What is actually going on?
+          </label>
+          <textarea
+            id={`replacement-${insight.key}`}
+            value={replacement}
+            onChange={(e) => setReplacement(e.target.value)}
+            rows={2}
+            placeholder="Optional — your own reading, used instead of this one."
+            className="mt-1 w-full resize-y rounded-lg border border-border bg-card px-2 py-1.5 text-xs"
+          />
+          <div className="mt-2 flex justify-end gap-2">
+            <button type="button" onClick={() => setRejecting(false)} className="rounded-lg px-2.5 py-1 text-xs text-muted hover:bg-card-hover">
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={submitRejection}
+              className="rounded-lg bg-foreground px-2.5 py-1 text-xs text-background"
+            >
+              Stop showing this
+            </button>
+          </div>
+        </div>
+      )}
       {insight.detail && <p className="mt-1.5 text-xs leading-relaxed text-muted">{insight.detail}</p>}
 
       {/* Case breakdown: supported / contradicted / unresolved — the evidence
@@ -189,6 +334,7 @@ export default function LearnView({
   corrections,
   onSelect,
   onDismissInsight,
+  onAcceptInsight,
   onDismissPattern,
   onUseTakeaway,
   onNew,
@@ -196,6 +342,7 @@ export default function LearnView({
   const synthesis = learnedInsights(entries, corrections);
   const counts = learningCounts(entries);
   const hasAnyReflections = entries.some((e) => e.status === "complete");
+  const acceptedKeys = new Set(corrections.filter((c) => c.kind === "accepted").map((c) => c.key));
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-8 p-5 animate-fade-in sm:p-8">
@@ -222,7 +369,7 @@ export default function LearnView({
           <>
             <ul className="mt-3 flex flex-col gap-3">
               {synthesis.insights.map((insight) => (
-                <InsightCard key={insight.key} insight={insight} onSelect={onSelect} onDismiss={onDismissInsight} onUseTakeaway={onUseTakeaway} />
+                <InsightCard key={insight.key} insight={insight} onSelect={onSelect} onDismiss={onDismissInsight} onAccept={onAcceptInsight} accepted={acceptedKeys.has(insight.key)} onUseTakeaway={onUseTakeaway} />
               ))}
             </ul>
             {synthesis.all.length > synthesis.insights.length && (
@@ -298,7 +445,7 @@ export default function LearnView({
         >
           <ul className="flex flex-col gap-3">
             {synthesis.all.slice(synthesis.insights.length).map((insight) => (
-              <InsightCard key={insight.key} insight={insight} onSelect={onSelect} onDismiss={onDismissInsight} onUseTakeaway={onUseTakeaway} />
+              <InsightCard key={insight.key} insight={insight} onSelect={onSelect} onDismiss={onDismissInsight} onAccept={onAcceptInsight} accepted={acceptedKeys.has(insight.key)} onUseTakeaway={onUseTakeaway} />
             ))}
           </ul>
         </Disclosure>
@@ -309,6 +456,8 @@ export default function LearnView({
           Complete a reflection and follow up on it — that loop is where every insight here comes from.
         </p>
       )}
+
+      <CorrectionsLedger corrections={corrections} onSelect={onSelect} />
 
       <Disclosure
         summary="More detail"

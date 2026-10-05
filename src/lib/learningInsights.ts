@@ -15,7 +15,7 @@
 //      is simply absent. An empty Learn screen says so instead of guessing.
 
 import type { Entry, LongitudinalReview, PredictionRecord } from "./types";
-import { assumptionGroupKey, type Correction } from "./corrections";
+import { assumptionGroupKey, suppressesInsight, type Correction } from "./corrections";
 import { detectRecurringAssumptions } from "./longitudinal";
 import { actionOutcomes, learningSnapshot } from "./learningSignals";
 import { allTopics } from "./search";
@@ -632,7 +632,7 @@ function candidateInsights(entries: readonly Entry[], now: Date): (LearningInsig
 
 export function learnedInsights(entries: readonly Entry[], corrections: Correction[] = [], now = new Date()): LearningSynthesis {
   const reviewed = reviewedEntries(entries);
-  const dismissed = (insight: LearningInsight) => corrections.some((c) => c.key === insight.key);
+  const dismissed = (insight: LearningInsight) => suppressesInsight(insight, corrections);
 
   const all = candidateInsights(entries, now)
     .filter((c): c is LearningInsightDraft => c !== null)
