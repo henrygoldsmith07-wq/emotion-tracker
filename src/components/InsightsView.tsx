@@ -26,10 +26,15 @@ interface Props {
   onBack?: () => void;
   corrections?: Correction[];
   onDismissPattern?: (key: string, label: string) => void;
+  onSelect?: (id: string) => void;
   embedded?: boolean;
 }
 
-export default function InsightsView({ entries, onBack, corrections = [], onDismissPattern, embedded = false }: Props) {
+function dedupe(values: string[]): string[] {
+  return Array.from(new Set(values));
+}
+
+export default function InsightsView({ entries, onBack, corrections = [], onDismissPattern, onSelect, embedded = false }: Props) {
   const completed = entries.filter((e) => e.status === "complete" && e.summary);
 
   // Raw wording is preserved on every entry; aggregation folds synonyms into a
@@ -45,17 +50,50 @@ export default function InsightsView({ entries, onBack, corrections = [], onDism
   const signals = learningSnapshot(entries);
   const [showFrequency, setShowFrequency] = useState(false);
 
-  const biasMap = new Map<string, number>();
+  // A BiasFlag is a *label the reflection suggested*, carrying the evidence it
+// cited at the time. This aggregation used to keep only `type` and throw the
+// evidence away, then render the result under "Pattern signals seen
+// repeatedly" — a heading that reads as if Reflect observed the pattern
+// itself. It collects the evidence so each label can be shown with what is
+// (or isn't) behind it.
+interface BiasSignal {
+  type: string;
+  count: number;
+  entryIds: string[];
+  evidenceFor: string[];
+  evidenceAgainst: string[];
+  confidences: number[];
+}
+
+const biasMap = new Map<string, BiasSignal>();
   for (const e of completed) {
     for (const b of e.summary!.possibleBiases) {
       const t = b.type.trim();
-      if (t) biasMap.set(t, (biasMap.get(t) || 0) + 1);
+      if (!t) continue;
+      const signal = biasMap.get(t) ?? {
+        type: t,
+        count: 0,
+        entryIds: [],
+        evidenceFor: [],
+        evidenceAgainst: [],
+        confidences: [],
+      };
+      signal.count += 1;
+      signal.entryIds.push(e.id);
+      for (const x of b.evidenceFor ?? []) if (x.trim()) signal.evidenceFor.push(x.trim());
+      for (const x of b.evidenceAgainst ?? []) if (x.trim()) signal.evidenceAgainst.push(x.trim());
+      if (typeof b.confidence === "number") signal.confidences.push(b.confidence);
+      biasMap.set(t, signal);
     }
   }
-  const biases = Array.from(biasMap.entries())
-    .sort((a, b) => b[1] - a[1])
+  const biases = Array.from(biasMap.values())
+    .sort((a, b) => b.count - a.count)
     .slice(0, 6);
-  const visibleBiases = biases.filter(([type]) => !corrections.some((correction) => correction.key === patternKey({ kind: "bias", label: type })));
+  const visibleBiases = biases.filter(
+    (b) => !corrections.some((correction) => correction.key === patternKey({ kind: "bias", label: b.type })),
+  );
+  // A label that cited nothing is a guess, however many times it appeared.
+  const unsourcedBiases = visibleBiases.filter((b) => b.evidenceFor.length === 0).length;
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -345,23 +383,75 @@ export default function InsightsView({ entries, onBack, corrections = [], onDism
 
           {visibleBiases.length > 0 && (
             <div>
-              <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-muted">
-                Pattern signals seen repeatedly
+              <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
+                Patterns your reflections named
               </h3>
-              <div className="flex flex-wrap gap-2">
-                {visibleBiases.map(([type, count]) => (
-                  <span
-                    key={type}
-                    className="inline-flex items-center gap-1 rounded-full border border-review/30 bg-reviewsoft px-3 py-1 text-sm"
+              {/* These labels were written by a reflection, not observed by
+                  Reflect across your history. Repetition means the same label
+                  recurred — not that the pattern is established. Say so, and
+                  say when a label was cited with nothing behind it. */}
+              <p className="mb-3 max-w-xl text-xs leading-relaxed text-muted">
+                Each reflection can name a pattern and say why. A count means the label
+                recurred across that many reflections — it is not a score, and a label
+                repeated is not a label confirmed.
+                {unsourcedBiases > 0 && (
+                  <>
+                    {" "}
+                    <span className="text-amber-700">
+                      {unsourcedBiases === 1 ? "One label here" : `${unsourcedBiases} labels here`} cited no
+                      evidence at all
+                      {unsourcedBiases === 1 ? " — treat it" : " — treat them"} as a guess.
+                    </span>
+                  </>
+                )}
+              </p>
+              <ul className="flex flex-col gap-1.5">
+                {visibleBiases.map((b) => (
+                  <li
+                    key={b.type}
+                    className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-review/30 bg-reviewsoft px-3 py-1.5"
                   >
-                    {type}{" "}
-                    <span className="text-muted">×{count}</span>
-                    {onDismissPattern && <button type="button" onClick={() => onDismissPattern(patternKey({ kind: "bias", label: type }), type)} className="ml-1 text-[11px] text-muted hover:text-foreground" aria-label={`Stop showing ${type}`}>
-                      hide
-                    </button>}
-                  </span>
+                    <span className="text-sm">{b.type}</span>
+                    <span className="text-muted">×{b.count}</span>
+                    <details className="min-w-0 basis-full">
+                      <summary className="cursor-pointer list-none text-[11px] text-muted underline decoration-dotted underline-offset-2 hover:text-foreground">
+                        {b.evidenceFor.length > 0 ? `Cited in ${b.evidenceFor.length} passage${b.evidenceFor.length === 1 ? "" : "s"}` : "No evidence cited"}
+                      </summary>
+                      <div className="mt-1.5 border-t border-review/20 pt-1.5 text-[11px] leading-relaxed">
+                        {b.evidenceFor.length > 0 && (
+                          <p className="text-muted">
+                            <span className="font-medium text-foreground/80">Cited for:</span>{" "}
+                            {dedupe(b.evidenceFor).slice(0, 3).map((x) => `“${x}”`).join(" · ")}
+                          </p>
+                        )}
+                        {b.evidenceAgainst.length > 0 && (
+                          <p className="mt-1 text-muted">
+                            <span className="font-medium text-foreground/80">Cited against:</span>{" "}
+                            {dedupe(b.evidenceAgainst).slice(0, 3).map((x) => `“${x}”`).join(" · ")}
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onSelect?.(b.entryIds[0])}
+                          className="mt-1 text-[11px] text-accent underline decoration-dotted underline-offset-2"
+                        >
+                          Open the reflection that named it →
+                        </button>
+                      </div>
+                    </details>
+                    {onDismissPattern && (
+                      <button
+                        type="button"
+                        onClick={() => onDismissPattern(patternKey({ kind: "bias", label: b.type }), b.type)}
+                        className="ml-auto text-[11px] text-muted hover:text-foreground"
+                        aria-label={`Stop showing ${b.type}`}
+                      >
+                        hide
+                      </button>
+                    )}
+                  </li>
                 ))}
-              </div>
+              </ul>
             </div>
           )}
 

@@ -124,6 +124,25 @@ describe("filterHistory", () => {
     expect(filterHistory(rows, { ...DEFAULT_HISTORY_FILTERS, followUp: "none" }).map((e) => e.id).length).toBe(3);
   });
 
+  // "Due" has to mean one thing across the app. The nav badge, Home and Check
+  // all read openRealityChecks(), which also catches a prediction window that
+  // closed with no outcome and a falsifier never checked — neither of which has
+  // a followUpAt date. Given the canonical set, History agrees with them.
+  it("uses the canonical due set rather than a date-only test", () => {
+    const canonical = new Set(["due1", "full1"]);
+    expect(
+      filterHistory(rows, { ...DEFAULT_HISTORY_FILTERS, followUp: "due" }, { dueEntryIds: canonical })
+        .map((e) => e.id)
+        .sort(),
+    ).toEqual(["due1", "full1"]);
+  });
+
+  it("an empty canonical set means nothing is due", () => {
+    expect(
+      filterHistory(rows, { ...DEFAULT_HISTORY_FILTERS, followUp: "due" }, { dueEntryIds: new Set() }),
+    ).toEqual([]);
+  });
+
   it("filters by date range and emotion", () => {
     expect(filterHistory(rows, { ...DEFAULT_HISTORY_FILTERS, from: "2026-09-04" }).map((e) => e.id).sort()).toEqual(["full1", "pred1"]);
     expect(filterHistory(rows, { ...DEFAULT_HISTORY_FILTERS, emotion: "anx" }).map((e) => e.id)).toEqual(["quick1"]);
