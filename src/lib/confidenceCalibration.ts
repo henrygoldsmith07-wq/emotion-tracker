@@ -72,12 +72,17 @@ export function buildCalibrationReport(records: HumanReviewRecord[]): Calibratio
   const moderate = bands.find((b) => b.band === "moderate")!;
   const low = bands.find((b) => b.band === "low")!;
   let ordering: CalibrationReport["ordering"] = "insufficient data";
+  // Whether the ordering verdict rests on all three bands or only the weak
+  // high-vs-low pair. A provisional ordering must never be worded like a
+  // settled one — one review in the high band is not evidence of anything.
+  let provisional = false;
   if (high.n >= minN && moderate.n >= minN && low.n >= minN) {
     if (high.supportedRate != null && moderate.supportedRate != null && low.supportedRate != null) {
       ordering = high.supportedRate > moderate.supportedRate && moderate.supportedRate > low.supportedRate ? "correct" : "inverted";
     }
   } else if (high.n >= 1 && low.n >= 1 && high.supportedRate != null && low.supportedRate != null) {
-    // weaker check with just high vs low
+    // Weaker check with just high vs low. Recorded, never stated as a verdict.
+    provisional = true;
     if (high.supportedRate > low.supportedRate) ordering = "correct";
     else if (high.supportedRate < low.supportedRate) ordering = "inverted";
   }
@@ -85,8 +90,10 @@ export function buildCalibrationReport(records: HumanReviewRecord[]): Calibratio
   let note: string;
   if (totalReviewed === 0) note = "No reviewed interpretations yet — calibration cannot be measured.";
   else if (totalReviewed < 10) note = `Only ${totalReviewed} reviewed — bands are too thin to judge calibration.`;
+  else if (provisional && ordering === "inverted") note = `Higher-confidence readings were confirmed less often than lower ones so far, but the bands behind that (${high.n} high, ${low.n} low) are too thin to call — collect more before reading anything into it.`;
+  else if (provisional && ordering === "correct") note = `Higher-confidence readings were confirmed more often than lower ones so far, but the bands behind that (${high.n} high, ${low.n} low) are too thin to call.`;
   else if (ordering === "correct") note = "High-confidence interpretations have the highest confirmation — calibration ordering is correct.";
-  else if (ordering === "inverted") note = "Calibration is inverted: higher confidence did not yield higher confirmation — model is miscalibrated.";
+  else if (ordering === "inverted") note = "Calibration is inverted: higher-confidence interpretations were confirmed less often than lower ones.";
   else note = `Reviewed ${totalReviewed} · weighted calibration error ${weightedCalibrationError != null ? (weightedCalibrationError * 100).toFixed(1) + "%" : "—"}.`;
 
   // Ordering ≠ quality: "correct" ordering with a large absolute error means

@@ -121,4 +121,53 @@ describe("confidence calibration", () => {
     expect(report.bands.every(b=>b.n===0)).toBe(true);
     expect(report.ordering).toBe("insufficient data");
   });
+
+  // A single review in the high band used to be enough to render the verdict
+  // "Calibration is inverted … model is miscalibrated". One data point cannot
+  // support that, so the weak high-vs-low branch must stay provisional.
+  it("never states a calibration verdict from a single review per band", () => {
+    const mk = (id:string, conf:number, support:"supported"|"unsupported") =>
+      createReviewRecord({
+        interpretationId: id,
+        anonymizedInterpretation: anonymizeInterpretation({ id, confidence: conf }),
+        confidence: conf,
+        labels: support==="supported" ? ["directly supported observation"] : ["unsupported claim"],
+        reviewedAt: "2026-01-01T00:00:00.000Z",
+      });
+    // high n=1 (unsupported), low n=1 (supported) => inverted, but on 2 reviews.
+    // Moderate reviews pad the total past the 10-review note gate.
+    const records = [
+      mk("h1", 0.9, "unsupported"),
+      mk("l1", 0.2, "supported"),
+      ...[...Array(9)].map((_, i) => mk(`m${i}`, 0.5, "unsupported")),
+    ];
+    const report = buildCalibrationReport(records);
+
+    expect(report.ordering).toBe("inverted");
+    expect(report.note).toMatch(/too thin to call/);
+    expect(report.note).not.toMatch(/miscalibrated/);
+    // The numbers behind it are still reported — only the verdict is withheld.
+    expect(report.weightedCalibrationError).not.toBeNull();
+  });
+
+  it("does state the verdict once every band clears the floor", () => {
+    const mk = (id:string, conf:number, support:"supported"|"unsupported") =>
+      createReviewRecord({
+        interpretationId: id,
+        anonymizedInterpretation: anonymizeInterpretation({ id, confidence: conf }),
+        confidence: conf,
+        labels: support==="supported" ? ["directly supported observation"] : ["unsupported claim"],
+        reviewedAt: "2026-01-01T00:00:00.000Z",
+      });
+    const records = [
+      ...[...Array(5)].map((_, i) => mk(`h${i}`, 0.9, "unsupported")),
+      ...[...Array(5)].map((_, i) => mk(`m${i}`, 0.5, "unsupported")),
+      ...[...Array(5)].map((_, i) => mk(`l${i}`, 0.2, "supported")),
+    ];
+    const report = buildCalibrationReport(records);
+
+    expect(report.ordering).toBe("inverted");
+    expect(report.note).toMatch(/Calibration is inverted/);
+    expect(report.note).not.toMatch(/too thin to call/);
+  });
 });
