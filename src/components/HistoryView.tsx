@@ -43,7 +43,15 @@ export default function HistoryView({ entries, selectedId, onSelect, onDelete, o
 
   // Search first (relevance-ranked, local), then the structured filters.
   // Both operate on copies — the stored list is never touched.
-  const searched = query.trim() ? automaticSearch(entries, query, 100) : entries;
+  //
+  // automaticSearch tokenises and scores the whole corpus, so running it on
+  // every render meant every keystroke — and every unrelated state change —
+  // re-scored every entry. This is the screen people open daily; the work only
+  // depends on the query and the entries.
+  const searched = useMemo(
+    () => (query.trim() ? automaticSearch(entries, query, 100) : entries),
+    [entries, query],
+  );
   const filtered = filterHistory(searched, filters);
 
   const sorted = filtered.slice().sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
