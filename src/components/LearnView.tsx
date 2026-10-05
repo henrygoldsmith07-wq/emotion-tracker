@@ -44,6 +44,22 @@ interface Props {
   onNew: () => void;
 }
 
+/** Evidence rows shown before the list defers the rest to History. */
+const EVIDENCE_ROWS = 8;
+
+const VERDICT_LABEL: Record<string, string> = {
+  supported: "held",
+  unsupported: "contradicted",
+  partial: "partly held",
+  unclear: "unclear",
+};
+
+function shortDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
 function insightTone(category: LearningInsight["category"]): string {
   if (category === "assumption-contradicted" || category === "negative-expectation") return "border-emerald-500/30 bg-emerald-500/10";
   if (category === "prediction-bias" || category === "context-contrast") return "border-sky-500/30 bg-sky-500/10";
@@ -128,12 +144,14 @@ function InsightCard({
   onAccept,
   onUseTakeaway,
   accepted,
+  entryById,
 }: {
   insight: LearningInsight;
   onSelect: (id: string) => void;
   onDismiss: (insight: LearningInsight, detail?: { reason?: string; replacement?: string }) => void;
   onAccept?: (insight: LearningInsight) => void;
   accepted: boolean;
+  entryById: Map<string, Entry>;
   onUseTakeaway?: (insight: LearningInsight) => void;
 }) {
   const [showSources, setShowSources] = useState(false);
@@ -309,18 +327,39 @@ function InsightCard({
             {showSources ? "Hide reflections" : `Show the ${insight.entryIds.length} reflection${insight.entryIds.length === 1 ? "" : "s"} behind this`}
           </button>
           {showSources && (
-            <ul className="mt-2 flex flex-wrap gap-1.5">
-              {insight.entryIds.slice(0, 8).map((id) => (
-                <li key={id}>
-                  <button
-                    type="button"
-                    onClick={() => onSelect(id)}
-                    className="rounded-full border border-border bg-background px-2.5 py-1 text-xs hover:bg-card-hover"
-                  >
-                    Open reflection
-                  </button>
+            <ul className="mt-2 flex flex-col gap-1">
+              {insight.entryIds.slice(0, EVIDENCE_ROWS).map((id) => {
+                const source = entryById.get(id);
+                return (
+                  <li key={id}>
+                    <button
+                      type="button"
+                      onClick={() => onSelect(id)}
+                      className="flex w-full items-baseline gap-2 rounded-lg border border-border bg-background px-2.5 py-1.5 text-left text-xs hover:bg-card-hover"
+                    >
+                      {/* Eight buttons all reading "Open reflection" told the
+                          user nothing until they opened all eight. Date and
+                          verdict make the list readable at a glance. */}
+                      <span className="shrink-0 tabular-nums text-muted">
+                        {source ? shortDate(source.createdAt) : "—"}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate">{source?.title ?? "Reflection"}</span>
+                      {source?.longitudinalReview?.assumptionVerdict && (
+                        <span className="shrink-0 text-[10px] text-muted">
+                          {VERDICT_LABEL[source.longitudinalReview.assumptionVerdict]}
+                        </span>
+                      )}
+                      <span className="shrink-0 text-[10px] text-accent">Open →</span>
+                    </button>
+                  </li>
+                );
+              })}
+              {insight.entryIds.length > EVIDENCE_ROWS && (
+                <li className="px-1 pt-0.5 text-[11px] text-muted">
+                  +{insight.entryIds.length - EVIDENCE_ROWS} more behind this — open the reflection above
+                  or use History to search the rest.
                 </li>
-              ))}
+              )}
             </ul>
           )}
         </div>
@@ -343,6 +382,7 @@ export default function LearnView({
   const counts = learningCounts(entries);
   const hasAnyReflections = entries.some((e) => e.status === "complete");
   const acceptedKeys = new Set(corrections.filter((c) => c.kind === "accepted").map((c) => c.key));
+  const entryById = new Map(entries.map((e) => [e.id, e]));
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-8 p-5 animate-fade-in sm:p-8">
@@ -369,7 +409,7 @@ export default function LearnView({
           <>
             <ul className="mt-3 flex flex-col gap-3">
               {synthesis.insights.map((insight) => (
-                <InsightCard key={insight.key} insight={insight} onSelect={onSelect} onDismiss={onDismissInsight} onAccept={onAcceptInsight} accepted={acceptedKeys.has(insight.key)} onUseTakeaway={onUseTakeaway} />
+                <InsightCard key={insight.key} insight={insight} onSelect={onSelect} onDismiss={onDismissInsight} onAccept={onAcceptInsight} accepted={acceptedKeys.has(insight.key)} onUseTakeaway={onUseTakeaway} entryById={entryById} />
               ))}
             </ul>
             {synthesis.all.length > synthesis.insights.length && (
@@ -445,7 +485,7 @@ export default function LearnView({
         >
           <ul className="flex flex-col gap-3">
             {synthesis.all.slice(synthesis.insights.length).map((insight) => (
-              <InsightCard key={insight.key} insight={insight} onSelect={onSelect} onDismiss={onDismissInsight} onAccept={onAcceptInsight} accepted={acceptedKeys.has(insight.key)} onUseTakeaway={onUseTakeaway} />
+              <InsightCard key={insight.key} insight={insight} onSelect={onSelect} onDismiss={onDismissInsight} onAccept={onAcceptInsight} accepted={acceptedKeys.has(insight.key)} onUseTakeaway={onUseTakeaway} entryById={entryById} />
             ))}
           </ul>
         </Disclosure>
