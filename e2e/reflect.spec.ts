@@ -39,6 +39,29 @@ test.beforeEach(async ({ page }) => {
   await page.reload();
 });
 
+test("first-run onboarding explains the contract without blocking the start action", async ({ page }) => {
+  const panel = page.getByTestId("onboarding-panel");
+  await expect(panel).toBeVisible();
+
+  // It states what makes evidence possible, not a feature tour.
+  await expect(panel).toContainText("this is a notebook, not a clinician.");
+  await expect(panel).toContainText(/no streak/i);
+
+  // Non-blocking by design: the primary action is still right there and usable.
+  await page.getByRole("button", { name: "Full reflection →" }).click();
+  await expect(panel).toHaveCount(0);
+
+  // Navigating away does not count as dismissing it.
+  await page.getByTestId("nav-reflect").click();
+  await expect(panel).toBeVisible();
+
+  // Dismissing sticks across a reload.
+  await panel.getByRole("button", { name: "Got it" }).click();
+  await expect(panel).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId("onboarding-panel")).toHaveCount(0);
+});
+
 test("first reflection keeps the primary start action usable", async ({ page }) => {
   await page.getByRole("button", { name: "Full reflection →" }).click();
   const box = page.getByPlaceholder(/What happened/i);
