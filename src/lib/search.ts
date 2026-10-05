@@ -43,6 +43,10 @@ const FIELD_WEIGHTS: [string, number][] = [
   // title and emotion are the strongest signals
   ["title", 3],
   ["emotion", 3],
+  // A locked prediction is the commitment this product is built around, and it
+  // was not indexed at all: "what have I predicted about exams?" could only be
+  // answered by outcome, never by what the user actually said would happen.
+  ["prediction", 3],
   ["trigger", 2],
   ["event", 2],
   ["assumption", 2],
@@ -56,16 +60,25 @@ const FIELD_WEIGHTS: [string, number][] = [
 
 function buildWeightedDoc(e: Entry): string {
   const t = e.summary?.trace;
+  const p = e.prediction;
   const fields: Record<string, string> = {
     title: e.title,
     emotion: [e.summary?.coreEmotion ?? "", t?.namedEmotion ?? ""].join(" "),
+    prediction: [p?.statement ?? "", p?.targetOutcome ?? "", p?.notes ?? "", p?.contextTag ?? ""].join(" "),
     trigger: (e.summary?.underlyingTriggers ?? []).join(" "),
     event: t?.event ?? "",
     assumption: (t?.assumptions ?? []).join(" "),
     alternative: (t?.alternativeInterpretations ?? []).join(" "),
     observation: (t?.observations ?? []).join(" "),
     other: [e.summary?.otherPerspective ?? "", e.summary?.balancedAssessment ?? ""].join(" "),
-    outcome: [e.longitudinalReview?.actualOutcome ?? "", e.longitudinalReview?.calibrationNote ?? ""].join(" "),
+    outcome: [
+      e.longitudinalReview?.actualOutcome ?? "",
+      e.longitudinalReview?.calibrationNote ?? "",
+      // The prediction's own target and structured outcome live here so a
+      // search for what was expected returns the forecast too.
+      t?.predictedOutcome ?? "",
+      p?.outcome ?? "",
+    ].join(" "),
     note: e.summary?.suggestedNextSteps?.join(" ") ?? "",
     message: e.messages.map((m) => m.content).join(" "),
   };
