@@ -181,9 +181,14 @@ test("due follow-up opens Reality Check and completing it clears the queue", asy
   await expect(page.getByTestId("due-queue")).toBeVisible();
   await expect(page.getByText("1 thing to check")).toBeVisible();
 
-  // Check tab shows the same queue and carries the badge count.
+  // Check is its own worklist, not a second copy of Home: the Check tab used
+  // to render HomeView verbatim, so two of five nav destinations were identical
+  // in the exact state a user spends most of their time in.
   await page.getByTestId("nav-check").click();
-  await expect(page.getByTestId("due-queue")).toBeVisible();
+  await expect(page.getByTestId("check-view")).toBeVisible();
+  await expect(page.getByTestId("check-view").getByText("1 thing to check")).toBeVisible();
+  // The same question, reachable from the worklist.
+  await expect(page.getByRole("button", { name: "Check what happened →" }).first()).toBeVisible();
 
   await page.getByRole("button", { name: "Check what happened →" }).first().click();
 

@@ -97,7 +97,10 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
   const lowBand = self.bands.find((b) => b.band === "low");
   const contrastInsight =
     highBand && lowBand && highBand.n >= 3 && lowBand.n >= 3 && highBand.supportedRate != null && lowBand.supportedRate != null
-      ? `Low-confidence readings were supported ${Math.round(lowBand.supportedRate * 100)}% of the time — the gap shows how much certainty actually earns.`
+      // "how much certainty actually earns" turns an association between
+      // confidence and support into a claim about what confidence is worth —
+      // a causal/valuation statement the two rates cannot support.
+      ? `Low-confidence readings were supported ${Math.round(lowBand.supportedRate * 100)}% of the time, against ${Math.round(highBand.supportedRate * 100)}% for high-confidence ones. Higher confidence went with more support here, but these are two rates, not a measure of what certainty is worth.`
       : null;
 
   const corpusGroups = useMemo(() => groupByInterpretation(corpusRecords), [corpusRecords]);

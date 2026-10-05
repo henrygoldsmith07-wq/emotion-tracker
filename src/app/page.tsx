@@ -33,6 +33,7 @@ import SettingsView from "@/components/SettingsView";
 import NewEntryForm from "@/components/NewEntryForm";
 import OnboardingPanel from "@/components/OnboardingPanel";
 import HomeView from "@/components/HomeView";
+import CheckView from "@/components/CheckView";
 import LocalReflection from "@/components/LocalReflection";
 import ReflectionSession from "@/components/ReflectionSession";
 import QuickReflection from "@/components/QuickReflection";
@@ -395,7 +396,7 @@ export default function Home() {
           <HistoryView entries={entries} selectedId={null} onSelect={handleSelect} onDelete={handleDelete} onNew={handleNew} onRealityCheck={handleRealityCheck} />
         ) : screen.kind === "view" && screen.view === "check" ? (
           due.length > 0 ? (
-            <HomeView entries={entries} onNew={handleNew} onSelect={handleSelect} onRealityCheck={handleRealityCheck} />
+            <CheckView entries={entries} onRealityCheck={handleRealityCheck} onNew={() => handleNew("quick")} />
           ) : (
             <div className="mx-auto flex max-w-2xl flex-col items-center gap-3 p-10 text-center animate-fade-in" data-testid="check-empty">
               <p className="text-3xl opacity-70">✓</p>

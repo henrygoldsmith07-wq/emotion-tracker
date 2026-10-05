@@ -100,6 +100,37 @@ describe("automaticSearch", () => {
     expect(automaticSearch([a], "feedback")).toHaveLength(1);
     expect(automaticSearch([a], "")).toEqual([a]);
   });
+
+  // "What have I predicted about exams?" was unanswerable: the locked
+  // prediction — the commitment this whole product is built around — was not
+  // in the search document at all, so the only way to find one was by outcome.
+  it("finds a reflection by what it predicted, not only by what happened", () => {
+    const predicted = entry({
+      title: "Standup",
+      prediction: {
+        statement: "The exam results will arrive on Thursday",
+        targetOutcome: "results on Thursday",
+        contextTag: "exams",
+        notes: null,
+        outcome: null,
+      } as never,
+    });
+    const unrelated = entry({ title: "Lunch", prediction: null });
+    expect(automaticSearch([unrelated, predicted], "exam")[0]?.id).toBe(predicted.id);
+  });
+
+  it("finds a reflection by the area its prediction was tagged with", () => {
+    const tagged = entry({
+      prediction: {
+        statement: "She will reply this week",
+        targetOutcome: "reply",
+        contextTag: "work",
+        notes: null,
+        outcome: null,
+      } as never,
+    });
+    expect(automaticSearch([tagged], "work")).toHaveLength(1);
+  });
 });
 
 describe("allTopics + relationships", () => {

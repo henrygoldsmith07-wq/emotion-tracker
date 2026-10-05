@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import type { Entry } from "@/lib/types";
 import { resurfacingQueue } from "@/lib/longitudinal";
-import { openRealityChecks, REALITY_CHECK_LABEL, type RealityCheck } from "@/lib/realityChecks";
+import { openRealityChecks } from "@/lib/realityChecks";
+import { RealityCheckCard } from "./RealityCheckCard";
 import {
   HANDWRITTEN_THRESHOLD,
   handwrittenCount,
@@ -22,34 +22,12 @@ import {
 // hole in the calibration denominator), and a falsifier that was written but
 // never checked — the most precise question Reflect ever produces.
 
-function daysAgoLabel(iso: string | null, nowMs: number | null): string {
-  if (!iso) return "Scheduled";
-  if (nowMs == null) return "";
-  const days = Math.floor((nowMs - new Date(iso).getTime()) / 86400000);
-  if (days <= 0) return "Today";
-  if (days === 1) return "1 day overdue";
-  return `${days} days overdue`;
-}
-
-/** Overdue label for a reality check that may be due today or in the future. */
-function realityDueLabel(check: RealityCheck, nowMs: number | null): string {
-  if (check.kind === "follow_up") return daysAgoLabel(check.dueAt, nowMs);
-  if (check.daysOpen <= 0) return "Due today";
-  return check.daysOpen === 1 ? "1 day overdue" : `${check.daysOpen} days overdue`;
-}
-
 export default function HomeView({ entries, onNew, onSelect, onRealityCheck }: {
   entries: Entry[];
   onNew: (mode: "quick" | "full") => void;
   onSelect: (id: string) => void;
   onRealityCheck: (id: string) => void;
 }) {
-  const [nowMs, setNowMs] = useState<number | null>(null);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setNowMs(Date.now()), 0);
-    return () => window.clearTimeout(timer);
-  }, []);
-
   // Due queue = things reality can answer NOW. This is the whole point of the
   // product, so it outranks everything else on this screen. Reads the same
   // canonical queue as the nav badge and the Check tab gate, so this screen can
@@ -90,27 +68,8 @@ export default function HomeView({ entries, onNew, onSelect, onRealityCheck }: {
             the learning happens — usually under a minute each.
           </p>
           <ul className="mt-4 flex flex-col gap-3">
-            {due.map(({ entry, check }) => (
-              <li key={check.id} className="rounded-2xl border-2 border-amber-500/40 bg-amber-500/5 p-4">
-                <div className="flex items-baseline justify-between gap-3">
-                  <p className="text-[11px] font-medium uppercase tracking-wide text-amber-700">
-                    {REALITY_CHECK_LABEL[check.kind]} · {realityDueLabel(check, nowMs)}
-                  </p>
-                  {check.blocksCalibration && (
-                    <span className="text-[10px] uppercase tracking-wide text-amber-700">affects your calibration</span>
-                  )}
-                </div>
-                <p className="mt-1.5 text-sm font-medium leading-relaxed">{check.question}</p>
-                <p className="mt-1 text-sm italic leading-relaxed text-foreground/80">“{check.committed}”</p>
-                <p className="mt-1 text-[11px] leading-relaxed text-muted">{check.reason}</p>
-                <button
-                  type="button"
-                  onClick={() => onRealityCheck(entry.id)}
-                  className="mt-3 w-full rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 sm:w-auto"
-                >
-                  {check.kind === "falsifier" ? "Check this →" : "Check what happened →"}
-                </button>
-              </li>
+            {due.map((item) => (
+              <RealityCheckCard key={item.check.id} item={item} onRealityCheck={onRealityCheck} />
             ))}
           </ul>
         </section>

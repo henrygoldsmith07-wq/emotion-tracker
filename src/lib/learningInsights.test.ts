@@ -31,6 +31,8 @@ function reviewedEntry(overrides: {
   action?: string;
   createdAt?: string;
   prediction?: Partial<PredictionRecord>;
+  coreEmotion?: string;
+  context?: { situation?: string };
 }): Entry {
   const statement = "They will give one example";
   return {
@@ -39,13 +41,14 @@ function reviewedEntry(overrides: {
     title: `Entry ${overrides.id}`,
     messages: [{ role: "user", content: "what happened" }],
     status: "complete",
+    context: overrides.context,
     summary: {
       trace: trace({
         assumptions: [overrides.assumption ?? "They think I'm incompetent"],
         intendedAction: overrides.action ?? "Ask for one concrete example",
         predictedOutcome: overrides.prediction ? statement : "",
       }),
-      coreEmotion: "shame",
+      coreEmotion: overrides.coreEmotion ?? "shame",
       underlyingTriggers: [],
       possibleBiases: [],
       otherPerspective: "",
@@ -88,6 +91,35 @@ function reviewedEntry(overrides: {
 }
 
 describe("learnedInsights — evidence-backed learning signals", () => {
+  // Every other insight in this file carries weaknessCaveat(n). This one did
+  // not: it asserted a flat fact about what the user feels ("shame is the
+  // feeling you name most often") at as few as two reflections, with
+  // caveat: null. A claim's grammar must match its tier.
+  it("never states a bare fact about the user's emotional state without a caveat", () => {
+    const entries = [
+      reviewedEntry({ id: "a", verdict: "unsupported", context: { situation: "the standup" } }),
+      reviewedEntry({ id: "b", verdict: "unsupported", context: { situation: "the standup" } }),
+    ];
+    const insight = learnedInsights(entries).all.find((i) => i.category === "emotion-context");
+    expect(insight).toBeDefined();
+    expect(insight!.evidenceCount).toBe(2);
+    // Below the strong-claim floor the claim is marked as early signal.
+    expect(insight!.caveat).toBeTruthy();
+    expect(insight!.weakEvidence).toBe(true);
+  });
+
+  it("reports the count rather than asserting a bare superlative", () => {
+    const entries = [
+      reviewedEntry({ id: "a", verdict: "unsupported", context: { situation: "the standup" } }),
+      reviewedEntry({ id: "b", verdict: "unsupported", context: { situation: "the standup" } }),
+    ];
+    const insight = learnedInsights(entries).all.find((i) => i.category === "emotion-context");
+    expect(insight!.headline).toContain("2 of");
+    expect(insight!.headline).not.toMatch(/is the feeling you/);
+    // The detail still names the boundary: a label the user chose.
+    expect(insight!.detail).toMatch(/not a claim about what you felt/);
+  });
+
   it("surfaces a contradicted assumption only when it recurs", () => {
     const entries = [
       reviewedEntry({ id: "a", verdict: "unsupported", assumption: "They think I'm incompetent" }),

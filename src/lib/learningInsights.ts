@@ -237,9 +237,13 @@ function bandInsight(entries: readonly Entry[]): LearningInsightDraft | null {
     return {
       key: `insight:band:${label}`,
       category: "prediction-bias",
+      // "than you expected" asserts an inner expectation the product cannot read —
+      // what it can read is the number the user wrote down. Stating the drift
+      // as a comparison between two recorded numbers keeps the finding and
+      // drops the mind-reading.
       headline: said > real
-        ? `Your ${label} predictions have happened less often than you expected.`
-        : `Your ${label} predictions have happened more often than you expected.`,
+        ? `Your ${label} predictions landed less often than the probability you gave them.`
+        : `Your ${label} predictions landed more often than the probability you gave them.`,
       detail: `You put ${Math.round(said * 100)}% on these; ${Math.round(real * 100)}% of them landed (partly counts as half).`,
       evidenceCount: n,
       weakEvidence: n < MIN_EVIDENCE_FOR_STRONG_CLAIM,
@@ -440,16 +444,27 @@ function emotionContextInsight(entries: readonly Entry[]): LearningInsightDraft 
     const top = [...counts.values()].sort((a, b) => b.ids.length - a.ids.length)[0];
     if (!top || top.ids.length < MIN_EVIDENCE_FOR_ANY_CLAIM) continue;
     const n = top.ids.length;
+    // This insight used to assert a flat fact about the user's inner state —
+    // "shame is the feeling you name most often" — with no caveat at all, at as
+    // few as two reflections. It is the one place in this file where the
+    // grammar outran the evidence, and the one place the product speaks about
+    // what someone feels rather than what they wrote.
+    //
+    // Two changes, both about staying inside the data: report the count rather
+    // than asserting the superlative, and carry the standard weakness caveat so
+    // a two-reflection sample is labelled as the early signal it is. The detail
+    // line still says plainly that this is a label the user chose.
+    const superlative = top.ids.length >= MIN_EVIDENCE_FOR_STRONG_CLAIM ? "most often" : "most often so far";
     return {
       key: `insight:emotion:${topic.tag}:${top.label.toLowerCase()}`,
       category: "emotion-context",
-      headline: `“${top.label}” is the feeling you name most often in ${topic.tag} reflections.`,
-      detail: `You labelled ${n} of your ${topicSet.size} ${topic.tag} reflections this way. Descriptive only — a label you chose, not a diagnosis.`,
+      headline: `In your ${topic.tag} reflections you named “${top.label}” ${superlative} — ${n} of ${topicSet.size}.`,
+      detail: `That is what you wrote down, not a claim about what you felt. Descriptive only — a label you chose, not a diagnosis.`,
       evidenceCount: n,
       weakEvidence: n < MIN_EVIDENCE_FOR_STRONG_CLAIM,
       cases: groupCases(entries, top.ids),
       entryIds: top.ids,
-      caveat: null,
+      caveat: weaknessCaveat(n),
     };
   }
   return null;
@@ -579,8 +594,12 @@ function takeawayFor(draft: LearningInsightDraft): string | null {
     case "negative-expectation":
       return "Before assuming something negative, wait for one more observable signal before you decide it is true.";
     case "prediction-bias":
+      // "before you feel sure" presumes an internal state the product cannot see,
+      // and "your record says your first number is worth keeping" overstates
+      // what a sample of numbers shows. The suggestion is sound; the claim
+      // underneath it was not.
       return draft.evidenceCount >= MIN_EVIDENCE_FOR_ANY_CLAIM
-        ? "Next time, try writing your probability before you feel sure — your record says your first number is worth keeping."
+        ? "Next time, try writing your probability before you have settled on it — the numbers you recorded first have been tracking outcomes."
         : null;
     case "action-outcome":
       return "Notice what accompanies this action next time — your record shows a pattern worth watching, not a rule to follow.";
