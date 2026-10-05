@@ -30,6 +30,49 @@ export const REFLECT_JOB_TAGLINE =
 /** First-run framing — exact copy required on the home/entry screens. */
 export const FIRST_RUN_COPY = "this is a notebook, not a clinician.";
 
+/** localStorage key recording that the first-run panel was dismissed. */
+export const ONBOARDING_DISMISSED_KEY = "reflectOnboardingDismissed";
+
+/**
+ * First-run onboarding. Not a feature tour — it exists to tell the user what
+ * Reflect actually needs before it can say anything about their own reading,
+ * which is the part a generic "welcome" would leave out. Each step below is a
+ * thing the code genuinely does, so the panel cannot drift into promises the
+ * loop does not keep.
+ */
+export const ONBOARDING_STEPS: readonly { title: string; detail: string }[] = [
+  {
+    title: "Write what happened",
+    detail: "A situation in a line or two. Reflect keeps what you observed separate from what you concluded.",
+  },
+  {
+    title: "Say what would show you wrong",
+    detail: "One concrete thing you could observe. This is the only question Reflect can ask you later.",
+  },
+  {
+    title: "Lock a prediction with a number and a date",
+    detail: "Your wording and your confidence are frozen at that moment, then compared with what happened.",
+  },
+  {
+    title: "Come back when it is due",
+    detail: "Answering is what produces evidence. Skip the check-back and nothing is learned, however well written it was.",
+  },
+] as const;
+
+/** What has to be present before Reflect can produce anything at all. */
+export const ONBOARDING_REQUIREMENTS: readonly string[] = [
+  "A falsifier for at least one assumption.",
+  "A locked prediction with a probability and a date it comes due.",
+  "An answer when it comes due.",
+] as const;
+
+/** What Reflect deliberately does not do — stated up front rather than implied. */
+export const ONBOARDING_LIMITS: readonly string[] = [
+  "No mood score, no streak, no score, and no diagnosis.",
+  "One reflection proves nothing. Until enough reflections clear the evidence bar, Reflect says so instead of guessing.",
+  "A reading that reality later contradicts is a result, not a failure — it is the only way anything gets checked.",
+] as const;
+
 /** Follow-up reminders are the sole allowed notification. */
 export const NOTIFICATION_POLICY = "follow-up-only" as const;
 

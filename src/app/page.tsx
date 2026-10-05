@@ -11,6 +11,8 @@ import type { BiasFlag, Entry, LongitudinalReview, PredictionOutcome, Prediction
 import { openRealityChecks } from "@/lib/realityChecks";
 import { emitPulseGuarded } from "@/lib/pulse";
 import { aiUnlocked, handwrittenCount } from "@/lib/reflectJob";
+import { shouldShowOnboarding } from "@/lib/onboarding";
+import { ONBOARDING_DISMISSED_KEY } from "@/lib/productContract";
 import { canResolvePrediction } from "@/lib/predictionPolicy";
 import { patternKey, type Correction } from "@/lib/corrections";
 import { assumptionEvidenceNote } from "@/lib/adaptivePrompt";
@@ -29,6 +31,7 @@ import HistoryView from "@/components/HistoryView";
 import LearnView from "@/components/LearnView";
 import SettingsView from "@/components/SettingsView";
 import NewEntryForm from "@/components/NewEntryForm";
+import OnboardingPanel from "@/components/OnboardingPanel";
 import HomeView from "@/components/HomeView";
 import LocalReflection from "@/components/LocalReflection";
 import ReflectionSession from "@/components/ReflectionSession";
@@ -76,6 +79,14 @@ export default function Home() {
   const storageReady = entriesDb.ready && correctionsDb.ready;
   const storageError = entriesDb.loadError ?? correctionsDb.loadError;
   const storageWriteError = entriesDb.writeError ?? correctionsDb.writeError;
+  // First-run panel. Non-blocking: it never replaces or hides the primary
+  // action, it only explains what makes the loop come back with answers.
+  const [onboardingDismissed, setOnboardingDismissed] = useLocalStorage(ONBOARDING_DISMISSED_KEY, false);
+  const showOnboarding = shouldShowOnboarding({
+    dismissed: onboardingDismissed,
+    storageReady,
+    entryCount: entries.length,
+  });
 
   useEffect(() => {
     if (!storageReady || storageError) return;
@@ -364,7 +375,10 @@ export default function Home() {
         ) : screen.kind === "view" && screen.view === "settings" ? (
           <SettingsView entries={entries} setEntries={setEntries} corrections={corrections} setCorrections={setCorrections} apiKey={apiKey} setApiKey={setApiKey} localOnly={localOnly} setLocalOnly={setLocalOnly} />
         ) : (
-          <HomeView entries={entries} onNew={handleNew} onSelect={handleSelect} onRealityCheck={handleRealityCheck} />
+          <>
+            {showOnboarding && <OnboardingPanel onDismiss={() => setOnboardingDismissed(true)} />}
+            <HomeView entries={entries} onNew={handleNew} onSelect={handleSelect} onRealityCheck={handleRealityCheck} />
+          </>
         )}
       </main>
       {toast && <Toast message={toast.message} actionLabel={toast.actionLabel} onAction={toast.onAction} onDismiss={() => setToast(null)} />}
