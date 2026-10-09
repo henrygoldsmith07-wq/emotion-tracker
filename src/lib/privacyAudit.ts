@@ -46,13 +46,23 @@ export function auditEncryption(passphrase: string | null, vaultPresent: boolean
   return { area: "encryption", status: "pass", detail: "Vault present and requires passphrase to restore; verifyPassphrase checks before restore" };
 }
 
-export function auditKeyHandling(apiKey: string | null): PrivacySurface {
+/**
+ * `apiKey` is the key in memory for this tab; `rememberedOnDevice` says whether
+ * a copy is also on disk. Both are needed: the default is MEMORY ONLY, so
+ * reporting "stored at rest in localStorage" whenever a key exists was false
+ * precisely in the common case — the same overstatement that was already fixed
+ * in apiKey.ts and privacy.ts.
+ */
+export function auditKeyHandling(apiKey: string | null, rememberedOnDevice = false): PrivacySurface {
   if (!apiKey) return { area: "keyHandling", status: "pass", detail: "No API key stored — local-only mode sends nothing" };
   if (apiKey.length < 10) return { area: "keyHandling", status: "warn", detail: "Stored key looks short — may be invalid" };
-  // Stored at rest only in localStorage. During a guided request it transits
-  // the Reflect server, which forwards it as provider authorization and does
-  // not persist it in app storage/telemetry.
-  return { area: "keyHandling", status: "pass", detail: "Key stored at rest in localStorage; on guided requests it transits the Reflect server only for that provider call, is not persisted server-side, and is never included in app telemetry" };
+  return {
+    area: "keyHandling",
+    status: "pass",
+    detail: rememberedOnDevice
+      ? "Key held in memory for this tab and also saved in this browser's storage (you chose that); on guided requests it transits the Reflect server only for that provider call, is not persisted server-side, and is never included in app telemetry"
+      : "Key held in memory for this tab only — nothing on disk; on guided requests it transits the Reflect server only for that provider call, is not persisted server-side, and is never included in app telemetry",
+  };
 }
 
 export function auditLogs(entries: Entry[], logLines: string[]): PrivacySurface {
@@ -127,6 +137,8 @@ export function fullPrivacyAudit(opts: {
   vaultPresent?: boolean;
   passphrase?: string | null;
   apiKey?: string | null;
+  /** Whether the key is also on disk (Settings → Remember on this device). */
+  apiKeyRemembered?: boolean;
   logLines?: string[];
   analyticsPayload?: unknown;
   serverPayload?: unknown;
@@ -136,7 +148,7 @@ export function fullPrivacyAudit(opts: {
   const leaks: string[] = [];
   const surfaces: PrivacySurface[] = [
     auditEncryption(opts.passphrase ?? null, opts.vaultPresent ?? false),
-    auditKeyHandling(opts.apiKey ?? null),
+    auditKeyHandling(opts.apiKey ?? null, opts.apiKeyRemembered ?? false),
     auditLogs(opts.entries, opts.logLines ?? []),
     auditAnalytics(opts.analyticsPayload ?? {}, opts.entries),
     auditServerStorage(opts.serverPayload ?? {}, opts.entries),
