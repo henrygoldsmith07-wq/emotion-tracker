@@ -10,6 +10,7 @@ import { useEntries } from "@/lib/useEntries";
 import type { BiasFlag, Entry, LongitudinalReview, PredictionOutcome, PredictionRecord, ReflectionMode, ReflectionSummary, ToastState } from "@/lib/types";
 import { openRealityChecks } from "@/lib/realityChecks";
 import { emitPulseGuarded } from "@/lib/pulse";
+import { requestPersistence } from "@/lib/storagePersistence";
 import { aiUnlocked, handwrittenCount } from "@/lib/reflectJob";
 import { shouldShowOnboarding } from "@/lib/onboarding";
 import { ONBOARDING_DISMISSED_KEY } from "@/lib/productContract";
@@ -96,6 +97,16 @@ export default function Home() {
     const timer = window.setTimeout(() => { emitPulseGuarded(entries); }, 400);
     return () => window.clearTimeout(timer);
   }, [entries, storageReady, storageError]);
+
+  // Ask the browser not to evict the journal. IndexedDB is best-effort by
+  // default, and docs/backup-design.md names eviction as the top risk to this
+  // product's core value: months of Reality Checks cannot be re-lived.
+  // Fire-and-forget — a storage hint must never block or break the app.
+  useEffect(() => {
+    if (!storageReady || storageError) return;
+    const timer = window.setTimeout(() => { void requestPersistence(); }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [storageReady, storageError]);
 
   function switchView(next: MainView): void {
     setScreen({ kind: "view", view: next });
