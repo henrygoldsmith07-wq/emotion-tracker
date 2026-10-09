@@ -10,6 +10,7 @@ import { useEntries } from "@/lib/useEntries";
 import type { BiasFlag, Entry, LongitudinalReview, PredictionOutcome, PredictionRecord, ReflectionMode, ReflectionSummary, ToastState } from "@/lib/types";
 import { openRealityChecks } from "@/lib/realityChecks";
 import { emitPulseGuarded } from "@/lib/pulse";
+import { deliverDueReminder } from "@/lib/reminders";
 import { aiUnlocked, handwrittenCount } from "@/lib/reflectJob";
 import { shouldShowOnboarding } from "@/lib/onboarding";
 import { ONBOARDING_DISMISSED_KEY } from "@/lib/productContract";
@@ -94,6 +95,22 @@ export default function Home() {
     // Pulse is explicit opt-in only (guarded at the API level) and emits a
     // counts-only snapshot — never bulk history or verbatim text.
     const timer = window.setTimeout(() => { emitPulseGuarded(entries); }, 400);
+    return () => window.clearTimeout(timer);
+  }, [entries, storageReady, storageError]);
+
+  // The follow-up reminder. Delivery is opportunistic by necessity: this app
+  // has no server and no push subscription, so the browser can only surface a
+  // notification while the app is running. It fires at most once per local day
+  // and only for a question that is genuinely due (reminders.ts owns the
+  // policy, including the "never nag" rule).
+  //
+  // This is honest rather than complete, and the Settings copy says so: a user
+  // who never opens the app will not be reminded. Closing that gap requires a
+  // push service, which would mean a server holding a subscription — a
+  // privacy trade this product should not make silently.
+  useEffect(() => {
+    if (!storageReady || storageError || entries.length === 0) return;
+    const timer = window.setTimeout(() => { deliverDueReminder(entries); }, 1500);
     return () => window.clearTimeout(timer);
   }, [entries, storageReady, storageError]);
 

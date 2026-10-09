@@ -498,6 +498,20 @@ test("export/delete privacy controls", async ({ page }) => {
   await expect.poll(async () => (await readEntries(page)).length, { timeout: 10_000 }).toBe(0);
 });
 
+// The reminder policy existed and was tested; nothing delivered a reminder, so
+// the setting could not be offered honestly. It can now.
+test("the follow-up reminder is opt-in and states its own limits", async ({ page }) => {
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const panel = page.getByTestId("reminder-settings");
+  await expect(panel).toBeVisible();
+
+  // Default off, and the copy says exactly what would be sent.
+  await expect(panel.getByRole("checkbox")).not.toBeChecked();
+  await expect(panel.getByText(/only when a prediction or check-in you already wrote has come due/i)).toBeVisible();
+  await expect(panel.getByText(/never to encourage you to write more/i)).toBeVisible();
+  await expect(panel.getByText(/shows a count and nothing else/i)).toBeVisible();
+});
+
 test("AI-provider failure shows error and allows retry", async ({ page }) => {
   await seedHandwrittenEntries(page, 3);
   let called = 0;

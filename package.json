@@ -13,7 +13,7 @@
         "test:e2e": "playwright test",
         "test:e2e:ui": "playwright test --ui",
         "test:ai-contract": "vitest run src/lib/gemini src/lib/aiProviders src/lib/validation src/lib/outputValidation src/lib/adversarial src/lib/correctionsPropagation src/lib/semantic",
-        "test:trust": "vitest run src/lib/privacy src/lib/privacyAudit src/lib/crypto src/lib/humanReview src/lib/corrections src/lib/confidence src/lib/trustMetrics src/lib/longitudinal src/lib/patternEvidence src/lib/evalStudy",
+        "test:trust": "vitest run src/lib/privacy src/lib/privacyAudit src/lib/crypto src/lib/humanReview src/lib/corrections src/lib/confidence src/lib/trustMetrics src/lib/longitudinal src/lib/patternEvidence src/lib/evalStudy src/lib/reminders",
         "verify": "npm run lint && npm run type-check && npm test && npm run build"
     },
     "dependencies": {
