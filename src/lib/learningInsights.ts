@@ -19,6 +19,7 @@ import { assumptionGroupKey, suppressesInsight, type Correction } from "./correc
 import { detectRecurringAssumptions } from "./longitudinal";
 import { actionOutcomes, learningSnapshot } from "./learningSignals";
 import { allTopics } from "./search";
+import { pessimisticForecasts } from "./predictionScoring";
 import {
   MAX_SYNTHESIZED_INSIGHTS,
   MIN_EVIDENCE_FOR_ANY_CLAIM,
@@ -258,14 +259,9 @@ function bandInsight(entries: readonly Entry[]): LearningInsightDraft | null {
 /** Pessimistic forecasts that reality did not confirm ("expected a negative
  *  reaction N times — it did not happen in X of the M checked"). */
 function negativeExpectationInsight(entries: readonly Entry[]): LearningInsightDraft | null {
-  const doom = entries.filter(
-    (e) =>
-      e.prediction &&
-      !e.prediction.withdrawnAt &&
-      e.prediction.direction === "worsen" &&
-      e.prediction.confidence != null &&
-      e.prediction.outcome != null,
-  );
+  // The shared pessimistic-forecast core; the `confidence` requirement is this
+  // claim's own, because it reports how often the worst thing did not happen.
+  const doom = pessimisticForecasts(entries).filter((e) => e.prediction!.confidence != null);
   if (doom.length < MIN_EVIDENCE_FOR_ANY_CLAIM) return null;
 
   const checked = doom.filter((e) => e.prediction!.outcome !== "partial");

@@ -23,6 +23,7 @@ import {
   brierScore,
   binaryPairs,
   collectPredictions,
+  discrimination,
   resolutionFunnel,
 } from "./predictionScoring";
 
@@ -107,14 +108,11 @@ export function forecastExperimentReport(entries: Entry[]): ForecastExperimentRe
       brier: brierScore(pairs),
       coverage: resolutionFunnel(scoped).coverage,
       happenedRate: pairs.length ? pairs.reduce((s, x) => s + x.y, 0) / pairs.length : null,
-      discriminationValue: (() => {
-        const hits = pairs.filter((x) => x.y === 1);
-        const misses = pairs.filter((x) => x.y === 0);
-        if (hits.length < 5 || misses.length < 5) return null;
-        const mh = hits.reduce((s, x) => s + x.p, 0) / hits.length;
-        const mm = misses.reduce((s, x) => s + x.p, 0) / misses.length;
-        return mh - mm;
-      })(),
+      // Was an inline IIFE recomputing mean(hits) − mean(misses) behind its own
+      // ≥5/≥5 gate — the same formula and the same gate as discrimination() in
+      // predictionScoring, which already owns it. Two copies of a statistic is
+      // how the experiment arm and the calibration report drift apart.
+      discriminationValue: discrimination(pairs).value,
       confidenceBias: averageConfidenceBias(pairs),
     };
   });

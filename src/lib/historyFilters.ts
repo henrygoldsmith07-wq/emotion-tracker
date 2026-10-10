@@ -51,7 +51,11 @@ function dayStart(iso: string): number {
   return d.getTime();
 }
 
-export function filterHistory(entries: readonly Entry[], f: HistoryFilterState): Entry[] {
+export function filterHistory(
+  entries: readonly Entry[],
+  f: HistoryFilterState,
+  opts: { dueEntryIds?: ReadonlySet<string> } = {},
+): Entry[] {
   const from = f.from ? dayStart(`${f.from}T00:00:00`) : null;
   const to = f.to ? dayStart(`${f.to}T00:00:00`) : null;
   const emotion = f.emotion.trim().toLowerCase();
@@ -76,7 +80,17 @@ export function filterHistory(entries: readonly Entry[], f: HistoryFilterState):
 
     if (f.followUp !== "any") {
       const followUpAt = entry.summary?.trace.followUpAt ?? null;
-      if (f.followUp === "due" && !isDue(followUpAt)) return false;
+      // "Due" must mean the same thing here as it does on the nav badge, on
+      // Home and in the Check tab. Those read the canonical queue, which covers
+      // three kinds — a dated follow-up, a prediction window that closed with no
+      // outcome, and a falsifier never checked. A date-only test saw just the
+      // first, so History hid entries the rest of the app insisted were due.
+      if (f.followUp === "due") {
+        const due = opts.dueEntryIds
+          ? opts.dueEntryIds.has(entry.id)
+          : isDue(followUpAt) && !entry.longitudinalReview?.assumptionVerdict;
+        if (!due) return false;
+      }
       if (f.followUp === "scheduled" && (!followUpAt || isDue(followUpAt))) return false;
       if (f.followUp === "none" && followUpAt) return false;
     }
