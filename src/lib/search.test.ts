@@ -131,6 +131,24 @@ describe("automaticSearch", () => {
     });
     expect(automaticSearch([tagged], "work")).toHaveLength(1);
   });
+
+  // The falsifier is the sharpest thing the product asks a user to write —
+  // the observable that would prove the reading wrong. It was the only part
+  // of the trace never indexed, so "where did I write down what would prove
+  // me wrong about exams?" matched nothing.
+  it("finds a reflection by the falsifier it recorded", () => {
+    const checked = entry({
+      title: "Standup reading",
+    }, {
+      trace: {
+        ...entry().summary!.trace,
+        assumptions: ["They think I'm incompetent"],
+        assumptionChecks: [{ assumption: "They think I'm incompetent", falsifier: "He assigns me the conference talk" }],
+      },
+    });
+    const plain = entry({ title: "Groceries" });
+    expect(automaticSearch([plain, checked], "conference talk")[0]?.id).toBe(checked.id);
+  });
 });
 
 describe("allTopics + relationships", () => {

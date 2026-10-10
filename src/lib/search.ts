@@ -13,6 +13,7 @@ export function searchEntries(entries: Entry[], q: string): Entry[] {
       e.summary?.trace.event ?? "",
       ...(e.summary?.trace.observations ?? []),
       ...(e.summary?.trace.assumptions ?? []),
+      ...(e.summary?.trace.assumptionChecks ?? []).map((c) => c.falsifier),
       e.summary?.trace.namedEmotion ?? "",
       e.summary?.coreEmotion ?? "",
       ...(e.summary?.underlyingTriggers ?? []),
@@ -50,6 +51,10 @@ const FIELD_WEIGHTS: [string, number][] = [
   ["trigger", 2],
   ["event", 2],
   ["assumption", 2],
+  // A falsifier is the sharpest thing a user ever wrote down: the observable
+  // that would prove a reading wrong. Not indexing it made "what would prove
+  // me right about X?" unsearchable — the core loop could not be queried.
+  ["falsifier", 2],
   ["alternative", 1],
   ["observation", 1],
   ["other", 1],
@@ -68,6 +73,7 @@ function buildWeightedDoc(e: Entry): string {
     trigger: (e.summary?.underlyingTriggers ?? []).join(" "),
     event: t?.event ?? "",
     assumption: (t?.assumptions ?? []).join(" "),
+    falsifier: (t?.assumptionChecks ?? []).map((c) => c.falsifier).join(" "),
     alternative: (t?.alternativeInterpretations ?? []).join(" "),
     observation: (t?.observations ?? []).join(" "),
     other: [e.summary?.otherPerspective ?? "", e.summary?.balancedAssessment ?? ""].join(" "),
@@ -202,6 +208,7 @@ function fieldsOf(e: Entry, key: string): string {
     case "trigger": return (e.summary?.underlyingTriggers ?? []).join(" ");
     case "event": return t?.event ?? "";
     case "assumption": return (t?.assumptions ?? []).join(" ");
+    case "falsifier": return (t?.assumptionChecks ?? []).map((c) => c.falsifier).join(" ");
     case "alternative": return (t?.alternativeInterpretations ?? []).join(" ");
     case "observation": return (t?.observations ?? []).join(" ");
     case "other": return [e.summary?.otherPerspective ?? "", e.summary?.balancedAssessment ?? ""].join(" ");
