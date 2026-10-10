@@ -109,6 +109,33 @@ describe("recurring patterns", () => {
     const p = detectRecurringPatterns([a, b]);
     expect(p.some((x) => x.kind === "emotion" && x.label === "shame")).toBe(true);
   });
+
+  // A bias flag is generated text, not an observation. A label generated
+  // twice with zero cited evidence is two guesses, not a pattern — and this
+  // function is what TrustPanel, provider memory, and outcome-stability all
+  // treat as evidence. Only sourced occurrences may aggregate.
+  it("never promotes unsourced bias labels into a recurring pattern", () => {
+    const unsourced = { type: "catastrophizing", description: "May involve catastrophizing.", evidenceFor: [], evidenceAgainst: [], confidence: 0.6 };
+    const a = entry({ summary: summary({ possibleBiases: [unsourced] }) });
+    const b = entry({ summary: summary({ possibleBiases: [unsourced] }) });
+    const patterns = detectRecurringPatterns([a, b]);
+    expect(patterns.some((x) => x.kind === "bias")).toBe(false);
+  });
+
+  it("promotes a bias label only when occurrences cite substantive evidence", () => {
+    const sourced = { type: "catastrophizing", description: "May involve catastrophizing.", evidenceFor: ["User said 'this will ruin everything'"], evidenceAgainst: [], confidence: 0.6 };
+    const a = entry({ summary: summary({ possibleBiases: [sourced] }) });
+    const b = entry({ summary: summary({ possibleBiases: [sourced] }) });
+    const patterns = detectRecurringPatterns([a, b]);
+    expect(patterns.some((x) => x.kind === "bias" && x.label === "pattern: catastrophizing")).toBe(true);
+  });
+
+  it("does not count thin or whitespace-only evidence toward the gate", () => {
+    const thin = { type: "mind-reading", description: "May involve mind-reading.", evidenceFor: ["x"], evidenceAgainst: [], confidence: 0.6 };
+    const a = entry({ summary: summary({ possibleBiases: [thin] }) });
+    const b = entry({ summary: summary({ possibleBiases: [thin] }) });
+    expect(detectRecurringPatterns([a, b]).some((x) => x.kind === "bias")).toBe(false);
+  });
 });
 
 describe("contradictions", () => {
