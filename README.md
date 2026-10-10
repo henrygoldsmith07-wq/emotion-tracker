@@ -25,7 +25,11 @@ falsification checks — is scaffolding for calibration. Product-level values
   evidence for/against + confidence; below 0.45 the flag is omitted, never
   hedged). If the model hedges, the hedge is shown with its evidence.
 - **Follow-up reminder is the only notification** — no marketing, social,
-  streak or product nudges.
+  streak or product nudges. It is opt-in (default off), fires at most once a
+  day, and only when a prediction or check-in you already wrote has come due.
+  It shows a count and never quotes reflection text. Delivered by the browser
+  while the app is open — there is no push service and no server subscription
+  (`reminders.ts`).
 - **Pulse needs a second, explicit yes. No bulk connect** — checking the box
   is the first yes, a confirm dialog is the second; enabling emits one
   counts-only snapshot, never history or verbatim text.
