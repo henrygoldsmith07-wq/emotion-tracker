@@ -136,12 +136,22 @@ export function detectRecurringPatterns(entries: Entry[]): BehaviourPattern[] {
   }
   for (const [k, v] of trig) if (v.ids.length >= 2) out.push({ kind: "trigger", label: k, count: v.ids.length, entryIds: v.ids, contexts: v.contexts });
 
-  // biases as descriptive patterns, not diagnoses
+  // biases as descriptive patterns, not diagnoses.
+  //
+  // EVIDENCE GATE: a bias flag is generated text, not an observation. A flag
+  // that cites nothing substantive is a guess; two identical guesses are two
+  // guesses, not a "recurring pattern" — and this function feeds TrustPanel,
+  // provider memory (lib/memory.ts) and the outcome-stability metric, all of
+  // which read `count` as evidence. So only occurrences backed by a cited
+  // passage (evidenceFor, substantive — same bar outputValidation sets at
+  // generation time) may build a pattern. Unsourced occurrences remain fully
+  // visible in InsightsView, labelled as guesses; they simply cannot
+  // aggregate into a claim here.
   const bias = new Map<string, { ids: string[]; contexts: string[] }>();
   for (const e of completed) {
     for (const b of e.summary!.possibleBiases) {
       const k = norm(b.type);
-      if (!k) continue;
+      if (!k || !(b.evidenceFor ?? []).some((s) => s.trim().length >= 8)) continue;
       const v = bias.get(k) || { ids: [], contexts: [] };
       v.ids.push(e.id);
       v.contexts.push(b.description.slice(0, 80));
