@@ -18,6 +18,7 @@ import { type Correction, CORRECTION_SEMANTIC_THRESHOLD } from "./corrections";
 import { detectRecurringAssumptions } from "./longitudinal";
 import { embeddingSimilarity } from "./semantic";
 import { MIN_EVIDENCE_FOR_ANY_CLAIM, MIN_EVIDENCE_FOR_STRONG_CLAIM } from "./learningInsights";
+import { pessimisticForecasts } from "./predictionScoring";
 
 export interface EvidenceNote {
   /** Stable key for tests and dedup. */
@@ -96,13 +97,7 @@ export function assumptionEvidenceNote(
  * been checked and mostly missed.
  */
 export function negativeExpectationNote(entries: readonly Entry[]): EvidenceNote | null {
-  const doom = entries.filter(
-    (e) =>
-      e.prediction &&
-      !e.prediction.withdrawnAt &&
-      e.prediction.direction === "worsen" &&
-      e.prediction.outcome != null,
-  );
+  const doom = pessimisticForecasts(entries);
   const checked = doom.filter((e) => e.prediction!.outcome !== "partial");
   if (checked.length < MIN_EVIDENCE_FOR_ANY_CLAIM) return null;
   const missed = checked.filter((e) => e.prediction!.outcome === "not_happened").length;

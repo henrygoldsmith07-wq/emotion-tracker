@@ -7,6 +7,7 @@ import ApiKeyBar from "./ApiKeyBar";
 import type { ApiKeyStorageMode } from "@/lib/apiKey";
 import PrivacyBar from "./PrivacyBar";
 import StorageProtectionPanel from "./StorageProtectionPanel";
+import DataBoundaryPanel from "./DataBoundaryPanel";
 import {
   clearOutcomeStudyEvents,
   getOutcomeStudyEvents,
@@ -103,6 +104,12 @@ export default function SettingsView({
         <PrivacyBar entries={entries} setEntries={setEntries} corrections={corrections} setCorrections={setCorrections} localOnly={localOnly} setLocalOnly={setLocalOnly} />
 
         <StorageProtectionPanel />
+
+        <DataBoundaryPanel
+          localOnly={localOnly}
+          hasApiKey={Boolean(apiKey)}
+          latestEntry={entries[entries.length - 1]}
+        />
 
         <EmotionMappings entries={entries} />
 
