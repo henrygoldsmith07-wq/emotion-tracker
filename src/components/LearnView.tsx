@@ -507,6 +507,7 @@ export default function LearnView({
           entries={entries}
           embedded
           corrections={corrections}
+          onSelect={onSelect}
           onDismissPattern={(key, label) =>
             onDismissPattern({
               key,

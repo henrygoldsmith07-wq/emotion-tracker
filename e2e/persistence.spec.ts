@@ -48,9 +48,10 @@ test.describe("IndexedDB persistence", () => {
     await page.reload();
     await expect.poll(async () => (await readEntries(page)).length, { timeout: 10_000 }).toBe(1);
 
-    // Delete it through History. (The test-level dialog handler above
-    // already accepts the confirm — a second handler here would throw
-    // "Cannot accept dialog which is already handled".)
+    // Delete it through History. No confirm dialog fires — the delete is
+    // immediate and reversible through the undo toast, which is asserted in the
+    // next test. (A second dialog handler here would throw "Cannot accept
+    // dialog which is already handled".)
     await page.getByTestId("nav-history").click();
     await expect(page.getByText("E2E persistence check situation")).toBeVisible();
     await page.getByRole("button", { name: /Delete E2E persistence check situation/ }).click();

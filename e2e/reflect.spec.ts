@@ -271,13 +271,44 @@ test("history deletion offers a working undo", async ({ page }) => {
   await page.getByRole("button", { name: "History", exact: true }).click();
   await expect(page.getByText("Hand-written seed 1")).toBeVisible();
 
-  page.once("dialog", (dialog) => dialog.accept());
+  // No native confirm: the toast already offers an undo, so a blocking dialog
+  // that itself said "you can undo" was redundant twice over.
   await page.getByRole("button", { name: "Delete Hand-written seed 1" }).click();
   await expect(page.getByText("Hand-written seed 1")).toHaveCount(0);
   await expect(page.getByText("Reflection deleted.")).toBeVisible();
 
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.getByText("Hand-written seed 1")).toBeVisible();
+});
+
+// privacy.ts declared the full boundary and was never rendered anywhere. The
+// promise was in prose; the declaration lived in a module only tests could see.
+test("Settings shows the privacy boundary rather than asserting it", async ({ page }) => {
+  // A reflection is needed for the per-send column to state its real caps.
+  await seedEntries(page, [
+    {
+      id: "e-boundary-1",
+      createdAt: new Date().toISOString(),
+      title: "Boundary check",
+      messages: [{ role: "user", content: "hello" }],
+      status: "complete",
+      reflectionEngine: "local",
+      summary: SUMMARY,
+    },
+  ]);
+  await page.reload();
+
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const panel = page.getByTestId("data-boundary");
+  await expect(panel).toBeVisible();
+
+  await expect(panel.getByText("Runs on this device")).toBeVisible();
+  await expect(panel.getByText(/vault encryption/i)).toBeVisible();
+  await expect(panel.getByText(/capped at 40 messages/i)).toBeVisible();
+
+  // With local-only on, the app says nothing can be sent at all.
+  await page.getByLabel("Local-only mode").check();
+  await expect(panel.getByText(/Nothing\. Local-only mode is on/)).toBeVisible();
 });
 
 test("create reflection → receive structured output → inspect evidence", async ({ page }) => {

@@ -11,7 +11,7 @@ import {
   filtersActive,
   type HistoryFilterState,
 } from "@/lib/historyFilters";
-import { isDue } from "./summaryUi";
+import { openRealityChecks, REALITY_CHECK_LABEL } from "@/lib/realityChecks";
 
 // HistoryView — retrieval without becoming a database UI.
 //
@@ -52,7 +52,22 @@ export default function HistoryView({ entries, selectedId, onSelect, onDelete, o
     () => (query.trim() ? automaticSearch(entries, query, 100) : entries),
     [entries, query],
   );
-  const filtered = filterHistory(searched, filters);
+  // History used to decide "due" with a date test on trace.followUpAt alone,
+  // while the nav badge, Home and Check all read the canonical queue — which
+  // also catches a prediction window that closed with no outcome and a falsifier
+  // that was written but never checked. So an entry the app insisted was due
+  // showed no chip here and offered no button. One rule now, everywhere.
+  const dueEntryIds = useMemo(
+    () => new Set(openRealityChecks(entries).map((c) => c.entry.id)),
+    [entries],
+  );
+  const dueKindByEntry = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of openRealityChecks(entries)) map.set(c.entry.id, REALITY_CHECK_LABEL[c.check.kind]);
+    return map;
+  }, [entries]);
+
+  const filtered = filterHistory(searched, filters, { dueEntryIds });
 
   const sorted = filtered.slice().sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   const groups: { label: string; entries: Entry[] }[] = [];
@@ -218,7 +233,7 @@ export default function HistoryView({ entries, selectedId, onSelect, onDelete, o
                     {group.entries.map((entry) => {
                       const selected = selectedId === entry.id;
                       const verdict = entry.longitudinalReview?.assumptionVerdict;
-                      const due = isDue(entry.summary?.trace.followUpAt ?? null) && !verdict;
+                      const due = dueEntryIds.has(entry.id);
                       return (
                         <div key={entry.id} className={`group flex items-start gap-3 rounded-2xl border p-4 transition-colors ${selected ? "border-accent/40 bg-accent/5" : "border-border bg-card hover:bg-card-hover"}`}>
                           <button type="button" onClick={() => onSelect(entry.id)} className="min-w-0 flex-1 text-left">
@@ -226,7 +241,7 @@ export default function HistoryView({ entries, selectedId, onSelect, onDelete, o
                               <p className="truncate text-sm font-medium">{entry.title}</p>
                               <span className="rounded-full border border-border px-2 py-0.5 text-[10px] text-muted">{entry.mode === "quick" ? "quick" : "full"}</span>
                               {entry.status === "in_progress" && <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-700">in progress</span>}
-                              {due && <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-700">check-in due</span>}
+                              {due && <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-700">{dueKindByEntry.get(entry.id)?.toLowerCase() ?? "check"} due</span>}
                               {verdict && <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-700">{verdict === "partial" ? "partly supported" : verdict}</span>}
                             </div>
                             <p className="mt-1 text-xs text-muted">{new Date(entry.createdAt).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}{entry.summary?.coreEmotion ? ` · ${entry.summary.coreEmotion}` : ""}</p>
@@ -244,12 +259,7 @@ export default function HistoryView({ entries, selectedId, onSelect, onDelete, o
                           )}
                           <button
                             type="button"
-                            onClick={() => {
-                              // Confirm destructive intent; the parent offers a brief undo window.
-                              if (window.confirm(`Delete “${entry.title || "Untitled reflection"}”? You can undo for a few seconds.`)) {
-                                onDelete(entry.id);
-                              }
-                            }}
+                            onClick={() => onDelete(entry.id)}
                             className="shrink-0 rounded-lg px-2 py-1 text-xs text-muted opacity-60 focus-visible:opacity-100 hover:bg-dangersoft hover:text-danger sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
                             aria-label={`Delete ${entry.title || "Untitled reflection"}`}
                           >
