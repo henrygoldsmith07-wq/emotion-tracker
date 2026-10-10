@@ -51,6 +51,20 @@ describe("privacy audit", () => {
     expect(fullPrivacyAudit({ entries:[entry()], apiKey:null }).surfaces.find(s=>s.area==="keyHandling")?.status).toBe("pass");
     expect(fullPrivacyAudit({ entries:[entry()], apiKey:"sk-test-1234567890" }).surfaces.find(s=>s.area==="keyHandling")?.status).toBe("pass");
   });
+
+  // The default is memory-only, so "stored at rest in localStorage" was false
+  // in the common case. The audit must say which one it actually is.
+  it("reports memory-only and device-saved keys differently", () => {
+    const key = "sk-test-1234567890";
+    const inMemory = fullPrivacyAudit({ entries: [entry()], apiKey: key })
+      .surfaces.find((s) => s.area === "keyHandling")!;
+    const onDevice = fullPrivacyAudit({ entries: [entry()], apiKey: key, apiKeyRemembered: true })
+      .surfaces.find((s) => s.area === "keyHandling")!;
+
+    expect(inMemory.detail).toMatch(/memory for this tab only/i);
+    expect(inMemory.detail).not.toMatch(/stored at rest/i);
+    expect(onDevice.detail).toMatch(/also saved in this browser's storage/i);
+  });
   it("USER_DATA_KEYS covers export/deletion surfaces", () => {
     expect(USER_DATA_KEYS).toContain("reflectEntries");
     expect(USER_DATA_KEYS).toContain("reflectVault");
