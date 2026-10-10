@@ -240,6 +240,36 @@ export interface ResolutionFunnel {
   coverage: number | null;
 }
 
+/**
+ * The pessimistic-forecast core, over raw entries.
+ *
+ * `adaptivePrompt` and `learningInsights` each open-coded this filter — same
+ * four predicates, duplicated — so they will drift apart the moment one is
+ * edited. They now share this.
+ *
+ * What is deliberately NOT shared:
+ *
+ * - The floors on top. The prediction-step nudge fires at 2 checked cases; the
+ *   Learn insight needs 2 for the group and 2 that specifically did not
+ *   happen; the calibration report needs 3, because it is making a scored
+ *   claim rather than offering a prompt. Those differences are decisions, not
+ *   drift.
+ * - `predictionCalibration.ts` does not use this. It works on normalised
+ *   `ScoredPair`s, which have already dropped predictions that cannot be
+ *   scored (unfalsifiable, self-determined). Counting those into a scored
+ *   claim would be wrong; counting them into a plain "what you predicted"
+ *   observation is not.
+ */
+export function pessimisticForecasts(entries: readonly Entry[]): Entry[] {
+  return entries.filter(
+    (e) =>
+      e.prediction != null &&
+      !e.prediction.withdrawnAt &&
+      e.prediction.direction === "worsen" &&
+      e.prediction.outcome != null,
+  );
+}
+
 export function resolutionFunnel(entries: Entry[], now = new Date()): ResolutionFunnel {
   const all = collectPredictions(entries);
   const withdrawnRecords = collectWithdrawn(entries);
