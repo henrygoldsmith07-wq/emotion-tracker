@@ -497,6 +497,19 @@ test("a saved API key can actually be forgotten", async ({ page }) => {
   expect(leftover).toBeNull();
 });
 
+// docs/backup-design.md names browser eviction as the top risk to the thing
+// that makes Reflect valuable, and nothing ever asked the browser to keep it.
+test("Settings reports whether the journal is protected from eviction", async ({ page }) => {
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const panel = page.getByTestId("storage-protection");
+  await expect(panel).toBeVisible();
+  await expect(panel.getByText(/Storage protection/i)).toBeVisible();
+  // The status line is one of the three honest outcomes, never a bare promise.
+  await expect(
+    panel.getByText(/stored persistently|stored best-effort|cannot tell whether your journal/i),
+  ).toBeVisible();
+});
+
 test("export/delete privacy controls", async ({ page }) => {
   // Seeded into IndexedDB and verified there. This used to seed localStorage
   // and assert localStorage was emptied afterwards — which passed for the wrong
