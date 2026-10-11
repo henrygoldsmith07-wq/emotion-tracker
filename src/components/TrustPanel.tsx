@@ -9,6 +9,7 @@ import {
 } from "@/lib/confidenceCalibration";
 import {
   createReviewRecord,
+  corpusLeakedEvidence,
   evidenceAttribution,
   groupByInterpretation,
   interpretationQuality,
@@ -19,7 +20,7 @@ import {
   upsertRecord,
   validateCorpus,
 } from "@/lib/humanReview";
-import type { HumanReviewRecord } from "@/lib/humanReview";
+import type { HumanReviewCorpus, HumanReviewRecord } from "@/lib/humanReview";
 import {
   correctionPersistence,
   longitudinalValidation,
@@ -159,6 +160,20 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
     const errors = validateCorpus(parsed);
     if (errors.length > 0) {
       alert(`Import rejected — not a valid review corpus:\n${errors.slice(0, 4).join("\n")}`);
+      return;
+    }
+    // The corpus is anonymised by whoever produced it, and validateCorpus can
+    // only check its shape — not whether entry text was pasted into a notes
+    // field. Scan it against this device's own verbatim evidence before it is
+    // accepted, so the "anonymised records only" promise is enforced, not just
+    // asserted in the UI copy.
+    const leaked = corpusLeakedEvidence(parsed as HumanReviewCorpus, entries);
+    if (leaked.length > 0) {
+      alert(
+        `Import rejected — the file contains verbatim reflection text, so it is not anonymised:\n` +
+        leaked.map((s) => `· “${s}…”`).join("\n") +
+        `\n\nNothing was imported. Ask the reviewer to re-export without entry text.`,
+      );
       return;
     }
     const incoming = (parsed as { records: HumanReviewRecord[] }).records;

@@ -7,6 +7,8 @@
 //   weak inference / unsupported interpretation / misleading interpretation.
 // v1 labels remain valid so existing corpora stay readable.
 
+import type { Entry } from "./types";
+
 export const HUMAN_REVIEW_LABELS = [
   // v2
   "supported fact",
@@ -242,6 +244,64 @@ export function corpusContainsVerbatimText(corpus: HumanReviewCorpus, verbatim: 
   if (!verbatim || verbatim.trim().length < 12) return false;
   const hay = JSON.stringify(corpus).toLowerCase();
   return hay.includes(verbatim.trim().toLowerCase());
+}
+
+/**
+ * Verbatim spans from local entries that must never appear in an anonymised
+ * corpus.
+ *
+ * Deliberately EXCLUDES `namedEmotion` / `coreEmotion`: that word is a kept
+ * label in `AnonymizedInterpretation` by design, so scanning for it would flag
+ * every legitimate record as a leak. Everything listed here is a field
+ * `anonymizeInterpretation` drops on purpose, so finding one means the
+ * anonymisation contract was bypassed.
+ */
+function verbatimEvidenceSpans(entries: Entry[]): string[] {
+  const spans: string[] = [];
+  for (const e of entries) {
+    const t = e.summary?.trace;
+    if (!t) continue;
+    spans.push(
+      t.event,
+      t.intendedOutcome,
+      t.intendedAction,
+      String(t.predictedOutcome ?? ""),
+      ...(Array.isArray(t.observations) ? t.observations : []),
+      ...(Array.isArray(t.assumptions) ? t.assumptions : []),
+      ...(Array.isArray(t.alternativeInterpretations) ? t.alternativeInterpretations : []),
+    );
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of spans) {
+    const s = String(raw ?? "").trim();
+    if (s.length < 12) continue;
+    const k = s.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(s);
+  }
+  return out;
+}
+
+/**
+ * Scan an imported corpus against the user's own verbatim evidence.
+ *
+ * Returns the leaked spans (deduped, capped) — an empty array means the corpus
+ * is anonymised as it claims to be. The corpus is the UNTRUSTED direction: it
+ * arrives as a file produced elsewhere, and `validateCorpus` can only check its
+ * shape, not whether a reviewer pasted entry text into a notes field. This
+ * turns a tested-but-unenforced privacy claim into a hard import gate.
+ */
+export function corpusLeakedEvidence(corpus: HumanReviewCorpus, entries: Entry[], max = 5): string[] {
+  const leaked: string[] = [];
+  for (const span of verbatimEvidenceSpans(entries)) {
+    if (corpusContainsVerbatimText(corpus, span)) {
+      leaked.push(span.slice(0, 60));
+      if (leaked.length >= max) break;
+    }
+  }
+  return leaked;
 }
 
 // ── multi-reviewer resolution (double review & adjudication) ───────────

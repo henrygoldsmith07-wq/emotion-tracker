@@ -1,7 +1,39 @@
 import "fake-indexeddb/auto";
 import { describe, it, expect } from "vitest";
-import { HUMAN_REVIEW_LABELS, anonymizeInterpretation, createReviewRecord, validateHumanLabels, validateCorpus, corpusContainsVerbatimText, createCorpus, pendingReviews, reviewedRecords, loadCorpus, upsertRecord } from "./humanReview";
+import { HUMAN_REVIEW_LABELS, anonymizeInterpretation, createReviewRecord, validateHumanLabels, validateCorpus, corpusContainsVerbatimText, corpusLeakedEvidence, createCorpus, pendingReviews, reviewedRecords, loadCorpus, upsertRecord } from "./humanReview";
+import type { Entry, StructuredTrace, ReflectionSummary } from "./types";
 import { buildCalibrationReport } from "./confidenceCalibration";
+
+const PRIVATE_EVENT = "Manager dismissed my handover in front of the whole team again";
+const PRIVATE_OBS = "She looked at her phone while I was speaking";
+
+function entryWithTrace(over: Partial<StructuredTrace> = {}): Entry {
+  const trace: StructuredTrace = {
+    event: PRIVATE_EVENT,
+    observations: [PRIVATE_OBS],
+    assumptions: ["they think I am incompetent"],
+    namedEmotion: "shame",
+    alternativeInterpretations: ["she was distracted by a deadline"],
+    intendedOutcome: "get the plan approved",
+    intendedAction: "present the plan",
+    predictedOutcome: "it will go badly",
+    followUpAt: null,
+    followUpNote: null,
+    ...over,
+  };
+  const summary: ReflectionSummary = {
+    trace,
+    coreEmotion: "shame",
+    underlyingTriggers: [],
+    possibleBiases: [],
+    otherPerspective: "p",
+    balancedAssessment: "b",
+    cautionFlags: [],
+    suggestedNextSteps: [],
+    hedgedDisclaimer: null,
+  };
+  return { id: "e1", createdAt: "2026-01-01T00:00:00.000Z", title: "T", messages: [{ role: "user", content: "hi" }], status: "complete", summary };
+}
 
 describe("human review corpus", () => {
   it("labels include required set", () => {
@@ -51,6 +83,60 @@ describe("human review corpus", () => {
     const corpus = createCorpus([createReviewRecord({ interpretationId:"x", anonymizedInterpretation: ai, labels:["useful"] })]);
     expect(corpusContainsVerbatimText(corpus, "shame")).toBe(false);
     expect(corpusContainsVerbatimText(corpus, "This private transcript text is very long and should be flagged if leaked")).toBe(false);
+  });
+  it("corpusLeakedEvidence clears a genuinely anonymised corpus", () => {
+    // The live producer (anonymizeInterpretation) keeps counts and labels and
+    // drops entry text, so a locally-produced corpus must never trip the gate.
+    const entries = [entryWithTrace()];
+    const corpus = createCorpus([
+      createReviewRecord({
+        interpretationId: "i1",
+        anonymizedInterpretation: anonymizeInterpretation({
+          id: "i1",
+          coreEmotion: "shame",
+          observations: entries[0].summary!.trace.observations,
+          assumptions: entries[0].summary!.trace.assumptions,
+          biasTypes: ["catastrophizing"],
+          confidence: 0.8,
+        }),
+        labels: ["useful"],
+        reviewedAt: "2026-01-10T00:00:00.000Z",
+      }),
+    ]);
+    expect(corpusLeakedEvidence(corpus, entries)).toEqual([]);
+  });
+  it("corpusLeakedEvidence catches verbatim entry text pasted into a corpus", () => {
+    // Simulates the untrusted direction: a reviewer exported a corpus with the
+    // entry's own words embedded (e.g. pasted into a notes field). validateCorpus
+    // cannot see this — it only checks shape.
+    const entries = [entryWithTrace()];
+    const ai = anonymizeInterpretation({ id: "i1", coreEmotion: "shame", confidence: 0.8 });
+    const corpus = createCorpus([
+      createReviewRecord({
+        interpretationId: "i1",
+        anonymizedInterpretation: ai,
+        labels: ["useful"],
+        notes: `Reviewer pasted the source: ${PRIVATE_EVENT}`,
+        reviewedAt: "2026-01-10T00:00:00.000Z",
+      }),
+    ]);
+    const leaked = corpusLeakedEvidence(corpus, entries);
+    expect(leaked.length).toBeGreaterThan(0);
+    expect(leaked.join(" ")).toMatch(/dismissed my handover/i);
+  });
+  it("corpusLeakedEvidence ignores short spans that could match labels", () => {
+    // coreEmotion / namedEmotion are KEPT labels on purpose; the guard must not
+    // treat them as leaks or every legitimate record would be rejected.
+    const entries = [entryWithTrace({ event: "bad", observations: ["ok"], assumptions: ["hm"] })];
+    const corpus = createCorpus([
+      createReviewRecord({
+        interpretationId: "i1",
+        anonymizedInterpretation: anonymizeInterpretation({ id: "i1", coreEmotion: "shame", confidence: 0.8 }),
+        labels: ["useful"],
+        reviewedAt: "2026-01-10T00:00:00.000Z",
+      }),
+    ]);
+    expect(corpusLeakedEvidence(corpus, entries)).toEqual([]);
   });
   it("keeps concurrent reviewer upserts instead of losing one corpus snapshot", async () => {
     const { clearStore } = await import("./db");
