@@ -351,6 +351,9 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
                   the denominator quietly improve. */}
               {predictions.funnel.uninformative > 0 && ` · ${predictions.funnel.uninformative} too vague to score`}
             </p>
+            {predictions.uninformative.note && (
+              <p className="mt-1 text-[11px] leading-relaxed text-muted">{predictions.uninformative.note}</p>
+            )}
             {predictions.notes.map((n, i) => <p key={i} className="mt-1 text-[11px] text-muted">{n}</p>)}
           </div>
 

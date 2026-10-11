@@ -18,6 +18,7 @@
 // - Nothing here is clinical evidence or a judgment of the user.
 
 import type { Entry } from "./types";
+import { issueBreakdown, uninformativeShare, type PredictionIssueKind } from "./falsifiability";
 import {
   STAGE_THRESHOLDS,
   averageConfidenceBias,
@@ -55,6 +56,17 @@ export interface PredictionCalibrationReport {
   headline: string;
   notes: string[];
   negativeExpectation: { n: number; landedRate: number | null; note: string | null };
+  /**
+   * WHY commitments could not be scored, not just how many. A bare count tells
+   * the user nothing actionable; "4 of your 9 were self-determined" tells them
+   * what to change next time. Counts only — never a judgment of the person.
+   */
+  uninformative: {
+    count: number;
+    share: number | null;
+    byIssue: Record<PredictionIssueKind, number>;
+    note: string | null;
+  };
 }
 
 const BIAS_THRESHOLD = 0.15;
@@ -137,6 +149,26 @@ export function buildPredictionCalibrationReport(entries: Entry[]): PredictionCa
   const timestamps = all.map((sp) => ({ id: sp.entryId, createdAt: sp.record.createdAt }));
   const trajectory = brierTrajectory(pairs, timestamps);
 
+  // Why some commitments carry no information. Computed over the LIVE records
+  // the funnel counts, so the number here can never disagree with
+  // funnel.uninformative — the two would otherwise drift apart and let the
+  // scored denominator quietly improve.
+  const uninformativeStats = uninformativeShare(all.map((sp) => ({ statement: sp.record.statement })));
+  const byIssue = issueBreakdown(all.map((sp) => ({ statement: sp.record.statement })));
+  // Name the dominant weakness, in the user's terms, with what to change.
+  const ISSUE_LABEL: Record<PredictionIssueKind, string> = {
+    vague: "too general to be true or false",
+    self_determined: "about something you control, so landing them only measured follow-through",
+    unbounded_time: "given no date, so no window ever closed",
+  };
+  const dominant = (Object.entries(byIssue) as [PredictionIssueKind, number][])
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1])[0];
+  const uninformativeNote =
+    uninformativeStats.uninformative === 0 || !dominant
+      ? null
+      : `Most of them were ${ISSUE_LABEL[dominant[0]]}. They stay in the count above, but they cannot be scored — saying nothing is not the same as being right.`;
+
   return {
     scored: pairs.length,
     partialCount: partials,
@@ -153,6 +185,12 @@ export function buildPredictionCalibrationReport(entries: Entry[]): PredictionCa
     headline: verdictLine ? `${headline} ${verdictLine}` : headline,
     notes,
     negativeExpectation: { n: doom.length, landedRate: negLandedRate, note: negNote },
+    uninformative: {
+      count: uninformativeStats.uninformative,
+      share: uninformativeStats.share,
+      byIssue,
+      note: uninformativeNote,
+    },
   };
 }
 
