@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { buildOutcomeMetrics, patternStability, CLINICAL_DISCLAIMER } from "./outcomeEvidence";
+import { buildOutcomeMetrics, longitudinalEvidenceNote, patternStability, CLINICAL_DISCLAIMER } from "./outcomeEvidence";
+import type { OutcomeMetrics } from "./outcomeEvidence";
 import type { Entry, ReflectionSummary, StructuredTrace } from "./types";
 
 function trace(over: Partial<StructuredTrace> = {}): StructuredTrace {
@@ -49,5 +50,35 @@ describe("outcome evidence", () => {
     const m = buildOutcomeMetrics([entry("a","2026-01-01T00:00:00.000Z")]);
     expect(m.note.toLowerCase()).not.toMatch(/clinical benefit|therapy|treatment effective/);
     expect(CLINICAL_DISCLAIMER.toLowerCase()).toContain("not a diagnosis");
+  });
+
+  it("longitudinalEvidenceNote names instability instead of a stability lie", () => {
+    // When patterns shift substantially between time halves, the note must name
+    // the instability rather than reporting stability as if patterns were set.
+    // This is the exact wording TrustPanel now surfaces; pinning it here keeps
+    // the wire-up from silently dropping the caveat. Metrics are built
+    // directly so the test pins the note for a low-stability reading regardless
+    // of how the corpus detector happens to score a fixture.
+    const lowStabilityMetrics: OutcomeMetrics = {
+      totalReflections: 6, reviewed: 4,
+      supportedRate: 0.5, rejectedRate: 0.1,
+      patternStability: 0.1, recommendationUsefulness: null,
+      note: "measures",
+    };
+    const note = longitudinalEvidenceNote(lowStabilityMetrics);
+    expect(note).toMatch(/shifted substantially/);
+    expect(note).toMatch(/treat single patterns as tentative/i);
+    // No clinical overclaim in the instability warning.
+    expect(note.toLowerCase()).not.toMatch(/therapy|treatment effective|not a diagnosis/);
+  });
+
+  it("longitudinalEvidenceNote withholds a stability number below four reviews", () => {
+    // TrustPanel renders the note only at reviewed >= 4; below that it must say
+    // so rather than inventing a stability number.
+    const m = buildOutcomeMetrics([
+      entry("a", "2026-01-01T00:00:00.000Z", { longitudinalReview: { actualActionTaken: "asked", actualOutcome: "o", assumptionVerdict: "supported", calibrationNote: null, reviewedAt: "2026-01-02T00:00:00.000Z", nextTimePrediction: null } }),
+    ]);
+    expect(m.reviewed).toBe(1);
+    expect(longitudinalEvidenceNote(m)).toMatch(/Need 4\+ reviewed reflections to assess whether insights remain stable/);
   });
 });
