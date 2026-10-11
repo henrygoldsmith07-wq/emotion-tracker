@@ -339,6 +339,57 @@ describe("buildPredictionCalibrationReport stages", () => {
   });
 });
 
+// A bare "too vague to score" count is not actionable. These lock in that the
+// report names WHY commitments could not be scored, and that the explanation
+// can never disagree with the funnel count it sits next to.
+describe("uninformative predictions are explained, not just counted", () => {
+  function unscorable(statement: string, i: number): Entry {
+    const e = scored(0.8, null, i, { statement, windowEndsAt: "2099-01-01" });
+    return e;
+  }
+
+  it("agrees with the funnel count it is displayed beside", () => {
+    const entries = [
+      unscorable("Things will be fine", 1),          // unfalsifiable → structural
+      unscorable("I will send the email", 2),        // self-determined → structural
+      scored(0.8, "happened", 3),                    // informative, scored
+    ];
+    const r = buildPredictionCalibrationReport(entries);
+    expect(r.uninformative.count).toBe(2);
+    expect(r.uninformative.count).toBe(r.funnel.uninformative);
+  });
+
+  it("names the dominant weakness and says what it means", () => {
+    const entries = [
+      unscorable("I will send the email", 1),
+      unscorable("I will call her tomorrow", 2),
+      unscorable("Things will be fine", 3),
+    ];
+    const r = buildPredictionCalibrationReport(entries);
+    expect(r.uninformative.byIssue.self_determined).toBe(2);
+    expect(r.uninformative.byIssue.vague).toBe(1);
+    expect(r.uninformative.note).toMatch(/follow-through/);
+    // Never phrased as the user being wrong.
+    expect(r.uninformative.note).toMatch(/saying nothing is not the same as being right/i);
+  });
+
+  it("says nothing when every commitment is scorable", () => {
+    const r = buildPredictionCalibrationReport([scored(0.8, "happened", 1)]);
+    expect(r.uninformative.count).toBe(0);
+    expect(r.uninformative.note).toBeNull();
+  });
+
+  it("counts unscorable commitments in the denominator rather than dropping them", () => {
+    // The failure mode this guards: a vague prediction that is quietly excluded
+    // makes the scored share look better than the record supports.
+    const entries = [unscorable("Things will be fine", 1), scored(0.8, "happened", 2)];
+    const r = buildPredictionCalibrationReport(entries);
+    expect(r.funnel.made).toBe(2);
+    expect(r.scored).toBe(1);
+    expect(r.funnel.uninformative).toBe(1);
+  });
+});
+
 // ── post-resolution feedback ─────────────────────────────────────────────
 
 describe("predictionFeedback", () => {

@@ -517,12 +517,18 @@ const biasMap = new Map<string, BiasSignal>();
                     Landed {pctText(report.happenedRate)} — 95% plausible range {Math.round(report.happenedCi[0] * 100)}–{Math.round(report.happenedCi[1] * 100)}%.
                   </p>
                 )}
-                {(report.funnel.made > report.scored || report.funnel.unresolved > 0 || report.funnel.open > 0 || report.funnel.withdrawn > 0) && (
+                {(report.funnel.made > report.scored || report.funnel.unresolved > 0 || report.funnel.open > 0 || report.funnel.withdrawn > 0 || report.funnel.uninformative > 0) && (
                   <p className="mt-1 text-[11px] text-muted">
                     {report.funnel.made} made · {report.funnel.open} open · {report.funnel.resolved} resolved · {report.funnel.unresolved} matured unresolved
                     {report.funnel.withdrawn ? ` · ${report.funnel.withdrawn} withdrawn before maturity` : ""}
                     {report.funnel.couldNotTest ? ` · ${report.funnel.couldNotTest} couldn't be tested` : ""}
+                    {/* Counted exactly like withdrawn: leaving these out would
+                        let the scored denominator quietly improve. */}
+                    {report.funnel.uninformative ? ` · ${report.funnel.uninformative} couldn't be scored` : ""}
                   </p>
+                )}
+                {report.uninformative.note && (
+                  <p className="mt-1 text-[11px] leading-relaxed text-muted">{report.uninformative.note}</p>
                 )}
                 {report.negativeExpectation.note && (
                   <p className="mt-2 rounded-lg border border-review/30 bg-reviewsoft px-3 py-2 text-sm">{report.negativeExpectation.note}</p>
