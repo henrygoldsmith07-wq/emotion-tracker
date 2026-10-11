@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { BiasFlag, Entry, Message, PredictionRecord, ReflectionSummary } from "@/lib/types";
-import { patternKey, violatesCorrection, type Correction } from "@/lib/corrections";
+import { isSuppressingCorrection, patternKey, violatesCorrection, type Correction } from "@/lib/corrections";
 import { logOutcomeStudyEvent } from "@/lib/outcomeStudy";
 import { buildProviderContext } from "@/lib/memory";
 import { containsSensitiveData } from "@/lib/adversarial";
@@ -127,6 +127,24 @@ export default function ReflectionSession({
 
     const query = entry.messages[entry.messages.length - 1]?.content ?? "";
     const providerContext = buildProviderContext(entries ?? [], corrections ?? [], entry.messages, query);
+    // Preventive correction enforcement: the model is told up front which
+    // interpretations the user rejected, instead of only being caught after
+    // it repeats one and forcing the user through a retry loop. Suppressing
+    // corrections only — an accepted row is the opposite verdict — and the
+    // route re-validates every field (sanitizeCorrectionHints).
+    const correctionHints = (corrections ?? [])
+      .filter((c) => isSuppressingCorrection(c) && !c.key.endsWith(":not-similar"))
+      .slice(-6)
+      .map((c) => ({
+        key: c.key,
+        kind: c.kind,
+        rejectedAt: c.rejectedAt,
+        rejectedInterpretation: c.rejectedInterpretation,
+        reason: c.reason,
+        replacementUnderstanding: c.replacementUnderstanding ?? undefined,
+        affectedPatterns: c.affectedPatterns,
+        affectedFacts: c.affectedFacts,
+      }));
     fetch("/api/reflect", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -135,6 +153,7 @@ export default function ReflectionSession({
         apiKey: apiKey || undefined,
         mode: entry.mode ?? "full",
         entries: providerContext.entryHints,
+        corrections: correctionHints.length ? correctionHints : undefined,
       }),
       signal: controller.signal,
     })

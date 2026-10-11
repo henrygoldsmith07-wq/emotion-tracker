@@ -29,6 +29,9 @@ describe("localOnlyAudit", () => {
     expect(audit.localOnly.some((s) => /encryption/i.test(s))).toBe(true);
     expect(audit.network.length).toBeGreaterThan(0);
     expect(audit.network[0].what).toMatch(/messages/i);
+    // The correction-hint surface is declared, not silent — it is the first
+    // time correction text leaves the device.
+    expect(audit.network.some((n) => /Correction hints/i.test(n.what))).toBe(true);
   });
 });
 
@@ -42,6 +45,13 @@ describe("whatLeavesDevice", () => {
     const fields = whatLeavesDevice(entry(), { includeEntryHints: true });
     expect(fields.length).toBe(2);
     expect(fields[1]).toMatch(/no event text, no assumptions/i);
+  });
+  it("declares correction hints when the guided path sends them", () => {
+    const fields = whatLeavesDevice(entry(), { includeEntryHints: true, includeCorrectionHints: true });
+    expect(fields.length).toBe(3);
+    expect(fields[2]).toMatch(/stop making/i);
+    // The safeguard is part of the disclosure, not a silent behaviour.
+    expect(fields[2]).toMatch(/credentials or identifiers are dropped/i);
   });
   it("discloses browser API-key transit when BYOK is active", () => {
     const fields = whatLeavesDevice(entry(), { usingBrowserApiKey: true });

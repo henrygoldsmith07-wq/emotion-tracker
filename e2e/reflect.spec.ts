@@ -583,3 +583,103 @@ test("AI-provider failure shows error and allows retry", async ({ page }) => {
   // user message, the same in-flight turn resumes.
   await expect(page.getByText("Retry question: what was observed?")).toBeVisible({ timeout: 10_000 });
 });
+
+// The guided path used to enforce corrections only AFTER the fact: the client
+// checked the model's answer and threw it away, making the user retry. The
+// server-side preventive half (prompt hint + finalizeSummary check) existed
+// but was dead code because the route was never sent the corrections. This
+// locks the request itself carrying them.
+test("guided AI is told which interpretations the user rejected", async ({ page }) => {
+  await seedHandwrittenEntries(page, 3);
+
+  let sentCorrections: unknown;
+  await page.route("**/api/reflect", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const body = (route.request().postDataJSON() ?? {}) as Record<string, unknown>;
+    if (body.corrections !== undefined) sentCorrections = body.corrections;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ step: "question", question: "What was actually observed here?" }),
+    });
+  });
+
+  // A correction the user made on the Patterns panel.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open("reflect");
+        open.onerror = () => reject(open.error ?? new Error("failed to open database"));
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction("corrections", "readwrite");
+          tx.objectStore("corrections").put({
+            key: "assumption:they think i am incompetent",
+            kind: "assumption",
+            rejectedAt: "2026-02-01T00:00:00.000Z",
+            timestamp: "2026-02-01T00:00:00.000Z",
+            rejectedInterpretation: "They think I am incompetent",
+            reason: "No evidence for this at all.",
+          });
+          tx.oncomplete = () => { db.close(); resolve(); };
+          tx.onerror = () => { db.close(); reject(tx.error ?? new Error("seed failed")); };
+        };
+      }),
+  );
+  await page.reload();
+
+  await startReflection(page);
+  await expect(page.getByText("What was actually observed here?")).toBeVisible({ timeout: 10_000 });
+
+  // The rejected reading travelled with the request, so the model can avoid it
+  // instead of being corrected after the fact.
+  expect(sentCorrections).toBeTruthy();
+  const sent = JSON.stringify(sentCorrections);
+  expect(sent).toContain("They think I am incompetent");
+  expect(sent).toContain("No evidence for this at all.");
+});
+
+// An accepted reading is the OPPOSITE verdict. Sending it as "do not repeat"
+// would invert the user's decision, so it must never ride along.
+test("an accepted reading is never sent as a rejected one", async ({ page }) => {
+  await seedHandwrittenEntries(page, 3);
+
+  let sentCorrections: unknown = "not-set";
+  await page.route("**/api/reflect", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const body = (route.request().postDataJSON() ?? {}) as Record<string, unknown>;
+    sentCorrections = body.corrections;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ step: "question", question: "What was actually observed here?" }),
+    });
+  });
+
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open("reflect");
+        open.onerror = () => reject(open.error ?? new Error("failed to open database"));
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction("corrections", "readwrite");
+          tx.objectStore("corrections").put({
+            key: "insight:emotion:shame",
+            kind: "accepted",
+            rejectedAt: "2026-02-01T00:00:00.000Z",
+            rejectedInterpretation: "Shame keeps recurring around deadlines.",
+            reason: "User confirmed this reading.",
+          });
+          tx.oncomplete = () => { db.close(); resolve(); };
+          tx.onerror = () => { db.close(); reject(tx.error ?? new Error("seed failed")); };
+        };
+      }),
+  );
+  await page.reload();
+
+  await startReflection(page);
+  await expect(page.getByText("What was actually observed here?")).toBeVisible({ timeout: 10_000 });
+
+  expect(sentCorrections).toBeUndefined();
+});

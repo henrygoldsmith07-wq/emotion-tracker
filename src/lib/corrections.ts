@@ -4,6 +4,7 @@
 // the rejected interpretation + context so future outputs respect it.
 
 import { embeddingSimilarity } from "./semantic";
+import { containsSensitiveData, detectAdversarial } from "./adversarial";
 
 /** Semantic blocking bar — deliberately MUCH stricter than pattern grouping
  *  (≈0.62): a correction must not veto loosely-related new ideas. */
@@ -176,6 +177,87 @@ export function correctionPromptHint(corrections: Correction[], max = 6): string
     return `- Do NOT repeat: "${what.slice(0, 120)}"${reason}${repl}`;
   });
   return `USER CORRECTIONS — the user previously rejected these interpretations; do not reintroduce them without new evidence:\n${lines.join("\n")}`;
+}
+
+// ── correction hints over the wire ────────────────────────────────────
+// Until now the guided-AI path enforced corrections only reactively: the
+// client checked the model's ANSWER against them and threw into a retry
+// loop. The preventive half existed server-side (correctionPromptHint +
+// finalizeSummary's violatesCorrection check) but was dead code — the route
+// was never given corrections. These helpers carry them there safely.
+
+/** Longest single field sent in a correction hint. Enough for the sentence a
+ *  user rejected; not enough for a second transcript. */
+const MAX_HINT_FIELD_CHARS = 240;
+/** Hard cap on hints per request — mirrors correctionPromptHint's default. */
+const MAX_HINT_ITEMS = 6;
+
+/** Recover the withdrawn text from an assumption-group key. Assumption
+ *  dismissals created from the Patterns panel store only the key
+ *  (`assumption:<normalised text>`), and violatesCorrection already treats
+ *  such keys as carrying their own text — the hint does the same. */
+function assumptionTextFromKey(key: string): string {
+  return key.startsWith("assumption:") ? key.slice("assumption:".length) : "";
+}
+
+/**
+ * Validate client-supplied correction hints before they may reach the system
+ * prompt. The client controls this array, so every field is re-validated
+ * here the same way the route validates entry hints: one malformed row is
+ * skipped, never trusted, never a crash.
+ *
+ * Dropped deliberately:
+ *  - non-suppressing kinds: an "accepted" row is the OPPOSITE verdict and
+ *    must never be phrased as "do not repeat";
+ *  - `:not-similar` rows: grouping feedback, not a withdrawn claim;
+ *  - rows carrying no recoverable claim text (the hint would degenerate to
+ *    an opaque key and tell the model nothing);
+ *  - rows containing credentials/identifiers — corrections have so far never
+ *    left the device, and a past email pasted mid-vent must not start
+ *    travelling now. Failing safe here costs one nudge, not a leak;
+ *  - rows with instruction-override phrasing — correction text enters the
+ *    system prompt, so it is treated as untrusted input.
+ */
+export function sanitizeCorrectionHints(raw: unknown, max = MAX_HINT_ITEMS): Correction[] {
+  if (!Array.isArray(raw)) return [];
+  const out: Correction[] = [];
+  for (const item of raw.slice(0, max * 3)) {
+    if (out.length >= max) break;
+    if (typeof item !== "object" || item === null) continue;
+    const r = item as Record<string, unknown>;
+    const key = typeof r.key === "string" ? r.key.trim().slice(0, 200) : "";
+    if (!key || key.endsWith(":not-similar")) continue;
+    // Membership check against the module's own kind list — the wire value is
+    // never trusted as a CorrectionKind, only compared.
+    if (!SUPPRESSING_KINDS.includes(r.kind as CorrectionKind)) continue;
+
+    const text = (field: unknown): string | undefined =>
+      typeof field === "string" && field.trim() ? field.trim().slice(0, MAX_HINT_FIELD_CHARS) : undefined;
+    const rejectedInterpretation = text(r.rejectedInterpretation) ?? assumptionTextFromKey(key);
+    const reason = text(r.reason);
+    const replacement = text(r.replacementUnderstanding);
+    if (!rejectedInterpretation) continue;
+
+    const joined = [key, rejectedInterpretation, reason, replacement].filter(Boolean).join(" ");
+    if (containsSensitiveData(joined)) continue;
+    if (detectAdversarial(joined).some((f) => f.flag === "prompt_injection" && f.confidence >= 0.9)) continue;
+
+    const strings = (field: unknown): string[] | undefined =>
+      Array.isArray(field)
+        ? field.filter((x): x is string => typeof x === "string" && x.trim().length > 0).slice(0, 5)
+        : undefined;
+    out.push({
+      key,
+      kind: r.kind as CorrectionKind,
+      rejectedAt: typeof r.rejectedAt === "string" && r.rejectedAt ? r.rejectedAt.slice(0, 40) : new Date(0).toISOString(),
+      reason,
+      rejectedInterpretation,
+      replacementUnderstanding: replacement ?? null,
+      affectedPatterns: strings(r.affectedPatterns),
+      affectedFacts: strings(r.affectedFacts),
+    });
+  }
+  return out;
 }
 
 /** Minimum normalised length before substring matching is allowed —

@@ -86,6 +86,31 @@ describe("Reflect prompts — regression", () => {
     expect(p).toMatch(/overallConfidence/i);
     expect(p).toMatch(/assumptionChecks/i);
   });
+
+  // Preventive correction enforcement: with corrections supplied, the prompt
+  // must name what the user rejected. Without this wiring the only enforcement
+  // was the client throwing away an already-generated summary and making the
+  // user retry.
+  it("tells the model which interpretations the user previously rejected", () => {
+    const p = buildSystemPrompt(0, {
+      corrections: [
+        {
+          key: "assumption:they think I am incompetent",
+          kind: "assumption",
+          rejectedAt: "2026-02-01T00:00:00.000Z",
+          rejectedInterpretation: "They think I am incompetent",
+          reason: "not evidenced",
+        },
+      ],
+    });
+    expect(p).toMatch(/USER CORRECTIONS/);
+    expect(p).toMatch(/They think I am incompetent/);
+    expect(p).toMatch(/do not reintroduce/i);
+  });
+
+  it("omits the corrections section entirely when none are supplied", () => {
+    expect(buildSystemPrompt(0)).not.toMatch(/USER CORRECTIONS/);
+  });
 });
 
 describe("provider selection by key shape", () => {

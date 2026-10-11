@@ -47,6 +47,16 @@ describe("privacy audit", () => {
     const report = fullPrivacyAudit({ entries:[e], aiPayload: payload });
     expect(report.surfaces.find(s=>s.area==="aiProvider")?.status).toBe("pass");
   });
+
+  // Correction hints are declared outbound surface now: the payload carries
+  // the text the user asked Reflect to stop making. The audit must recognise
+  // that as declared (no verbatim event/history dump) rather than a leak.
+  it("auditAiProviderPayload passes when declared correction hints are present", () => {
+    const e = entry();
+    const payload = { corrections: [{ key: "assumption:they think I am incompetent", kind: "assumption", rejectedInterpretation: "they think I am incompetent" }] };
+    const report = fullPrivacyAudit({ entries:[e], aiPayload: payload });
+    expect(report.surfaces.find(s=>s.area==="aiProvider")?.status).toBe("pass");
+  });
   it("auditKeyHandling distinguishes local-only vs stored key", () => {
     expect(fullPrivacyAudit({ entries:[entry()], apiKey:null }).surfaces.find(s=>s.area==="keyHandling")?.status).toBe("pass");
     expect(fullPrivacyAudit({ entries:[entry()], apiKey:"sk-test-1234567890" }).surfaces.find(s=>s.area==="keyHandling")?.status).toBe("pass");

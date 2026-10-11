@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import type { Entry } from "@/lib/types";
-import type { Correction } from "@/lib/corrections";
+import { isSuppressingCorrection, type Correction } from "@/lib/corrections";
 import ApiKeyBar from "./ApiKeyBar";
 import type { ApiKeyStorageMode } from "@/lib/apiKey";
 import PrivacyBar from "./PrivacyBar";
@@ -111,6 +111,7 @@ export default function SettingsView({
         <DataBoundaryPanel
           localOnly={localOnly}
           hasApiKey={Boolean(apiKey)}
+          hasCorrections={corrections.some(isSuppressingCorrection)}
           latestEntry={entries[entries.length - 1]}
         />
 

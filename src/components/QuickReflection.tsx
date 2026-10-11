@@ -34,6 +34,7 @@ export default function QuickReflection({
   onSetFollowUp,
   onUpdateContext,
   evidenceNote,
+  predictionNote,
 }: {
   entry: Entry;
   onAppendMessage: (id: string, message: Message) => void;
@@ -46,6 +47,9 @@ export default function QuickReflection({
   onUpdateContext?: (id: string, context: ReflectionContext) => void;
   /** Adaptive note drawn from past Reality Checks, when evidence exists. */
   evidenceNote?: string | null;
+  /** Probability nudge on the prediction step, once forecasts have been
+   *  checked and mostly missed. Absent below the evidence floor. */
+  predictionNote?: string | null;
 }) {
   const restored = restoreQuickProgress(entry.messages);
   const [step, setStep] = useState<number>(() => quickResumeStep(restored));
@@ -249,6 +253,12 @@ export default function QuickReflection({
             onBlur={persistPrediction}
             className="mt-4 w-full resize-none rounded-2xl border border-border bg-card px-4 py-3 text-sm leading-relaxed outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
           />
+
+          {predictionNote && (
+            <p className="mt-3 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-sky-800" data-testid="prediction-note">
+              {predictionNote}
+            </p>
+          )}
 
           {prediction.trim() && (
             <div className="mt-4 flex flex-col gap-4 rounded-2xl border border-border bg-card p-4">
