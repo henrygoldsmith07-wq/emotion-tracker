@@ -30,6 +30,7 @@ import { downloadText } from "@/lib/download";
 import { selfCalibration } from "@/lib/selfCalibration";
 import { buildPredictionCalibrationReport } from "@/lib/predictionCalibration";
 import { buildDomainCalibration } from "@/lib/domainCalibration";
+import { buildOutcomeMetrics, longitudinalEvidenceNote, CLINICAL_DISCLAIMER } from "@/lib/outcomeEvidence";
 import { CalibrationChart } from "./CalibrationChart";
 import { DomainCalibrationCard } from "./DomainCalibrationCard";
 
@@ -89,6 +90,15 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
   const staleCount = evidences.filter((e) => e.status === "expired").length;
   const thinCount = evidences.filter((e) => e.status === "insufficient").length;
   const contradictedCount = evidences.filter((e) => e.contradictoryInstances.length > 0).length;
+  // Outcome evidence (supported/rejected rates, pattern stability across time
+  // halves) is computed by outcomeEvidence.ts but had never been surfaced — so
+  // its honesty caveats (patterns may have shifted; nothing clinical claimed)
+  // were tested and then discarded. Compute once for the longitudinal section.
+  const outcome = useMemo(() => buildOutcomeMetrics(entries, corrections), [entries, corrections]);
+  const outcomeNote = useMemo(
+    () => (outcome.reviewed >= 4 ? longitudinalEvidenceNote(outcome) : null),
+    [outcome],
+  );
 
   // Per-confidence-band interpretation insight. Wording matters: this scores
   // how often follow-ups SUPPORTED a reading — it says nothing about whether
@@ -360,6 +370,24 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
           {/* Longitudinal loop */}
           <div>
             <p className="text-[11px] font-medium uppercase tracking-wide text-muted">Correction &amp; retirement loop</p>
+            {outcomeNote && (
+              <p className="mt-1 text-[11px] leading-relaxed text-muted">
+                {outcomeNote}
+              </p>
+            )}
+            {outcome.reviewed >= 4 && outcome.supportedRate != null && (
+              <p className="mt-1 text-[11px] leading-relaxed text-muted">
+                {outcome.reviewed} reviewed reflections · supported-rate{" "}
+                <span className="font-medium tabular-nums">{Math.round(outcome.supportedRate * 100)}%</span>
+                {outcome.rejectedRate != null && (
+                  <span> · rejected-rate <span className="font-medium tabular-nums">{Math.round(outcome.rejectedRate * 100)}%</span></span>
+                )}
+                {outcome.patternStability != null && (
+                  <span> · pattern stability <span className="font-medium tabular-nums">{outcome.patternStability.toFixed(2)}</span> (Jaccard across time halves)</span>
+                )}
+              </p>
+            )}
+            <p className="mt-2 text-[11px] leading-relaxed text-muted">{CLINICAL_DISCLAIMER}</p>
             <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
               <Stat label="Corrections that stuck" value={persistence.tracked ? pct(persistence.persistenceRate) : "—"} hint={persistence.tracked ? `${persistence.fullyStopped}/${persistence.tracked} permanently stopped` : "reject an interpretation to track this"} />
               <Stat label="Patterns stayed supported" value={validation.remainedSupported ? String(validation.remainedSupported) : "—"} hint={validation.unreviewed ? `${validation.unreviewed} awaiting follow-up` : undefined} />
