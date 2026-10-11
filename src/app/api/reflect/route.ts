@@ -3,6 +3,7 @@ import { getNextReflectionStep, ProviderContractError } from "@/lib/gemini";
 import { checkRateLimit } from "@/lib/rateLimit";
 import type { Message, ReflectionMode } from "@/lib/types";
 import { detectAdversarial } from "@/lib/adversarial";
+import { sanitizeCorrectionHints } from "@/lib/corrections";
 import { readRequestTextLimited, RequestBodyTooLargeError } from "@/lib/requestBody";
 import { safeProviderLabel, safeProviderLabels } from "@/lib/providerHints";
 
@@ -20,7 +21,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Request body too large" }, { status: 413 });
   }
 
-  let body: { messages?: Message[]; apiKey?: string; entries?: unknown; mode?: ReflectionMode };
+  let body: { messages?: Message[]; apiKey?: string; entries?: unknown; corrections?: unknown; mode?: ReflectionMode };
   try {
     const rawBody = await readRequestTextLimited(request, MAX_BODY_BYTES);
     body = JSON.parse(rawBody) as typeof body;
@@ -99,7 +100,18 @@ export async function POST(request: Request) {
           }];
         })
       : undefined;
-    const result = await getNextReflectionStep(messages, body.apiKey, { entries: entryHints, mode });
+    // Preventive correction enforcement, validated per item: the system prompt
+    // names the interpretations the user rejected and finalizeSummary refuses
+    // a summary that reintroduces one. Only suppressing corrections survive
+    // sanitisation — an "accepted" row must never be phrased as "do not
+    // repeat", and untrusted text is length-capped and injection-scanned
+    // before it can enter the prompt.
+    const corrections = sanitizeCorrectionHints(body.corrections);
+    const result = await getNextReflectionStep(messages, body.apiKey, {
+      entries: entryHints,
+      mode,
+      ...(corrections.length ? { corrections } : {}),
+    });
     return NextResponse.json(result);
   } catch (error) {
     // Contract failures (key handling, hedging rules, correction enforcement)

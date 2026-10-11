@@ -17,7 +17,7 @@ import { shouldShowOnboarding } from "@/lib/onboarding";
 import { ONBOARDING_DISMISSED_KEY } from "@/lib/productContract";
 import { canResolvePrediction } from "@/lib/predictionPolicy";
 import { patternKey, correctionsReferencing, type Correction } from "@/lib/corrections";
-import { assumptionEvidenceNote } from "@/lib/adaptivePrompt";
+import { assumptionEvidenceNote, predictionEvidenceNote } from "@/lib/adaptivePrompt";
 import {
   isOutcomeStudyOptIn,
   logOutcomeStudyEvent,
@@ -78,6 +78,14 @@ export default function Home() {
   const quickEvidenceNote = useMemo(
     () => assumptionEvidenceNote(entries, corrections)?.text ?? null,
     [entries, corrections],
+  );
+  // Its prediction-step sibling: a probability nudge once pessimistic
+  // forecasts have actually been checked and mostly missed. The function was
+  // tested since introduction but never rendered — the Quick prediction step
+  // is where it belongs.
+  const quickPredictionNote = useMemo(
+    () => predictionEvidenceNote(entries)?.text ?? null,
+    [entries],
   );
   const storageReady = entriesDb.ready && correctionsDb.ready;
   const storageError = entriesDb.loadError ?? correctionsDb.loadError;
@@ -399,6 +407,7 @@ export default function Home() {
               onSetFollowUp={handleUpdateFollowUp}
               onUpdateContext={updateContext}
               evidenceNote={quickEvidenceNote}
+              predictionNote={quickPredictionNote}
             />
           ) : selectedEntry.reflectionEngine === "local" ? (
             <LocalReflection

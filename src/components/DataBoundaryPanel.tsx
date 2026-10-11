@@ -19,9 +19,11 @@ import type { Entry } from "@/lib/types";
 // worse than no tick, so this panel shows only the inventory, which is true by
 // construction.
 
-export default function DataBoundaryPanel({ localOnly, hasApiKey, latestEntry }: {
+export default function DataBoundaryPanel({ localOnly, hasApiKey, hasCorrections, latestEntry }: {
   localOnly: boolean;
   hasApiKey: boolean;
+  /** True when suppressing corrections exist — they ride along with every guided request. */
+  hasCorrections: boolean;
   latestEntry?: Entry;
 }) {
   const { localOnly: stays } = localOnlyAudit();
@@ -29,7 +31,7 @@ export default function DataBoundaryPanel({ localOnly, hasApiKey, latestEntry }:
   // inventory does not. Falls back to the canonical first line when there is no
   // reflection yet to describe.
   const perSend = latestEntry
-    ? whatLeavesDevice(latestEntry, { includeEntryHints: true, usingBrowserApiKey: hasApiKey })
+    ? whatLeavesDevice(latestEntry, { includeEntryHints: true, includeCorrectionHints: hasCorrections, usingBrowserApiKey: hasApiKey })
     : ["Conversation messages for the current reflection only"];
 
   return (

@@ -34,6 +34,7 @@ export function localOnlyAudit(): PrivacyAudit {
     network: [
       { what: "Reflect API conversation — the current reflection's messages only (when a key is present and the user sends a message)", when: "per user message" },
       { what: "Lightweight entry hints — id + short sanitized emotion/trigger labels only, max 5; no event, assumption or note text (optional)", when: "per user message" },
+      { what: "Correction hints — the interpretations you told Reflect to stop making, with the reason you gave, max 6 and length-capped, so guided AI does not reintroduce them (only when such corrections exist)", when: "per user message" },
       { what: "BYOK API key — sent to the Reflect server with every provider request, whether it was typed for this tab or saved to the device, used only to authenticate that call, and not persisted server-side", when: "only when a key is entered at all" },
     ],
   };
@@ -43,12 +44,15 @@ export function localOnlyAudit(): PrivacyAudit {
  * What leaves the device for a given entry — the exact fields, not a vague
  * promise. Used by the Privacy panel to state boundaries concretely.
  */
-export function whatLeavesDevice(entry: Entry, opts: { includeEntryHints?: boolean; usingBrowserApiKey?: boolean } = {}): string[] {
+export function whatLeavesDevice(entry: Entry, opts: { includeEntryHints?: boolean; includeCorrectionHints?: boolean; usingBrowserApiKey?: boolean } = {}): string[] {
   const fields = [
     "Conversation messages for this reflection only (capped at 40 messages, 8k chars each)",
   ];
   if (opts.includeEntryHints) {
     fields.push("Entry hints: id + short sanitized emotion/trigger labels (max 5 entries; no event text, no assumptions, no notes)");
+  }
+  if (opts.includeCorrectionHints) {
+    fields.push("Correction hints: the readings you told Reflect to stop making, plus the reason you gave (max 6, length-capped; rows containing credentials or identifiers are dropped and never sent)");
   }
   // Named `usingBrowserApiKey` historically implied only device-saved keys
   // travelled. That was wrong: a memory-only key is sent with every request
