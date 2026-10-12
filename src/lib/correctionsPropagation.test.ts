@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { createCorrection, violatesCorrection, filterAssumptionsByCorrections, patternKey, assumptionGroupKey } from "./corrections";
+import { createCorrection, violatesCorrection, patternKey, assumptionGroupKey } from "./corrections";
+
+/** The production enforcement path: ReflectionSession and gemini.ts both call
+ *  violatesCorrection to drop a rejected reading before it can be re-asserted. */
+function filterAssumptions(assumptions: string[], corrections: Parameters<typeof violatesCorrection>[1]): string[] {
+  return assumptions.filter((a) => !violatesCorrection(a, corrections));
+}
 
 describe("correction propagation", () => {
   it("stores rejected interpretation with reason and timestamp", () => {
@@ -17,16 +23,15 @@ describe("correction propagation", () => {
     expect(violatesCorrection("they think I am incompetent at work", [c])).not.toBeNull(); // substring
     expect(violatesCorrection("weather is nice", [c])).toBeNull();
   });
-  it("filterAssumptionsByCorrections removes rejected without new evidence", () => {
+  it("violatesCorrection drops a rejected assumption without new evidence", () => {
     const c = createCorrection({ key: assumptionGroupKey("always ignored"), kind:"assumption", rejectedInterpretation:"always ignored" });
-    const filtered = filterAssumptionsByCorrections(["always ignored","something else"], [c]);
-    expect(filtered).toEqual(["something else"]);
+    expect(filterAssumptions(["always ignored","something else"], [c])).toEqual(["something else"]);
   });
   it("regression: rejected assumption does not return without new evidence", () => {
     const rejected = "they will never help me";
     const c = createCorrection({ key: assumptionGroupKey(rejected), kind:"assumption", rejectedInterpretation: rejected });
     const futureAssumptions = ["they will never help me", "they might help if asked"];
-    const kept = filterAssumptionsByCorrections(futureAssumptions, [c]);
+    const kept = filterAssumptions(futureAssumptions, [c]);
     expect(kept).not.toContain("they will never help me");
     expect(kept).toContain("they might help if asked");
   });
