@@ -9,6 +9,7 @@ import type {
 } from "@/lib/types";
 import { canResolvePrediction } from "@/lib/predictionPolicy";
 import { dateAfterDays } from "@/lib/followUp";
+import { suggestFollowUp } from "@/lib/longitudinal";
 import { buildHistoricalNote } from "@/lib/realityCheckComparison";
 import { displayDate, verdictLabel } from "./summaryUi";
 
@@ -99,6 +100,12 @@ export default function RealityCheckView({
   );
   const [submitted, setSubmitted] = useState(false);
   const [nextCheckDate, setNextCheckDate] = useState("");
+  // Why the pre-filled date is what it is. suggestFollowUp was implemented and
+  // tested but never wired, so this card used to offer an EMPTY date field and
+  // ask the user to invent a check-in interval themselves -- the one moment the
+  // product knows something they do not (an unsupported reading needs a short
+  // re-check; a supported one can wait).
+  const [suggestedReason, setSuggestedReason] = useState<string | null>(null);
   // Session timing for friction measurement (how long a Reality Check takes).
   // Local only — never engagement scoring, capped like the entry duration.
   const [openedAt] = useState(() => Date.now());
@@ -138,6 +145,27 @@ export default function RealityCheckView({
     if (prediction && predictionCheck && predictionCheck !== "impossible" && predictionMatured) {
       onResolvePrediction(entry.id, OUTCOME_FOR_CHECK[predictionCheck], remember.trim() || null);
     }
+    // Pre-fill the next check-in with verdict-aware timing rather than leaving
+    // the field empty. The suggestion is computed from the review as it was just
+    // saved, so an "unsupported" verdict suggests a short re-check and a
+    // "supported" one suggests a fortnight -- and a missing action log pulls it
+    // sooner either way. The user can change or clear it; nothing is scheduled
+    // until they press the button.
+    const suggested = suggestFollowUp({
+      ...entry,
+      longitudinalReview: {
+        actualActionTaken: actualAction.trim() || null,
+        actualOutcome: actualOutcome.trim() || null,
+        assumptionVerdict: verdict,
+        calibrationNote: remember.trim() || null,
+        reviewedAt: new Date().toISOString(),
+        predictionRating: rating,
+        checkVerdicts: Object.keys(checkVerdicts).length > 0 ? checkVerdicts : null,
+        durationMs: elapsed >= 0 && elapsed <= 2 * 60 * 60 * 1000 ? elapsed : null,
+      },
+    });
+    setSuggestedReason(suggested.reason);
+    setNextCheckDate(suggested.followUpAt);
     setSubmitted(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -187,6 +215,11 @@ export default function RealityCheckView({
           <p className="mt-1 text-xs text-muted">
             Follow-up reminders are the only notification Reflect uses.
           </p>
+          {suggestedReason && (
+            <p className="mt-2 text-[11px] leading-relaxed text-muted" data-testid="next-check-reason">
+              {suggestedReason}
+            </p>
+          )}
           <div className="mt-3 flex flex-wrap items-end gap-2">
             <label className="flex flex-col gap-1">
               <span className="text-xs font-medium text-muted">Date (optional)</span>

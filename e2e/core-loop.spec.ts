@@ -207,19 +207,33 @@ test("due follow-up opens Reality Check and completing it clears the queue", asy
   // One concise learning result and a clear Done action.
   await expect(page.getByTestId("reality-check-done")).toBeVisible();
   await expect(page.getByText(/didn.t hold|useful one/i).first()).toBeVisible();
-  await page.getByRole("button", { name: "Done", exact: true }).click();
+
+  // The next check-in is pre-filled with verdict-aware timing and the reason is
+  // shown, rather than offering an empty date field for the user to invent.
+  // suggestFollowUp was implemented and tested but never reached this screen.
+  await expect(page.getByTestId("next-check-reason")).toContainText(/check in 3 days/i);
+  const suggestedInput = page.getByLabel("Next check-in date");
+  await expect(suggestedInput).not.toHaveValue("");
+  const suggested = await suggestedInput.inputValue();
+  const today = new Date();
+  const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  expect(suggested >= todayIso).toBeTruthy();
+  await page.getByRole("button", { name: "Schedule & finish" }).click();
 
   // The item left the due queue, and Home returns to the reflection-first
   // state (spec: once due follow-ups are done, Home goes back to normal).
   await expect(page.getByTestId("due-queue")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "What happened?" })).toBeVisible();
 
-  // And the outcome landed in the write-once records.
+  // And the outcome landed in the write-once records, with the scheduled
+  // follow-up travelling with it.
   const rows = await readEntries(page);
   const review = rows[0].longitudinalReview as Record<string, unknown>;
   expect(review.assumptionVerdict).toBe("unsupported");
   expect(review.actualOutcome).toContain("mostly fine");
   expect(review.calibrationNote).toContain("Silence is not a verdict");
+  const savedSummary = rows[0].summary as { trace: { followUpAt?: string } };
+  expect(savedSummary.trace.followUpAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 });
 
 test("Reality Check cannot score a prediction before its evaluation date", async ({ page }) => {
