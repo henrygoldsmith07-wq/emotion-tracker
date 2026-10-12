@@ -180,6 +180,10 @@ test("due follow-up opens Reality Check and completing it clears the queue", asy
   // Home leads with the due queue.
   await expect(page.getByTestId("due-queue")).toBeVisible();
   await expect(page.getByText("1 thing to check")).toBeVisible();
+  // One h1 per screen: the due queue is the primary heading, so the
+  // "start a reflection" heading steps down to h2 instead of leaving two.
+  await expect(page.locator("h1")).toHaveCount(1);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(/thing to check/i);
 
   // Check is its own worklist, not a second copy of Home: the Check tab used
   // to render HomeView verbatim, so two of five nav destinations were identical

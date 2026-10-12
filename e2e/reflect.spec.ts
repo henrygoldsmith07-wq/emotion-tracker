@@ -43,6 +43,11 @@ test("first-run onboarding explains the contract without blocking the start acti
   const panel = page.getByTestId("onboarding-panel");
   await expect(panel).toBeVisible();
 
+  // Heading outline: the onboarding title is the page's only h1 on a first
+  // run, and it must not sit at a lower level than the view below it.
+  await expect(page.locator("h1")).toHaveCount(1);
+  await expect(page.getByRole("heading", { level: 1, name: "How Reflect earns its answers" })).toBeVisible();
+
   // It states what makes evidence possible, not a feature tour.
   await expect(panel).toContainText("this is a notebook, not a clinician.");
   await expect(panel).toContainText(/no streak/i);
