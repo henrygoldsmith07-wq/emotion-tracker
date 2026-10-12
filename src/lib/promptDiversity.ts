@@ -120,12 +120,4 @@ export function personalAdaptationHint(entries: Entry[]): string | null {
   return null;
 }
 
-// Explicit uncertainty helper: always render a calibrated sentence with the summary.
-// Used by SummaryView so every interpretation shows "how sure" language.
-export function uncertaintySentence(confidence: number): string {
-  if (confidence >= 0.8) return "Fairly confident in this reading, but still check it against the evidence listed.";
-  if (confidence >= 0.6) return "Moderately confident — the evidence supports this, with notable counter-evidence to weigh.";
-  return "Low confidence — treat as one possibility among several and lean on the evidence for vs against.";
-}
-
 export const __test = { BANK, PIPELINE_STEPS, coveredSteps };
