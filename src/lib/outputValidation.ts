@@ -57,23 +57,3 @@ export function validateProviderOutput(raw: unknown): ValidationResult {
 export function formatValidationErrors(errors: string[]): string {
   return `Reflection did not meet structured/hedged requirements: ${errors.join(" · ")}`;
 }
-
-// Retry helper: call provider up to N times until valid
-export async function withValidationRetry<T>(
-  attempt: () => Promise<T>,
-  validate: (value: T) => ValidationResult,
-  opts: { maxRetries?: number; onRetry?: (errors: string[], attempt: number) => void } = {}
-): Promise<T> {
-  const max = opts.maxRetries ?? 2;
-  let lastErrors: string[] = [];
-  for (let i = 0; i <= max; i++) {
-    const value = await attempt();
-    const result = validate(value);
-    if (result.outcome === "accept") return value;
-    lastErrors = result.errors;
-    if (result.outcome === "reject") throw new Error(formatValidationErrors(lastErrors));
-    if (i < max) opts.onRetry?.(lastErrors, i + 1);
-    else throw new Error(formatValidationErrors(lastErrors));
-  }
-  throw new Error(formatValidationErrors(lastErrors));
-}

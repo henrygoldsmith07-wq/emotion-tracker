@@ -283,6 +283,14 @@ function resolveProviderKey(explicitKey?: string): { key: string; provider: Prov
 
 export const PROMPT_VERSION = "2026-03-pipeline-calibration-1";
 
+/** Extra provider attempts allowed when a concluded summary is structurally
+ *  incomplete. `validateProviderOutput` returns "retry" for salvageable issues
+ *  (no observations, an assumption duplicating an observation, a bias with thin
+ *  evidence) and "reject" for false-certainty violations. Only the former is
+ *  retried; a certainty breach is a policy violation that a re-roll cannot fix.
+ *  Bounded so a bad prompt cannot burn a key. */
+const MAX_SUMMARY_RETRIES = 2;
+
 export async function getNextReflectionStep(
   messages: Message[],
   apiKey?: string,
@@ -294,7 +302,7 @@ export async function getNextReflectionStep(
   const { key, provider } = resolveProviderKey(apiKey);
 
   const call = provider.name === "nvidia" ? callNvidiaStep : callOpenRouterStep;
-  const step = await call({
+  const request = {
     apiKey: key,
     systemPrompt,
     messages: toChatMessages(messages),
@@ -302,7 +310,8 @@ export async function getNextReflectionStep(
       { name: ASK_TOOL.name, description: ASK_TOOL.description, parameters: ASK_TOOL.input_schema as unknown as Record<string, unknown> },
       { name: CONCLUDE_TOOL.name, description: CONCLUDE_TOOL.description, parameters: CONCLUDE_TOOL.input_schema as unknown as Record<string, unknown> },
     ],
-  });
+  };
+  const step = await call(request);
   const generation: import("./types").GenerationMetadata = {
     engine: "ai",
     provider: provider.name as "nvidia" | "openrouter",
@@ -315,10 +324,41 @@ export async function getNextReflectionStep(
     latencyMs: step.latencyMs ?? null,
   };
   if (typeof step.question === "string") { const r = normalizeQuestion(step.question); return { ...r, generation }; }
+
   if (step.summary && typeof step.summary === "object") {
+    // Providers are non-deterministic, so a structurally incomplete summary is
+    // usually salvageable with one more attempt — and failing the whole
+    // reflection over a missing `observations` array is a poor use of the
+    // user's time and their key. `validateProviderOutput` already separates
+    // "retry" from "reject"; honour that split instead of collapsing both into
+    // a hard failure, which is what finalizeSummary alone would do.
+    let attempts = step.attempts ?? 1;
+    let summary: unknown = step.summary;
+    let validation = validateProviderOutput(summary);
+    while (validation.outcome === "retry" && attempts <= MAX_SUMMARY_RETRIES) {
+      // Counted as per-model evidence so a model that keeps producing
+      // structurally broken summaries shows up in the router's reliability
+      // numbers rather than being silently retried forever.
+      recordValidationFailure(provider.name, step.model);
+      const next = await call(request);
+      attempts++;
+      // A retry is allowed to return a question — that is still a valid step,
+      // just a shorter conversation than the model first implied.
+      if (typeof next.question === "string") {
+        const r = normalizeQuestion(next.question);
+        return { ...r, generation: { ...generation, attempts } };
+      }
+      summary = next.summary;
+      if (!summary || typeof summary !== "object") break;
+      validation = validateProviderOutput(summary);
+    }
+    if (validation.outcome !== "accept") {
+      recordValidationFailure(provider.name, step.model);
+      fail(formatValidationErrors(validation.errors));
+    }
     try {
-      const out = finalizeSummary(step.summary as ReflectionSummary, opts) as ReflectStep & { generation?: import("./types").GenerationMetadata };
-      return { ...out, generation };
+      const out = finalizeSummary(summary as ReflectionSummary, opts) as ReflectStep & { generation?: import("./types").GenerationMetadata };
+      return { ...out, generation: { ...generation, attempts } };
     } catch (error) {
       // Contract rejections are per-model evidence — count them distinctly.
       if (error instanceof ProviderContractError) recordValidationFailure(provider.name, step.model);

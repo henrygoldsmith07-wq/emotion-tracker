@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { __test } from "./gemini";
+import type { Message, ReflectionSummary } from "./types";
 
 const { buildSystemPrompt, ASK_TOOL, CONCLUDE_TOOL, resolveProviderKey } = __test;
 
@@ -15,7 +16,7 @@ describe("reflection modes", () => {
   });
 });
 
-describe("Reflect prompts — regression", () => {
+describe("Reflect prompts â€” regression", () => {
   it("buildSystemPrompt encodes the structured pipeline", () => {
     const p = buildSystemPrompt(0);
     expect(p).toMatch(/event .* observations .* assumptions .* emotion/i);
@@ -153,5 +154,118 @@ describe("provider selection by key shape", () => {
       if (prevN !== undefined) process.env.NVIDIA_API_KEY = prevN;
       if (prevO !== undefined) process.env.OPENROUTER_API_KEY = prevO;
     }
+  });
+});
+
+describe("summary validation retry", () => {
+  const messages: Message[] = [{ role: "user", content: "Manager gave blunt feedback in standup today." }];
+
+  function validSummary(): ReflectionSummary {
+    return {
+      trace: {
+        event: "Manager gave brief feedback in standup.",
+        observations: ["Manager said 'needs more detail in handover'", "I left the meeting unsure what to change"],
+        assumptions: ["They think I'm incompetent"],
+        namedEmotion: "shame",
+        alternativeInterpretations: ["Manager wanted quicker handovers for the release"],
+        intendedOutcome: "Feel competent and trusted",
+        intendedAction: "Ask for one concrete example",
+        predictedOutcome: "If I ask, they'll give an example.",
+        followUpAt: null,
+        followUpNote: null,
+        assumptionChecks: [{ assumption: "They think I'm incompetent", falsifier: "they name a concrete example of good work" }],
+      },
+      coreEmotion: "shame",
+      underlyingTriggers: ["Critical feedback"],
+      possibleBiases: [{
+        type: "catastrophizing",
+        description: "This interpretation may involve catastrophizing; brief delay was read as permanent rejection.",
+        evidenceFor: ["User said 'it will ruin everything'"],
+        evidenceAgainst: ["No evidence the delay is permanent"],
+        confidence: 0.7,
+      }],
+      otherPerspective: "Manager may see this as routine coaching.",
+      balancedAssessment: "Feedback was blunt but not personal.",
+      cautionFlags: [],
+      suggestedNextSteps: ["Ask for an example"],
+      hedgedDisclaimer: "These are tentative readings, not diagnoses; weigh them against the evidence listed.",
+    };
+  }
+
+  /** Structurally incomplete but salvageable: no observations at all. */
+  function thinSummary(): ReflectionSummary {
+    const s = validSummary();
+    return { ...s, trace: { ...s.trace, observations: [] } };
+  }
+
+  beforeEach(() => {
+    vi.resetModules();
+    process.env.NVIDIA_API_KEY = "nvapi-test";
+    delete process.env.OPENROUTER_API_KEY;
+  });
+  afterEach(() => {
+    vi.doUnmock("@/lib/aiProviders");
+    delete process.env.NVIDIA_API_KEY;
+  });
+
+  it("retries a structurally incomplete summary instead of failing the reflection", async () => {
+    vi.doMock("@/lib/aiProviders", () => {
+      const valid = validSummary();
+      let call = 0;
+      return {
+        OPENROUTER_PROVIDER: { name: "openrouter", baseUrl: "http://localhost" },
+        NVIDIA_PROVIDER: { name: "nvidia", baseUrl: "http://localhost" },
+        callOpenRouterStep: vi.fn(),
+        callNvidiaStep: vi.fn(async () => ({ summary: call++ === 0 ? thinSummary() : valid, model: "test-model", attempts: 1, latencyMs: 5 })),
+      };
+    });
+    const { getNextReflectionStep: next } = await import("./gemini");
+    const result = await next(messages, "nvapi-test");
+    expect(result.step).toBe("summary");
+    expect((result as { summary: ReflectionSummary }).summary.trace.observations.length).toBe(2);
+  });
+
+  it("does not retry a false-certainty rejection â€” that is a policy violation", async () => {
+    const bad = validSummary();
+    bad.balancedAssessment = "You have a catastrophizing bias and need treatment";
+    const callNvidiaStep = vi.fn(async () => ({ summary: bad, model: "test-model", attempts: 1, latencyMs: 5 }));
+    vi.doMock("@/lib/aiProviders", () => ({
+      OPENROUTER_PROVIDER: { name: "openrouter", baseUrl: "http://localhost" },
+      NVIDIA_PROVIDER: { name: "nvidia", baseUrl: "http://localhost" },
+      callOpenRouterStep: vi.fn(),
+      callNvidiaStep,
+    }));
+    const { getNextReflectionStep: next } = await import("./gemini");
+    await expect(next(messages, "nvapi-test")).rejects.toThrow(/false certainty/i);
+    expect(callNvidiaStep).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops retrying after the bounded attempt count", async () => {
+    const callNvidiaStep = vi.fn(async () => ({ summary: thinSummary(), model: "test-model", attempts: 1, latencyMs: 5 }));
+    vi.doMock("@/lib/aiProviders", () => ({
+      OPENROUTER_PROVIDER: { name: "openrouter", baseUrl: "http://localhost" },
+      NVIDIA_PROVIDER: { name: "nvidia", baseUrl: "http://localhost" },
+      callOpenRouterStep: vi.fn(),
+      callNvidiaStep,
+    }));
+    const { getNextReflectionStep: next } = await import("./gemini");
+    await expect(next(messages, "nvapi-test")).rejects.toThrow(/Reflection did not meet structured/);
+    expect(callNvidiaStep).toHaveBeenCalledTimes(3);
+  });
+
+  it("counts retry attempts in the generation metadata", async () => {
+    vi.doMock("@/lib/aiProviders", () => {
+      const valid = validSummary();
+      let call = 0;
+      return {
+        OPENROUTER_PROVIDER: { name: "openrouter", baseUrl: "http://localhost" },
+        NVIDIA_PROVIDER: { name: "nvidia", baseUrl: "http://localhost" },
+        callOpenRouterStep: vi.fn(),
+        callNvidiaStep: vi.fn(async () => ({ summary: call++ === 0 ? thinSummary() : valid, model: "test-model", attempts: 1, latencyMs: 5 })),
+      };
+    });
+    const { getNextReflectionStep: next } = await import("./gemini");
+    const result = await next(messages, "nvapi-test");
+    expect((result as { generation?: { attempts: number } }).generation?.attempts).toBe(2);
   });
 });
