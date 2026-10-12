@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import { useLocalStorage } from "@/lib/useLocalStorage";
 import { LOCAL_ONLY_KEY } from "@/lib/localOnly";
@@ -132,6 +132,30 @@ export default function Home() {
     const timer = window.setTimeout(() => { void requestPersistence(); }, 2000);
     return () => window.clearTimeout(timer);
   }, [storageReady, storageError]);
+
+  // SPA view swaps leave keyboard focus stranded on the nav button that was
+  // clicked, and screen readers announce nothing — there is no page load to
+  // announce. Moving focus to the main region (with tabIndex -1) restores
+  // normal tab order from the top of the new content, and the polite live
+  // region names the view so the change is heard, not silent. The live text is
+  // derived during render rather than set in an effect, so the announcement
+  // cannot cause a cascading render.
+  const mainRef = useRef<HTMLElement>(null);
+  const viewAnnouncement: Record<MainView, string> = {
+    reflect: "Reflect — start or continue a reflection",
+    check: "Check — reality checks waiting for review",
+    learn: "Learn — what your evidence shows",
+    history: "History — all reflections",
+    settings: "Settings — privacy, backup and AI keys",
+  };
+  const announcedView = screen.kind === "view" ? viewAnnouncement[screen.view] ?? "" : "";
+  useEffect(() => {
+    if (screen.kind !== "view") return;
+    // Entry, reality-check and completion screens manage their own focus
+    // through their headings; only the view swap needs this.
+    mainRef.current?.focus({ preventScroll: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen.kind === "view" ? screen.view : null]);
 
   function switchView(next: MainView): void {
     setScreen({ kind: "view", view: next });
@@ -375,7 +399,13 @@ export default function Home() {
         </div>
       )}
 
-      <main id="main-content" className="flex-1 overflow-y-auto">
+      <main
+        id="main-content"
+        ref={mainRef}
+        tabIndex={-1}
+        className="flex-1 overflow-y-auto outline-none"
+      >
+        <div aria-live="polite" className="sr-only">{announcedView}</div>
         {screen.kind === "reality-check" && selectedEntry ? (
           <RealityCheckView
             key={selectedEntry.id}

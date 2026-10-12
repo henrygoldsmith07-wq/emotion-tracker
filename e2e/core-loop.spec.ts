@@ -356,6 +356,18 @@ test("mobile-critical controls carry accessible labels at narrow width", async (
   // Navigation is labelled.
   await expect(page.getByRole("navigation", { name: "Main navigation" })).toBeVisible();
 
+  // SPA view swaps move focus into the new content and announce the view, so
+  // keyboard users are not left on the nav button that was just clicked and
+  // screen-reader users hear which screen they landed on.
+  const announcement = page.locator("#main-content > .sr-only[aria-live]");
+  await page.getByTestId("nav-learn").click();
+  await expect(page.getByTestId("learned-synthesis")).toBeVisible();
+  await expect(page.locator("#main-content")).toBeFocused();
+  await expect(announcement).toHaveText(/Learn/);
+  await page.getByTestId("nav-history").click();
+  await expect(page.getByRole("heading", { name: "History" })).toBeVisible();
+  await expect(page.locator("#main-content")).toBeFocused();
+  await expect(announcement).toHaveText(/History/);
   // Quick reflection controls are all labelled at mobile width.
   await startQuick(page, "Small screen situation.");
   await page.locator('textarea[aria-label="What might you be assuming?"]').fill("It will be awkward.");
