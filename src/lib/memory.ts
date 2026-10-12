@@ -44,7 +44,9 @@ export function buildMemorySnapshot(entries: Entry[], corrections: Correction[])
 }
 
 export interface RelevantContext {
-  facts: string[]; // top validated facts relevant to query
+  /** Verbatim observations relevant to the query. LOCAL ONLY — never push
+   *  these into an outbound provider payload (see buildProviderContext). */
+  facts: string[];
   relatedSummaries: MemorySnapshot["summaries"];
   correctionsHint: string | null;
   patternHint: string | null;
@@ -89,13 +91,24 @@ export function retrieveRelevantContext(entries: Entry[], corrections: Correctio
   };
 }
 
-// What actually gets sent to the provider for a turn — minimal
+// What actually gets sent to the provider for a turn — minimal.
+//
+// PRIVACY CONTRACT: `hints` is an outbound-payload array, so every element must
+// be labels-only. This used to append `Relevant validated facts: <verbatim
+// observations>`, which would have put the user's own recorded observations
+// into the payload — a direct breach of the boundary declared in
+// lib/privacy.ts ("no event text, no assumptions, no notes"). The verbatim
+// facts stay in `RelevantContext.facts`, which is LOCAL retrieval data and is
+// never pushed into `hints`.
+//
+// Enabling richer grounding still requires the single-variable judge-experiment
+// protocol before it can change what the model is told — and whatever replaces
+// this must be labels-only (pattern labels, counts) for the same reason.
 export function buildProviderContext(entries: Entry[], corrections: Correction[], currentMessages: { role: string; content: string }[], query: string): { hints: string[]; entryHints: { id: string; coreEmotion: string | null; triggers: string[] }[] } {
   const relevant = retrieveRelevantContext(entries, corrections, query);
   const hints: string[] = [];
   if (relevant.correctionsHint) hints.push(relevant.correctionsHint);
   if (relevant.patternHint) hints.push(relevant.patternHint);
-  if (relevant.facts.length) hints.push(`Relevant validated facts: ${relevant.facts.slice(0, 3).join(" | ")}`);
   // entry hints: lightweight, no verbatim, capped 5, only those relevant to query (not entire history)
   const candidates = relevant.relatedEntries;
   const source = candidates.length ? candidates : entries.filter((e) => e.summary).slice(0, 5);
