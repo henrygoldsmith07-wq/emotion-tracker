@@ -58,4 +58,25 @@ describe("memory architecture", () => {
     expect(snap.corrections.length).toBe(1);
     expect(snap.recentRaw[0].id).toBe("a");
   });
+  it("hints never carry verbatim observations into the provider payload", () => {
+    // The declared boundary in lib/privacy.ts is "no event text, no assumptions,
+    // no notes". `hints` is an outbound payload array, so a distinctive
+    // observation must never appear in it — this used to be appended as
+    // "Relevant validated facts: <verbatim>", which would have leaked the
+    // user's own recorded observations the moment the path was wired.
+    const distinctive = "She looked at her phone while I was speaking";
+    const es = [
+      entry("a", "2026-01-01T00:00:00.000Z", {
+        summary: summary({}, { observations: [distinctive] }),
+        longitudinalReview: { actualActionTaken: "asked", actualOutcome: "o", assumptionVerdict: "supported", calibrationNote: null, reviewedAt: "2026-01-02T00:00:00.000Z" },
+      }),
+    ];
+    // A correction makes `hints` non-empty, so this is not vacuously true.
+    const corr: Correction = { key: "assumption:they think I'm incompetent", kind: "assumption", rejectedAt: "2026-01-03T00:00:00.000Z", reason: "not what happened" };
+    const ctx = buildProviderContext(es, [corr], es[0].messages as { role: string; content: string }[], "she looked at her phone");
+    expect(ctx.hints.length).toBeGreaterThan(0);
+    expect(ctx.hints.join("\n")).not.toContain(distinctive);
+    // The local retrieval result still has it — it is just never sent.
+    expect(retrieveRelevantContext(es, [corr], "she looked at her phone").facts.join(" ")).toContain("phone");
+  });
 });
