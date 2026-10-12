@@ -287,10 +287,6 @@ export function violatesCorrection(candidate: string, corrections: Correction[])
   return null;
 }
 
-export function filterAssumptionsByCorrections(assumptions: string[], corrections: Correction[]): string[] {
-  return assumptions.filter((a) => !violatesCorrection(a, corrections));
-}
-
 /**
  * Corrections that reference a deleted entry.
  *
