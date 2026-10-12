@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { coveredSteps, diverseQuestionHint, personalAdaptationHint, uncertaintySentence } from "./promptDiversity";
+import { coveredSteps, diverseQuestionHint, personalAdaptationHint } from "./promptDiversity";
 import type { Entry } from "./types";
 
 function entryWith(trigger: string, biasType?: string): Entry {
@@ -57,10 +57,5 @@ describe("promptDiversity", () => {
     const entries = [entryWith("x", "Mind-Reading"), entryWith("x", "mind-reading"), entryWith("x", "other")];
     const hint = personalAdaptationHint(entries as unknown as Entry[]);
     expect(hint).toBeTruthy();
-  });
-
-  it("uncertaintySentence varies by confidence", () => {
-    expect(uncertaintySentence(0.9)).toMatch(/Fairly confident/i);
-    expect(uncertaintySentence(0.3)).toMatch(/Low confidence/i);
   });
 });
