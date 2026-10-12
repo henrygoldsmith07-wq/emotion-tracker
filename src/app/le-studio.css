@@ -324,6 +324,18 @@ button { -webkit-tap-highlight-color: transparent; }
 }
 .skip-link:focus { top: 8px; }
 
+/* Visually hidden but available to assistive technology. Used for the view
+   announcement that fires when the SPA swaps screens, so screen-reader users
+   hear which view they landed on rather than silence. */
+.sr-only {
+  position: absolute;
+  width: 1px; height: 1px;
+  margin: -1px; padding: 0; border: 0;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
 /* Long-list scroll & battery: skip layout/paint for off-screen rows.
    contain-intrinsic-size reserves height so the scrollbar stays stable. */
 .cv-list > * { content-visibility: auto; contain-intrinsic-size: auto 64px; }
