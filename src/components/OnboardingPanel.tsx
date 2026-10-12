@@ -33,9 +33,13 @@ export default function OnboardingPanel({ onDismiss }: Props) {
     >
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 id="onboarding-title" className="text-base font-semibold tracking-tight">
+          {/* h1, not h2: this panel is the topmost content on a first run and
+              sits directly above HomeView's own h1. An h2 here would make the
+              page start at level 2 and skip straight to level 1 below it —
+              a broken outline for anyone navigating by heading. */}
+          <h1 id="onboarding-title" className="text-base font-semibold tracking-tight">
             How Reflect earns its answers
-          </h2>
+          </h1>
           <p className="mt-1 text-sm italic leading-relaxed text-muted">{FIRST_RUN_COPY}</p>
         </div>
         <button

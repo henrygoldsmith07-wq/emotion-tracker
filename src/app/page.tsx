@@ -463,7 +463,7 @@ export default function Home() {
         ) : (
           <>
             {showOnboarding && <OnboardingPanel onDismiss={() => setOnboardingDismissed(true)} />}
-            <HomeView entries={entries} onNew={handleNew} onSelect={handleSelect} onRealityCheck={handleRealityCheck} />
+            <HomeView entries={entries} onNew={handleNew} onSelect={handleSelect} onRealityCheck={handleRealityCheck} startAsSecondary={showOnboarding} />
           </>
         )}
       </main>

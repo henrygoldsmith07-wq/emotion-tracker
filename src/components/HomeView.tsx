@@ -22,11 +22,14 @@ import {
 // hole in the calibration denominator), and a falsifier that was written but
 // never checked — the most precise question Reflect ever produces.
 
-export default function HomeView({ entries, onNew, onSelect, onRealityCheck }: {
+export default function HomeView({ entries, onNew, onSelect, onRealityCheck, startAsSecondary = false }: {
   entries: Entry[];
   onNew: (mode: "quick" | "full") => void;
   onSelect: (id: string) => void;
   onRealityCheck: (id: string) => void;
+  /** True when another panel above this one already owns the page's h1 (the
+   *  first-run onboarding card). Keeps exactly one h1 per screen. */
+  startAsSecondary?: boolean;
 }) {
   // Due queue = things reality can answer NOW. This is the whole point of the
   // product, so it outranks everything else on this screen. Reads the same
@@ -46,6 +49,14 @@ export default function HomeView({ entries, onNew, onSelect, onRealityCheck }: {
     .slice()
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     .slice(0, 2);
+
+  // Exactly one h1 per screen. When reality checks are due they ARE the home
+  // screen, so the "start a reflection" heading steps down to h2 — two h1
+  // elements would break the document outline for anyone navigating by
+  // heading, which is how screen-reader users skim a page. The same applies
+  // when the first-run onboarding card above already owns the h1.
+  const startHeadingClass = "mt-1 text-2xl font-semibold tracking-tight";
+  const startIsPrimary = due.length === 0 && !startAsSecondary;
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-8 p-6 animate-fade-in sm:p-8">
@@ -106,7 +117,11 @@ export default function HomeView({ entries, onNew, onSelect, onRealityCheck }: {
       {/* Priority 3 (and 4) — start a reflection. Quick is the default path. */}
       <section aria-labelledby="home-start">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Reflect</p>
-        <h1 id="home-start" className="mt-1 text-2xl font-semibold tracking-tight">What happened?</h1>
+        {startIsPrimary ? (
+          <h1 id="home-start" className={startHeadingClass}>What happened?</h1>
+        ) : (
+          <h2 id="home-start" className={startHeadingClass}>What happened?</h2>
+        )}
         <p className="mt-2 max-w-md text-sm leading-relaxed text-muted">
           Separate what happened from the story your mind added, make a prediction,
           then come back and check reality.
