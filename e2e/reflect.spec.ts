@@ -536,10 +536,10 @@ test("export/delete privacy controls", async ({ page }) => {
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.getByText(/Privacy · Export · Encryption/i)).toBeVisible({ timeout: 5000 });
   // These labels drifted from the buttons PrivacyBar actually renders
-  // ("Export reflections JSON" / "Delete reflection data"). The suite had not
+  // ("Export JSON (readable)" / "Delete reflection data"). The suite had not
   // been able to run since the unit tests started failing, so the drift was
   // never caught.
-  await expect(page.getByRole("button", { name: "Export reflections JSON" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Export JSON (readable)" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Delete reflection data" })).toBeVisible();
 
   page.on("dialog", (d) => void d.accept());

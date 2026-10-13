@@ -6,6 +6,7 @@
 
 import type { Entry } from "./types";
 import type { EncryptedBlob } from "./crypto";
+import type { Correction } from "./corrections";
 
 export interface NetworkCall {
   what: string;
@@ -100,32 +101,38 @@ export interface ExportVerification {
   foundCount: number;
   missingIds: string[];
   extraIds: string[];
+  /** Correction keys held locally that are absent from the backup. */
+  missingCorrectionKeys: string[];
   error?: string;
 }
 
 /**
- * Verify a plaintext export contains every entry currently held locally.
+ * Verify a plaintext export contains every entry — and every correction —
+ * currently held locally.
  *
  * Accepts both export shapes: the bare `Entry[]` array older versions wrote,
  * and the current `{ kind, version, entries, corrections }` vault payload. The
- * plaintext export must be a complete backup, so corrections travel with it —
+ * plaintext export must be a complete backup, so corrections are verified too:
  * "Delete reflection data" removes them, and an export that omitted them would
- * lose the user's correction history permanently on a restore.
+ * lose the user's correction history permanently on a restore. Checking only
+ * entries would report "all N reflections included" for a file that silently
+ * dropped the corrections.
  */
-export function verifyExport(exportedText: string, entries: Entry[]): ExportVerification {
+export function verifyExport(exportedText: string, entries: Entry[], corrections: Correction[] = []): ExportVerification {
+  const empty = { expectedCount: entries.length, foundCount: 0, missingIds: [], extraIds: [], missingCorrectionKeys: [] as string[] };
   let parsed: unknown;
   try {
     parsed = JSON.parse(exportedText);
   } catch {
-    return { ok: false, expectedCount: entries.length, foundCount: 0, missingIds: [], extraIds: [], error: "Export is not valid JSON." };
+    return { ...empty, ok: false, error: "Export is not valid JSON." };
   }
+  const isVault = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+    && Array.isArray((parsed as Record<string, unknown>).entries);
   const rows: unknown[] | null = Array.isArray(parsed)
     ? parsed
-    : (typeof parsed === "object" && parsed !== null && Array.isArray((parsed as Record<string, unknown>).entries)
-        ? ((parsed as Record<string, unknown>).entries as unknown[])
-        : null);
+    : (isVault ? ((parsed as Record<string, unknown>).entries as unknown[]) : null);
   if (rows === null) {
-    return { ok: false, expectedCount: entries.length, foundCount: 0, missingIds: [], extraIds: [], error: "Export is neither an entry array nor a vault payload." };
+    return { ...empty, ok: false, error: "Export is neither an entry array nor a vault payload." };
   }
   const exportedIds = new Set<string>();
   for (const row of rows) {
@@ -133,15 +140,38 @@ export function verifyExport(exportedText: string, entries: Entry[]): ExportVeri
       exportedIds.add((row as Record<string, unknown>).id as string);
     }
   }
+  // A bare array is a legacy entry-only export: it cannot carry corrections, so
+  // hold it to the entry guarantee alone rather than failing every old file.
+  const correctionKeys = isVault ? readCorrectionKeys(parsed) : null;
+  const expectedCorrectionKeys = corrections.map((c) => c.key);
+  const missingCorrectionKeys = correctionKeys === null
+    ? []
+    : expectedCorrectionKeys.filter((key) => !correctionKeys.has(key));
   const expectedIds = entries.map((e) => e.id);
   const missingIds = expectedIds.filter((id) => !exportedIds.has(id));
   return {
-    ok: missingIds.length === 0,
+    ok: missingIds.length === 0 && missingCorrectionKeys.length === 0,
     expectedCount: entries.length,
     foundCount: exportedIds.size,
     missingIds,
     extraIds: [...exportedIds].filter((id) => !expectedIds.includes(id)),
+    missingCorrectionKeys,
   };
+}
+
+/** Correction keys present in a parsed vault payload, or null if it is a bare array. */
+function readCorrectionKeys(parsed: unknown): Set<string> | null {
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+  const raw = (parsed as Record<string, unknown>).corrections;
+  const keys = new Set<string>();
+  if (Array.isArray(raw)) {
+    for (const row of raw) {
+      if (typeof row === "object" && row !== null && typeof (row as Record<string, unknown>).key === "string") {
+        keys.add((row as Record<string, unknown>).key as string);
+      }
+    }
+  }
+  return keys;
 }
 
 export interface DeleteVerification {
@@ -163,21 +193,23 @@ export async function verifyEncryptedBackup(
   serializedBlob: string,
   passphrase: string,
   entries: Entry[],
+  corrections: Correction[] = [],
 ): Promise<ExportVerification> {
+  const empty = { expectedCount: entries.length, foundCount: 0, missingIds: [], extraIds: [], missingCorrectionKeys: [] as string[] };
   let parsed: unknown;
   try {
     parsed = JSON.parse(serializedBlob);
   } catch {
-    return { ok: false, expectedCount: entries.length, foundCount: 0, missingIds: [], extraIds: [], error: "Backup file is not valid JSON." };
+    return { ...empty, ok: false, error: "Backup file is not valid JSON." };
   }
   const blobCheck = isEncryptedBlobShape(parsed);
   if (!blobCheck.ok) {
-    return { ok: false, expectedCount: entries.length, foundCount: 0, missingIds: [], extraIds: [], error: blobCheck.error };
+    return { ...empty, ok: false, error: blobCheck.error };
   }
   try {
     const { decryptJson } = await import("./crypto");
     const payload = await decryptJson<unknown>(passphrase, parsed as EncryptedBlob);
-    const value = payload as { entries?: unknown };
+    const value = payload as { entries?: unknown; corrections?: unknown };
     const rows = Array.isArray(value?.entries) ? value.entries : [];
     const exportedIds = new Set<string>();
     for (const row of rows) {
@@ -185,17 +217,29 @@ export async function verifyEncryptedBackup(
         exportedIds.add((row as Record<string, unknown>).id as string);
       }
     }
+    // Corrections are part of the backup's promise, so verify them too: a file
+    // that decrypts but dropped the corrections is not a complete restore.
+    const exportedCorrectionKeys = new Set<string>();
+    if (Array.isArray(value?.corrections)) {
+      for (const row of value.corrections) {
+        if (typeof row === "object" && row !== null && typeof (row as Record<string, unknown>).key === "string") {
+          exportedCorrectionKeys.add((row as Record<string, unknown>).key as string);
+        }
+      }
+    }
     const expectedIds = entries.map((e) => e.id);
     const missingIds = expectedIds.filter((id) => !exportedIds.has(id));
+    const missingCorrectionKeys = corrections.map((c) => c.key).filter((key) => !exportedCorrectionKeys.has(key));
     return {
-      ok: missingIds.length === 0,
+      ok: missingIds.length === 0 && missingCorrectionKeys.length === 0,
       expectedCount: expectedIds.length,
       foundCount: exportedIds.size,
       missingIds,
       extraIds: [...exportedIds].filter((id) => !expectedIds.includes(id)),
+      missingCorrectionKeys,
     };
   } catch {
-    return { ok: false, expectedCount: entries.length, foundCount: 0, missingIds: [], extraIds: [], error: "Backup could not be decrypted with this passphrase — it would not restore." };
+    return { ...empty, ok: false, error: "Backup could not be decrypted with this passphrase — it would not restore." };
   }
 }
 
