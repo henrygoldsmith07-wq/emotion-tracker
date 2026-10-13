@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Entry } from "./types";
-import { localOnlyAudit, whatLeavesDevice, containsVerbatimEntryText } from "./privacy";
+import { localOnlyAudit, whatLeavesDevice, containsVerbatimEntryText, verifyEncryptedBackup } from "./privacy";
 
 function entry(overrides: Partial<Entry> = {}): Entry {
   return {
@@ -77,5 +77,47 @@ describe("containsVerbatimEntryText", () => {
   it("does not flag short category labels like emotions", () => {
     const e = entry({ summary: { ...entry().summary!, coreEmotion: "shame" } });
     expect(containsVerbatimEntryText("core emotion: shame", [e])).toBeNull();
+  });
+});
+
+describe("verifyEncryptedBackup", () => {
+  const passphrase = "backup verification passphrase";
+
+  it("verifies a round-trippable backup as complete", async () => {
+    const { encryptJson } = await import("./crypto");
+    const rows = [entry(), entry({ id: "e2", title: "Second" })];
+    const blob = await encryptJson(passphrase, { kind: "reflect-vault", version: 2, entries: rows, corrections: [] });
+    const check = await verifyEncryptedBackup(JSON.stringify(blob), passphrase, rows);
+    expect(check.ok).toBe(true);
+    expect(check.foundCount).toBe(2);
+    expect(check.missingIds).toEqual([]);
+  });
+
+  it("flags a backup that decrypts but is missing entries", async () => {
+    const { encryptJson } = await import("./crypto");
+    const rows = [entry(), entry({ id: "e2", title: "Second" })];
+    // Only one row was written into the blob even though two exist locally.
+    const blob = await encryptJson(passphrase, { kind: "reflect-vault", version: 2, entries: [rows[0]], corrections: [] });
+    const check = await verifyEncryptedBackup(JSON.stringify(blob), passphrase, rows);
+    expect(check.ok).toBe(false);
+    expect(check.missingIds).toEqual(["e2"]);
+  });
+
+  it("refuses a backup that cannot be decrypted with the given passphrase", async () => {
+    const { encryptJson } = await import("./crypto");
+    const rows = [entry()];
+    const blob = await encryptJson("a completely different passphrase", { kind: "reflect-vault", version: 2, entries: rows, corrections: [] });
+    const check = await verifyEncryptedBackup(JSON.stringify(blob), passphrase, rows);
+    expect(check.ok).toBe(false);
+    expect(check.error).toMatch(/decrypt/i);
+  });
+
+  it("refuses a truncated or non-vault file before decryption", async () => {
+    const rows = [entry()];
+    const truncated = await verifyEncryptedBackup('{"ct":"only-half-a', passphrase, rows);
+    expect(truncated.ok).toBe(false);
+    const notVault = await verifyEncryptedBackup(JSON.stringify({ hello: "world" }), passphrase, rows);
+    expect(notVault.ok).toBe(false);
+    expect(notVault.error).toMatch(/ciphertext|object/i);
   });
 });
