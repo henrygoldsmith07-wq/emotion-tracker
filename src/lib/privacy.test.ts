@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { Entry } from "./types";
-import { localOnlyAudit, whatLeavesDevice, containsVerbatimEntryText, verifyEncryptedBackup } from "./privacy";
+import { localOnlyAudit, whatLeavesDevice, containsVerbatimEntryText, verifyEncryptedBackup, verifyExport } from "./privacy";
+import { buildVaultPayload, parseVaultPayload } from "./vaultPayload";
 
 function entry(overrides: Partial<Entry> = {}): Entry {
   return {
@@ -119,5 +120,57 @@ describe("verifyEncryptedBackup", () => {
     const notVault = await verifyEncryptedBackup(JSON.stringify({ hello: "world" }), passphrase, rows);
     expect(notVault.ok).toBe(false);
     expect(notVault.error).toMatch(/ciphertext|object/i);
+  });
+});
+
+describe("verifyExport — vault payload shape", () => {
+  it("verifies the current { kind, version, entries } export shape", () => {
+    const rows = [entry(), entry({ id: "e2", title: "Second" })];
+    const payload = JSON.stringify({ kind: "reflect-vault", version: 2, entries: rows, corrections: [] });
+    const check = verifyExport(payload, rows);
+    expect(check.ok).toBe(true);
+    expect(check.foundCount).toBe(2);
+  });
+
+  it("still verifies the legacy bare-array shape older versions wrote", () => {
+    const rows = [entry()];
+    const check = verifyExport(JSON.stringify(rows), rows);
+    expect(check.ok).toBe(true);
+  });
+
+  it("reports entries missing from a vault payload", () => {
+    const rows = [entry(), entry({ id: "e2", title: "Second" })];
+    const payload = JSON.stringify({ kind: "reflect-vault", version: 2, entries: [rows[0]], corrections: [] });
+    const check = verifyExport(payload, rows);
+    expect(check.ok).toBe(false);
+    expect(check.missingIds).toEqual(["e2"]);
+  });
+
+  it("rejects an object that is neither shape", () => {
+    const check = verifyExport(JSON.stringify({ oops: true }), [entry()]);
+    expect(check.ok).toBe(false);
+    expect(check.error).toMatch(/neither/i);
+  });
+});
+
+describe("lossless plaintext round-trip", () => {
+  it("corrections survive export → delete → import", () => {
+    // The bug this guards: the plaintext export wrote Entry[] only, while
+    // "Delete reflection data" also removes corrections — so export → delete →
+    // import silently lost the user's correction history for good. The export
+    // now carries both, and parseVaultPayload restores both.
+    const rows = [entry()];
+    const corrections = [
+      { key: "assumption:they think i am incompetent", kind: "assumption" as const, rejectedAt: "2026-01-02T00:00:00.000Z", reason: "not evidenced" },
+      { key: "pattern:emotion:shame", kind: "pattern" as const, rejectedAt: "2026-01-03T00:00:00.000Z" },
+    ];
+    const exported = buildVaultPayload(rows, corrections);
+    // Round-trip through JSON exactly as the file does.
+    const restored = parseVaultPayload(JSON.parse(JSON.stringify(exported)));
+    expect(restored.ok).toBe(true);
+    expect(restored.entries.map((e) => e.id)).toEqual(["e1"]);
+    expect(restored.corrections.map((c) => c.key)).toEqual(corrections.map((c) => c.key));
+    // And the export verifies as complete before the user deletes anything.
+    expect(verifyExport(JSON.stringify(exported), rows).ok).toBe(true);
   });
 });
