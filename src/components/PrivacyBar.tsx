@@ -9,7 +9,7 @@ import { requestPulseOptInWithConfirm } from "@/lib/reflectJob";
 import { clearOutcomeStudyEvents } from "@/lib/outcomeStudy";
 import { isEncryptedBlob, MAX_IMPORT_BYTES, mergeImportedEntries, parseImport } from "@/lib/importExport";
 import { buildVaultPayload, mergeVaultData, parseVaultPayload } from "@/lib/vaultPayload";
-import { verifyDeletion, verifyExport, verifyEncryptedBackup } from "@/lib/privacy";
+import { verifyDeletion, verifyExport, verifyEncryptedBackup, vaultOverwriteDecision } from "@/lib/privacy";
 import { clearContentStores, clearStores, getAll } from "@/lib/db";
 import { downloadJson } from "@/lib/download";
 
@@ -55,6 +55,21 @@ export default function PrivacyBar({
       alert("Enter a passphrase of at least 8 characters first.");
       return false;
     }
+    // Never let "Save vault" destroy an existing vault by accident. After
+    // "Encrypt & clear plaintext" the loaded data is empty by design, so
+    // pressing this button again would overwrite months of reflections with an
+    // empty vault — irreversibly. Refuse that outright; confirm a deliberate
+    // overwrite of non-empty data.
+    const decision = vaultOverwriteDecision({
+      existingVault: hasVault || Boolean(window.localStorage.getItem(VAULT_KEY)),
+      entryCount: entries.length,
+      correctionCount: corrections.length,
+    });
+    if (decision.action === "refuse") {
+      alert(decision.reason);
+      return false;
+    }
+    if (decision.action === "confirm" && !window.confirm(decision.message)) return false;
     try {
       const blob = await encryptJson(passphrase, buildVaultPayload(entries, corrections));
       const serialized = JSON.stringify(blob);
