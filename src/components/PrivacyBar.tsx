@@ -111,14 +111,20 @@ export default function PrivacyBar({
     // export → delete → import silently lost the user's correction history —
     // the record of which readings they told Reflect to stop making. The
     // encrypted path always carried both; the plaintext one now matches.
-    const payload = JSON.stringify(buildVaultPayload(entries, corrections), null, 2);
-    downloadJson(`reflect-export-${new Date().toISOString().slice(0, 10)}.json`, buildVaultPayload(entries, corrections));
-    // Trust but verify: confirm what just left the device matches what's on it.
-    const check = verifyExport(payload, entries);
+    const payload = buildVaultPayload(entries, corrections);
+    downloadJson(`reflect-export-${new Date().toISOString().slice(0, 10)}.json`, payload);
+    // Trust but verify: confirm what just left the device matches what's on it,
+    // corrections included — checking entries alone would report "all N
+    // reflections included" for a file that silently dropped the corrections.
+    const check = verifyExport(JSON.stringify(payload), entries, corrections);
     if (check.ok) {
       alert(`Export verified: all ${check.foundCount} reflection${check.foundCount === 1 ? "" : "s"} and ${corrections.length} correction${corrections.length === 1 ? "" : "s"} included.`);
     } else {
-      alert(`Export incomplete — ${check.missingIds.length} entr${check.missingIds.length === 1 ? "y" : "ies"} missing (${check.error ?? "ids not found in file"}). Please re-export before deleting anything.`);
+      const detail = check.error
+        ?? (check.missingIds.length > 0
+          ? `${check.missingIds.length} entr${check.missingIds.length === 1 ? "y" : "ies"} missing`
+          : `${check.missingCorrectionKeys.length} correction${check.missingCorrectionKeys.length === 1 ? "" : "s"} missing`);
+      alert(`Export incomplete — ${detail}. Please re-export before deleting anything.`);
     }
   }
 
@@ -132,11 +138,15 @@ export default function PrivacyBar({
       // encrypted backup that downloads corrupt is the one you will not have
       // when you need it, so the file's own bytes are round-tripped: decrypt
       // them back and confirm every entry id survived.
-      const check = await verifyEncryptedBackup(serialized, passphrase, entries);
+      const check = await verifyEncryptedBackup(serialized, passphrase, entries, corrections);
       if (check.ok) {
-        alert(`Encrypted backup verified: all ${check.foundCount} reflection${check.foundCount === 1 ? "" : "s"} decrypt out of the saved file.`);
+        alert(`Encrypted backup verified: all ${check.foundCount} reflection${check.foundCount === 1 ? "" : "s"} and ${corrections.length} correction${corrections.length === 1 ? "" : "s"} decrypt out of the saved file.`);
       } else {
-        alert(`Encrypted backup could not be verified (${check.error ?? `${check.missingIds.length} entr${check.missingIds.length === 1 ? "y" : "ies"} missing from the decrypted file`}). Please re-export before relying on it or deleting anything.`);
+        const detail = check.error
+          ?? (check.missingIds.length > 0
+            ? `${check.missingIds.length} entr${check.missingIds.length === 1 ? "y" : "ies"} missing from the decrypted file`
+            : `${check.missingCorrectionKeys.length} correction${check.missingCorrectionKeys.length === 1 ? "" : "s"} missing from the decrypted file`);
+        alert(`Encrypted backup could not be verified (${detail}). Please re-export before relying on it or deleting anything.`);
       }
     } catch (error) {
       alert(`Encrypted export failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -374,7 +384,7 @@ export default function PrivacyBar({
       </div>
 
       <div className="mt-3 flex flex-wrap gap-2">
-        <button onClick={handleExport} className="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover">Export reflections JSON</button>
+        <button onClick={handleExport} className="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover">Export JSON (readable)</button>
         <button onClick={handleExportEncrypted} className="rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium hover:bg-card-hover">Export encrypted backup</button>
         <label className="cursor-pointer rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium hover:bg-card-hover">
           Import backup

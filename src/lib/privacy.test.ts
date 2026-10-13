@@ -174,3 +174,37 @@ describe("lossless plaintext round-trip", () => {
     expect(verifyExport(JSON.stringify(exported), rows).ok).toBe(true);
   });
 });
+
+describe("verifyExport — corrections are part of the backup promise", () => {
+  const corrections = [
+    { key: "assumption:they think i am incompetent", kind: "assumption" as const, rejectedAt: "2026-01-02T00:00:00.000Z" },
+  ];
+
+  it("fails when the payload dropped the corrections", () => {
+    // The failure this guards: checking entries alone reports "all 1 reflection
+    // included" for a file that silently lost the correction history — the one
+    // thing a user cannot re-derive from their reflections.
+    const rows = [entry()];
+    const payload = JSON.stringify({ kind: "reflect-vault", version: 2, entries: rows, corrections: [] });
+    const check = verifyExport(payload, rows, corrections);
+    expect(check.ok).toBe(false);
+    expect(check.missingCorrectionKeys).toEqual(["assumption:they think i am incompetent"]);
+    // Entries were fine — only the corrections were lost.
+    expect(check.missingIds).toEqual([]);
+  });
+
+  it("passes when both entries and corrections are present", () => {
+    const rows = [entry()];
+    const payload = JSON.stringify({ kind: "reflect-vault", version: 2, entries: rows, corrections });
+    expect(verifyExport(payload, rows, corrections).ok).toBe(true);
+  });
+
+  it("holds a legacy bare-array export to the entry guarantee only", () => {
+    // An entry-only file cannot carry corrections; failing every old export
+    // would be worse than accepting the weaker guarantee it was written with.
+    const rows = [entry()];
+    const check = verifyExport(JSON.stringify(rows), rows, corrections);
+    expect(check.ok).toBe(true);
+    expect(check.missingCorrectionKeys).toEqual([]);
+  });
+});
