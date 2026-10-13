@@ -103,7 +103,15 @@ export interface ExportVerification {
   error?: string;
 }
 
-/** Verify a plaintext export contains every entry currently held locally. */
+/**
+ * Verify a plaintext export contains every entry currently held locally.
+ *
+ * Accepts both export shapes: the bare `Entry[]` array older versions wrote,
+ * and the current `{ kind, version, entries, corrections }` vault payload. The
+ * plaintext export must be a complete backup, so corrections travel with it —
+ * "Delete reflection data" removes them, and an export that omitted them would
+ * lose the user's correction history permanently on a restore.
+ */
 export function verifyExport(exportedText: string, entries: Entry[]): ExportVerification {
   let parsed: unknown;
   try {
@@ -111,11 +119,16 @@ export function verifyExport(exportedText: string, entries: Entry[]): ExportVeri
   } catch {
     return { ok: false, expectedCount: entries.length, foundCount: 0, missingIds: [], extraIds: [], error: "Export is not valid JSON." };
   }
-  if (!Array.isArray(parsed)) {
-    return { ok: false, expectedCount: entries.length, foundCount: 0, missingIds: [], extraIds: [], error: "Export is not an entry array." };
+  const rows: unknown[] | null = Array.isArray(parsed)
+    ? parsed
+    : (typeof parsed === "object" && parsed !== null && Array.isArray((parsed as Record<string, unknown>).entries)
+        ? ((parsed as Record<string, unknown>).entries as unknown[])
+        : null);
+  if (rows === null) {
+    return { ok: false, expectedCount: entries.length, foundCount: 0, missingIds: [], extraIds: [], error: "Export is neither an entry array nor a vault payload." };
   }
   const exportedIds = new Set<string>();
-  for (const row of parsed) {
+  for (const row of rows) {
     if (typeof row === "object" && row !== null && typeof (row as Record<string, unknown>).id === "string") {
       exportedIds.add((row as Record<string, unknown>).id as string);
     }

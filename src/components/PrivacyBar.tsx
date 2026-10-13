@@ -106,12 +106,17 @@ export default function PrivacyBar({
   }
 
   function handleExport() {
-    const payload = JSON.stringify(entries, null, 2);
-    downloadJson(`reflect-export-${new Date().toISOString().slice(0, 10)}.json`, entries);
+    // Corrections travel with the plaintext export too. "Delete reflection
+    // data" removes corrections, and a plaintext export that omitted them meant
+    // export → delete → import silently lost the user's correction history —
+    // the record of which readings they told Reflect to stop making. The
+    // encrypted path always carried both; the plaintext one now matches.
+    const payload = JSON.stringify(buildVaultPayload(entries, corrections), null, 2);
+    downloadJson(`reflect-export-${new Date().toISOString().slice(0, 10)}.json`, buildVaultPayload(entries, corrections));
     // Trust but verify: confirm what just left the device matches what's on it.
     const check = verifyExport(payload, entries);
     if (check.ok) {
-      alert(`Export verified: all ${check.foundCount} reflection${check.foundCount === 1 ? "" : "s"} included.`);
+      alert(`Export verified: all ${check.foundCount} reflection${check.foundCount === 1 ? "" : "s"} and ${corrections.length} correction${corrections.length === 1 ? "" : "s"} included.`);
     } else {
       alert(`Export incomplete — ${check.missingIds.length} entr${check.missingIds.length === 1 ? "y" : "ies"} missing (${check.error ?? "ids not found in file"}). Please re-export before deleting anything.`);
     }
@@ -181,6 +186,26 @@ export default function PrivacyBar({
             alert("Encrypted backup could not be opened — check the passphrase and file.");
           }
           return;
+        }
+
+        // A plaintext export is now a vault payload (entries + corrections), so
+        // route it through the same parser the encrypted path uses. A bare
+        // Entry[] array — what older versions wrote — still imports through
+        // parseImport, so those files stay restorable.
+        if (!Array.isArray(raw)) {
+          const parsedVault = parseVaultPayload(raw);
+          if (parsedVault.ok) {
+            const merged = mergeVaultData(entries, corrections, parsedVault.entries, parsedVault.corrections);
+            setEntries(merged.entries);
+            setCorrections(merged.corrections);
+            const notes = [
+              merged.entriesKept ? `Kept ${merged.entriesKept} current reflection${merged.entriesKept === 1 ? "" : "s"}.` : null,
+              merged.correctionsKept ? `Kept ${merged.correctionsKept} current correction${merged.correctionsKept === 1 ? "" : "s"}.` : null,
+              ...parsedVault.warnings,
+            ].filter(Boolean).join(" ");
+            alert(`Imported ${merged.entriesAdded} reflection${merged.entriesAdded === 1 ? "" : "s"} and ${merged.correctionsAdded} correction${merged.correctionsAdded === 1 ? "" : "s"}.${notes ? ` ${notes}` : ""}`);
+            return;
+          }
         }
 
         const result = parseImport(text);
