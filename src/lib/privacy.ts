@@ -5,6 +5,7 @@
 //      API's lightweight entry hints must never contain it.)
 
 import type { Entry } from "./types";
+import type { EncryptedBlob } from "./crypto";
 
 export interface NetworkCall {
   what: string;
@@ -133,6 +134,66 @@ export function verifyExport(exportedText: string, entries: Entry[]): ExportVeri
 export interface DeleteVerification {
   ok: boolean;
   keysStillPresent: string[];
+}
+
+/**
+ * Verify an encrypted backup is actually restorable before the user relies on
+ * it. An encrypted export that downloads corrupt — truncated file, wrong JSON,
+ * a ciphertext that will not open — is the backup you will not have when you
+ * need it, so "downloaded" must not be mistaken for "saved".
+ *
+ * Round-trips the exact bytes: decrypts what was written to the file and
+ * checks every local entry id is present in the decrypted payload. This is
+ * the encrypted counterpart of verifyExport.
+ */
+export async function verifyEncryptedBackup(
+  serializedBlob: string,
+  passphrase: string,
+  entries: Entry[],
+): Promise<ExportVerification> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(serializedBlob);
+  } catch {
+    return { ok: false, expectedCount: entries.length, foundCount: 0, missingIds: [], extraIds: [], error: "Backup file is not valid JSON." };
+  }
+  const blobCheck = isEncryptedBlobShape(parsed);
+  if (!blobCheck.ok) {
+    return { ok: false, expectedCount: entries.length, foundCount: 0, missingIds: [], extraIds: [], error: blobCheck.error };
+  }
+  try {
+    const { decryptJson } = await import("./crypto");
+    const payload = await decryptJson<unknown>(passphrase, parsed as EncryptedBlob);
+    const value = payload as { entries?: unknown };
+    const rows = Array.isArray(value?.entries) ? value.entries : [];
+    const exportedIds = new Set<string>();
+    for (const row of rows) {
+      if (typeof row === "object" && row !== null && typeof (row as Record<string, unknown>).id === "string") {
+        exportedIds.add((row as Record<string, unknown>).id as string);
+      }
+    }
+    const expectedIds = entries.map((e) => e.id);
+    const missingIds = expectedIds.filter((id) => !exportedIds.has(id));
+    return {
+      ok: missingIds.length === 0,
+      expectedCount: expectedIds.length,
+      foundCount: exportedIds.size,
+      missingIds,
+      extraIds: [...exportedIds].filter((id) => !expectedIds.includes(id)),
+    };
+  } catch {
+    return { ok: false, expectedCount: entries.length, foundCount: 0, missingIds: [], extraIds: [], error: "Backup could not be decrypted with this passphrase — it would not restore." };
+  }
+}
+
+/** Structural check that a parsed object looks like a Reflect vault blob. */
+function isEncryptedBlobShape(parsed: unknown): { ok: boolean; error?: string } {
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return { ok: false, error: "Backup file is not an object." };
+  const blob = parsed as Record<string, unknown>;
+  if (typeof blob.ct !== "string" || typeof blob.salt !== "string" || typeof blob.iv !== "string") {
+    return { ok: false, error: "Backup file is missing ciphertext fields." };
+  }
+  return { ok: true };
 }
 
 /** Verify the given localStorage keys were actually removed. */

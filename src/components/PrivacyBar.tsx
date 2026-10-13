@@ -9,7 +9,7 @@ import { requestPulseOptInWithConfirm } from "@/lib/reflectJob";
 import { clearOutcomeStudyEvents } from "@/lib/outcomeStudy";
 import { isEncryptedBlob, MAX_IMPORT_BYTES, mergeImportedEntries, parseImport } from "@/lib/importExport";
 import { buildVaultPayload, mergeVaultData, parseVaultPayload } from "@/lib/vaultPayload";
-import { verifyDeletion, verifyExport } from "@/lib/privacy";
+import { verifyDeletion, verifyExport, verifyEncryptedBackup } from "@/lib/privacy";
 import { clearContentStores, clearStores, getAll } from "@/lib/db";
 import { downloadJson } from "@/lib/download";
 
@@ -121,7 +121,18 @@ export default function PrivacyBar({
     if (passphrase.length < 8) { alert("Enter a passphrase first."); return; }
     try {
       const blob = await encryptJson(passphrase, buildVaultPayload(entries, corrections));
+      const serialized = JSON.stringify(blob);
       downloadJson(`reflect-backup-encrypted-${new Date().toISOString().slice(0, 10)}.json`, blob);
+      // Trust but verify, the same rule the plaintext export follows. An
+      // encrypted backup that downloads corrupt is the one you will not have
+      // when you need it, so the file's own bytes are round-tripped: decrypt
+      // them back and confirm every entry id survived.
+      const check = await verifyEncryptedBackup(serialized, passphrase, entries);
+      if (check.ok) {
+        alert(`Encrypted backup verified: all ${check.foundCount} reflection${check.foundCount === 1 ? "" : "s"} decrypt out of the saved file.`);
+      } else {
+        alert(`Encrypted backup could not be verified (${check.error ?? `${check.missingIds.length} entr${check.missingIds.length === 1 ? "y" : "ies"} missing from the decrypted file`}). Please re-export before relying on it or deleting anything.`);
+      }
     } catch (error) {
       alert(`Encrypted export failed: ${error instanceof Error ? error.message : String(error)}`);
     }
