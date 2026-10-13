@@ -179,6 +179,51 @@ export interface DeleteVerification {
   keysStillPresent: string[];
 }
 
+export type VaultOverwriteDecision =
+  | { action: "proceed" }
+  | { action: "refuse"; reason: string }
+  | { action: "confirm"; message: string };
+
+/**
+ * Decide whether saving a vault may overwrite the one already on this device.
+ *
+ * THE BUG THIS PREVENTS: "Save vault" encrypted whatever was in memory and
+ * wrote it over the stored vault unconditionally. After "Encrypt & clear
+ * plaintext" the in-memory data is empty by design — so a user who came back,
+ * mistyped their passphrase, and pressed the adjacent "Save vault" button
+ * replaced their only copy of months of reflections with an empty vault.
+ * Unrecoverable, and the button that did it was the one that sounds harmless.
+ *
+ * Saving an EMPTY vault over an existing one is therefore always refused: it
+ * can never be what the user wants, and there is no undo. Saving non-empty
+ * data over an existing vault is legitimate (the user may be re-encrypting
+ * deliberately), so it is confirmed rather than blocked.
+ */
+export function vaultOverwriteDecision(opts: {
+  existingVault: boolean;
+  entryCount: number;
+  correctionCount: number;
+}): VaultOverwriteDecision {
+  if (!opts.existingVault) return { action: "proceed" };
+  if (opts.entryCount === 0 && opts.correctionCount === 0) {
+    return {
+      action: "refuse",
+      reason:
+        "A vault is already saved on this device, but no reflections are loaded to put in a new one. " +
+        "Saving now would replace your existing vault with an empty one, which cannot be undone. " +
+        "Use \"Restore vault\" with your passphrase to load it first.",
+    };
+  }
+  const records = `${opts.entryCount} reflection${opts.entryCount === 1 ? "" : "s"}` +
+    (opts.correctionCount > 0 ? ` and ${opts.correctionCount} correction${opts.correctionCount === 1 ? "" : "s"}` : "");
+  return {
+    action: "confirm",
+    message:
+      `A vault is already saved on this device. Saving now replaces it with the ${records} currently loaded. ` +
+      `If you have not restored the existing vault first, anything only in that vault will be lost. Continue?`,
+  };
+}
+
 /**
  * Verify an encrypted backup is actually restorable before the user relies on
  * it. An encrypted export that downloads corrupt — truncated file, wrong JSON,

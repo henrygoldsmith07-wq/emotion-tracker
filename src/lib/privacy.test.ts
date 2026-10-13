@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Entry } from "./types";
-import { localOnlyAudit, whatLeavesDevice, containsVerbatimEntryText, verifyEncryptedBackup, verifyExport } from "./privacy";
+import { localOnlyAudit, whatLeavesDevice, containsVerbatimEntryText, verifyEncryptedBackup, verifyExport, vaultOverwriteDecision } from "./privacy";
 import { buildVaultPayload, parseVaultPayload } from "./vaultPayload";
 
 function entry(overrides: Partial<Entry> = {}): Entry {
@@ -206,5 +206,45 @@ describe("verifyExport — corrections are part of the backup promise", () => {
     const check = verifyExport(JSON.stringify(rows), rows, corrections);
     expect(check.ok).toBe(true);
     expect(check.missingCorrectionKeys).toEqual([]);
+  });
+});
+
+describe("vaultOverwriteDecision — Save vault must never destroy a vault", () => {
+  it("proceeds when no vault exists yet", () => {
+    expect(vaultOverwriteDecision({ existingVault: false, entryCount: 0, correctionCount: 0 })).toEqual({ action: "proceed" });
+  });
+
+  it("REFUSES to overwrite an existing vault with an empty one", () => {
+    // The data-loss path this guards: Encrypt & clear leaves the loaded data
+    // empty by design; pressing the adjacent Save vault afterwards would
+    // replace months of reflections with an empty vault, with no undo.
+    const d = vaultOverwriteDecision({ existingVault: true, entryCount: 0, correctionCount: 0 });
+    expect(d.action).toBe("refuse");
+    if (d.action === "refuse") {
+      expect(d.reason).toMatch(/empty/i);
+      expect(d.reason).toMatch(/cannot be undone/i);
+      // It must tell the user the way out, not just say no.
+      expect(d.reason).toMatch(/Restore vault/i);
+    }
+  });
+
+  it("still refuses when only empty entries remain but a vault is present", () => {
+    // Corrections alone are not a reason to allow clobbering either — the guard
+    // keys on there being nothing meaningful to save.
+    expect(vaultOverwriteDecision({ existingVault: true, entryCount: 0, correctionCount: 0 }).action).toBe("refuse");
+  });
+
+  it("confirms a deliberate overwrite when real data is loaded", () => {
+    const d = vaultOverwriteDecision({ existingVault: true, entryCount: 12, correctionCount: 3 });
+    expect(d.action).toBe("confirm");
+    if (d.action === "confirm") {
+      expect(d.message).toMatch(/12 reflections and 3 corrections/);
+      expect(d.message).toMatch(/lost/i);
+    }
+  });
+
+  it("proceeds when a vault exists but nothing is loaded and nothing was ever saved", () => {
+    // hasVault false and no stored key: a fresh device, no risk to guard.
+    expect(vaultOverwriteDecision({ existingVault: false, entryCount: 0, correctionCount: 0 }).action).toBe("proceed");
   });
 });
