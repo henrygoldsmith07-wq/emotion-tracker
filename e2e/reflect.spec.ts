@@ -547,6 +547,39 @@ test("export/delete privacy controls", async ({ page }) => {
   await expect.poll(async () => (await readEntries(page)).length, { timeout: 10_000 }).toBe(0);
 });
 
+// The boundary panel is the product's privacy promise made visible. It must
+// disclose the one credential that the reflection vault does NOT cover — a
+// remembered API key sits in localStorage as plaintext so it can be sent — or
+// a user reading about AES-GCM vault encryption has no way to know their
+// provider key is the single thing it leaves out.
+test("the boundary panel discloses that a remembered API key is not vault-encrypted", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => localStorage.clear());
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+
+  const panel = page.getByTestId("data-boundary");
+  await expect(panel).toBeVisible();
+
+  // No key remembered yet (session-first default) — no warning about a stored key.
+  await expect(page.getByTestId("api-key-storage-note")).toHaveCount(0);
+
+  // Enter a key AND opt into device storage: now there IS a plaintext key on disk.
+  await page.getByLabel("API key").fill("nvapi-test-key-for-disclosure");
+  await page.getByRole("checkbox", { name: /Remember on this device/i }).check();
+
+  const note = page.getByTestId("api-key-storage-note");
+  await expect(note).toBeVisible();
+  await expect(note).toContainText(/plaintext/i);
+  // It must name the vault explicitly — that contrast is the whole point.
+  await expect(note).toContainText(/not.*covered by the reflection vault/i);
+  // And the way out.
+  await expect(note).toContainText(/Remember on this device/i);
+
+  // Opting out removes the disclosure, because the key is then memory-only.
+  await page.getByRole("checkbox", { name: /Remember on this device/i }).uncheck();
+  await expect(page.getByTestId("api-key-storage-note")).toHaveCount(0);
+});
+
 // The reminder policy existed and was tested; nothing delivered a reminder, so
 // the setting could not be offered honestly. It can now.
 test("the follow-up reminder is opt-in and states its own limits", async ({ page }) => {

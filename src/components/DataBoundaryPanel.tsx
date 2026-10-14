@@ -94,6 +94,23 @@ export default function DataBoundaryPanel({ localOnly, hasApiKey, hasCorrections
         Reflections are stored in this browser&apos;s IndexedDB. Pulse (counts only) and the
         outcome study are opt-in, store no reflection text, and upload nothing.
       </p>
+
+      {/* The one credential on this device is NOT inside the vault. The vault
+          encrypts reflections with AES-GCM; the API key, when the user asks for
+          it to be remembered, is written to localStorage as plaintext because it
+          has to be readable to be sent. The disclosure used to say nothing about
+          this, which left a user reading about an encryption vault with no way to
+          know their provider key was the one thing it does not cover. Saying so
+          plainly is the honest version, and it pairs with the session-first
+          default: memory-only until the user opts in. */}
+      {hasApiKey && (
+        <p className="mt-1 text-[11px] leading-relaxed text-muted/80" data-testid="api-key-storage-note">
+          Your remembered AI key is stored in this browser&apos;s storage as plaintext so it can be
+          sent with each request — it is <span className="font-medium text-foreground">not</span> covered
+          by the reflection vault. Untick “Remember on this device” to keep it in memory for this
+          tab only.
+        </p>
+      )}
     </section>
   );
 }
