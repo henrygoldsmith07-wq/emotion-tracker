@@ -229,7 +229,12 @@ export default function HistoryView({ entries, selectedId, onSelect, onDelete, o
               {groups.map((group) => (
                 <section key={group.label} aria-labelledby={`history-${group.label}`}>
                   <h2 id={`history-${group.label}`} className="mb-3 text-xs font-semibold uppercase tracking-[0.16em] text-muted">{group.label}</h2>
-                  <div className="flex flex-col gap-2">
+                  {/* cv-list applies `content-visibility: auto` with a reserved
+                      intrinsic size, so off-screen rows skip layout and paint.
+                      Without it every row of a months-deep journal is laid out
+                      on every render, and History — the screen the product asks
+                      people to come back to — is the slowest one in the app. */}
+                  <div className="cv-list flex flex-col gap-2">
                     {group.entries.map((entry) => {
                       const selected = selectedId === entry.id;
                       const verdict = entry.longitudinalReview?.assumptionVerdict;

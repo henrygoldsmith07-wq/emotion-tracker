@@ -385,6 +385,43 @@ test("mobile-critical controls carry accessible labels at narrow width", async (
   expect(overflow).toBe(false);
 });
 
+test("History stays responsive on a months-deep journal", async ({ page }) => {
+  // The product's value is longitudinal — 150 reflections is the intended end
+  // state, not an edge case. The row list must apply `content-visibility: auto`
+  // so off-screen rows skip layout and paint. The class existed in the
+  // stylesheet but was never applied, which made History — the screen the app
+  // asks people to come back to — the slowest one in the product.
+  const base = dueEntry();
+  const rows = Array.from({ length: 150 }, (_, i) => ({
+    ...base,
+    id: `bulk-${i}`,
+    title: `Bulk reflection number ${i}`,
+    createdAt: new Date(Date.now() - i * 86400000).toISOString(),
+  }));
+  await seedEntries(page, rows);
+
+  await page.getByTestId("nav-history").click();
+  await expect(page.getByRole("heading", { name: "History" })).toBeVisible();
+  await expect.poll(async () => page.getByRole("button", { name: /Delete Bulk reflection number 0/ }).count()).toBeGreaterThan(0);
+
+  // The optimization is actually applied. The rule targets `.cv-list > *`, so
+  // the property lands on the ROWS, not the container — assert on a row.
+  const applied = await page.evaluate(() => {
+    const container = document.querySelector(".cv-list");
+    const row = container?.firstElementChild;
+    if (!row) return "missing";
+    return getComputedStyle(row).contentVisibility;
+  });
+  expect(applied).toBe("auto");
+
+  // And the view re-renders without a timeout-class delay.
+  const started = Date.now();
+  await page.getByTestId("nav-check").click();
+  await page.getByTestId("nav-history").click();
+  await expect(page.getByText("Bulk reflection number 0").last()).toBeVisible();
+  expect(Date.now() - started).toBeLessThan(20_000);
+});
+
 test("Quick reflection survives a reload through IndexedDB", async ({ page }) => {
   await startQuick(page, "Persistence across reload.");
   await page.locator('textarea[aria-label="What might you be assuming?"]').fill("It will vanish.");
