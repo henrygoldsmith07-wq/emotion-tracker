@@ -110,7 +110,7 @@ export default function SettingsView({
 
         <DataBoundaryPanel
           localOnly={localOnly}
-          hasApiKey={Boolean(apiKey)}
+          hasApiKey={storageMode === "device"}
           hasCorrections={corrections.some(isSuppressingCorrection)}
           latestEntry={entries[entries.length - 1]}
         />
