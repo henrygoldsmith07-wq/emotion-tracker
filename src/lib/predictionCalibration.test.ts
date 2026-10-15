@@ -319,6 +319,29 @@ describe("buildPredictionCalibrationReport stages", () => {
     expect(r.funnel.unresolved).toBe(0);
   });
 
+  it("'couldn't test' still counts in the denominator — the coverage rate must not improve", () => {
+    // Marking a commitment untestable used to drop it out of `matured`
+    // entirely, so coverage = resolved/matured rose without a single
+    // prediction being resolved. That is the "denominator quietly shrinks to
+    // flatter the user" failure the module's own header forbids.
+    const resolved = scored(0.8, "happened", 1);
+    const untestable = scored(0.8, null, 2);
+    untestable.longitudinalReview = {
+      actualActionTaken: null, actualOutcome: null, assumptionVerdict: null,
+      calibrationNote: null, reviewedAt: "2020-09-02T12:00:00.000Z",
+      predictionRating: "not_testable", nextTimePrediction: null,
+    };
+    const r = buildPredictionCalibrationReport([resolved, untestable]);
+    expect(r.scored).toBe(1);
+    expect(r.funnel.made).toBe(2);
+    expect(r.funnel.couldNotTest).toBe(1);
+    // The honest denominator: one resolved + one untestable, still matured.
+    expect(r.funnel.matured).toBe(2);
+    // And it never appears as a missed commitment that could still be resolved.
+    expect(r.funnel.unresolved).toBe(0);
+    expect(r.funnel.coverage).toBeCloseTo(0.5, 5);
+  });
+
   it("partial outcomes count but stay out of binary Brier (#11)", () => {
     const entries = [scored(0.8, "partial", 1), scored(0.6, "happened", 2)];
     const r = buildPredictionCalibrationReport(entries);
