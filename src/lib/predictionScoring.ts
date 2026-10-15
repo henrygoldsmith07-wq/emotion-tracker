@@ -300,8 +300,15 @@ export function resolutionFunnel(entries: Entry[], now = new Date()): Resolution
     } else {
       const rating = entries.find((x) => x.id === sp.entryId)?.longitudinalReview?.predictionRating ?? null;
       if (rating === "not_testable") {
-        // explicitly marked untestable — tracked, never silently dropped
+        // Explicitly marked untestable — tracked, never silently dropped. It
+        // is still MATURED (the window closed or a review happened), so it
+        // stays in the denominator behind coverage. Counting it into
+        // `unresolved` would misreport it as a missed commitment that could
+        // still be resolved, so it is carried in the `couldNotTest` bucket and
+        // excluded from resolved — but it is never dropped from `matured`,
+        // because "I couldn't test this" must not improve your coverage rate.
         couldNotTest++;
+        matured++;
         continue;
       }
       if (pastWindow) {
