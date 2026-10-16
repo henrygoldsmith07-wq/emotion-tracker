@@ -142,7 +142,16 @@ export function buildPredictionCalibrationReport(entries: Entry[]): PredictionCa
     const acc01 = (o: typeof doom[number]["outcome"]) => (o === "happened" ? 1 : o === "partial" ? 0.5 : 0);
     negLandedRate = doom.reduce((s, sp) => s + acc01(sp.outcome), 0) / doom.length;
     if (negLandedRate <= 0.4) {
-      negNote = `You often expect worse outcomes than occur — most of these pessimistic predictions haven't landed that way.`;
+      // State the sample size. "You often expect worse outcomes than occur" is
+      // a frequency claim about the person; without the n it reads as a settled
+      // trait drawn from three cases. The sibling insight in learningInsights
+      // names its counts for the same reason, and predictionFeedback says
+      // "(N so far)". The gate below is already the strong-claim floor, so the
+      // count is the whole fix — no extra caveat is needed, and adding one
+      // would be unreachable.
+      const landedCount = Math.round(negLandedRate * doom.length);
+      negNote =
+        `In ${doom.length} checked pessimistic prediction${doom.length === 1 ? "" : "s"}, the worst thing landed ${landedCount} time${landedCount === 1 ? "" : "s"} — you expected worse than what occurred.`;
     }
   }
 

@@ -353,7 +353,42 @@ describe("buildPredictionCalibrationReport stages", () => {
     const two = [scored(0.85, "not_happened", 1, { direction: "worsen" }), scored(0.85, "not_happened", 2, { direction: "worsen" })];
     expect(buildPredictionCalibrationReport(two).negativeExpectation.note).toBeNull();
     const three = [...two, scored(0.85, "partial", 3, { direction: "worsen" })];
-    expect(buildPredictionCalibrationReport(three).negativeExpectation.note).toContain("expect worse outcomes than occur");
+    expect(buildPredictionCalibrationReport(three).negativeExpectation.note).toContain("expected worse than what occurred");
+  });
+
+  it("negative-expectation drift states its sample size instead of implying a trait", () => {
+    // "You often expect worse outcomes than occur" is a frequency claim about
+    // the person. From three cases with no count shown it reads as a settled
+    // trait, which is the overclaiming the rest of this module is careful to
+    // avoid — predictionFeedback says "(N so far)" and the sibling insight in
+    // learningInsights names its counts for the same reason.
+    const three = [
+      scored(0.85, "not_happened", 1, { direction: "worsen" }),
+      scored(0.85, "not_happened", 2, { direction: "worsen" }),
+      scored(0.85, "partial", 3, { direction: "worsen" }),
+    ];
+    const note = buildPredictionCalibrationReport(three).negativeExpectation.note!;
+    expect(note).toContain("3 checked pessimistic predictions");
+    // 3 IS the strong-claim floor (MIN_EVIDENCE_FOR_STRONG_CLAIM), so at exactly
+    // three cases the claim stands without the early caveat — but the count is
+    // always present, which is the part that was missing.
+    expect(note).toMatch(/landed 1 time/);
+    expect(note).not.toMatch(/still early/i);
+  });
+
+  it("negative-expectation drift drops the early caveat once there is enough history", () => {
+    const many = [
+      scored(0.85, "not_happened", 1, { direction: "worsen" }),
+      scored(0.85, "not_happened", 2, { direction: "worsen" }),
+      scored(0.85, "not_happened", 3, { direction: "worsen" }),
+      scored(0.85, "not_happened", 4, { direction: "worsen" }),
+      scored(0.85, "not_happened", 5, { direction: "worsen" }),
+    ];
+    const note = buildPredictionCalibrationReport(many).negativeExpectation.note!;
+    expect(note).toContain("5 checked pessimistic predictions");
+    expect(note).not.toMatch(/still early/i);
+    // The count is always present, whatever the sample.
+    expect(note).toMatch(/landed 0 times/);
   });
 
   it("trajectory stays silent below 6 scored predictions", () => {
