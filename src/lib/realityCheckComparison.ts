@@ -37,7 +37,24 @@ export function buildHistoricalNote(
   const contradicted = similar.filter((e) =>
     ["unsupported", "partial"].includes(e.longitudinalReview!.assumptionVerdict!),
   ).length;
-  return contradicted > similar.length / 2
-    ? `Across ${similar.length} earlier check-ins shaped like this one, reality contradicted the read ${contradicted} times.`
-    : `Across ${similar.length} earlier check-ins shaped like this one, this read has held up most of the time.`;
+  const held = similar.length - contradicted;
+  // Report the split, not a verdict the numbers do not support.
+  //
+  // This used to be a two-way branch on `contradicted > similar.length / 2`,
+  // so an exact TIE fell through to "this read has held up most of the time" —
+  // asserting a majority that did not exist. With 4 prior cases, 2 contradicted
+  // and 2 held, the screen told the user their read mostly holds. "Most of the
+  // time" is a claim about a majority; a tie is the one case where there is
+  // demonstrably none, and it is also the case a user is most likely to
+  // over-read in their own favour.
+  //
+  // Every branch now states both counts, so the sentence can be checked
+  // against the record rather than trusted.
+  if (contradicted > held) {
+    return `Across ${similar.length} earlier check-ins shaped like this one, reality contradicted the read ${contradicted} times and it held ${held}.`;
+  }
+  if (held > contradicted) {
+    return `Across ${similar.length} earlier check-ins shaped like this one, the read held ${held} times and reality contradicted it ${contradicted}.`;
+  }
+  return `Across ${similar.length} earlier check-ins shaped like this one, the read held as often as reality contradicted it — ${held} each way. No pattern either way yet.`;
 }

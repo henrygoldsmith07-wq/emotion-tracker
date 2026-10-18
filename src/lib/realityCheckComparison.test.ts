@@ -84,7 +84,7 @@ describe("buildHistoricalNote — evidence-gated comparison", () => {
     const note = buildHistoricalNote(entries, "current", SHAPE);
     expect(note).not.toBeNull();
     expect(note).toContain("3 earlier check-ins");
-    expect(note).toContain("reality contradicted the read 3 times");
+    expect(note).toContain("contradicted the read 3 times and it held 0");
   });
 
   it("reports a mostly-held history when the reads held", () => {
@@ -95,7 +95,39 @@ describe("buildHistoricalNote — evidence-gated comparison", () => {
     ];
     const note = buildHistoricalNote(entries, "current", SHAPE);
     expect(note).not.toBeNull();
-    expect(note).toContain("held up most of the time");
+    expect(note).toContain("the read held 3 times and reality contradicted it 0");
+  });
+
+  it("never claims a majority on an exact tie", () => {
+    // The bug this guards: the branch was `contradicted > n/2 ? ... : "held up
+    // most of the time"`, so 2 contradicted and 2 held produced "this read has
+    // held up most of the time" — asserting a majority that does not exist. A
+    // tie is the one case where there is demonstrably none, and the case a user
+    // is most likely to read in their own favour.
+    const entries = [
+      entry({ id: "a", assumption: SHAPE, verdict: "unsupported" }),
+      entry({ id: "b", assumption: SHAPE, verdict: "partial" }),
+      entry({ id: "c", assumption: SHAPE, verdict: "supported" }),
+      entry({ id: "d", assumption: SHAPE, verdict: "supported" }),
+    ];
+    const note = buildHistoricalNote(entries, "current", SHAPE);
+    expect(note).not.toBeNull();
+    expect(note).not.toMatch(/most of the time/i);
+    expect(note).not.toMatch(/has held up/i);
+    expect(note).toContain("held as often as reality contradicted it — 2 each way");
+    expect(note).toMatch(/No pattern either way yet/i);
+  });
+
+  it("states both counts in every branch, so the sentence can be checked", () => {
+    const cases: [LongitudinalReview["assumptionVerdict"][], string][] = [
+      [["unsupported", "unsupported", "unsupported"], "3 times and it held 0"],
+      [["supported", "supported", "supported"], "held 3 times and reality contradicted it 0"],
+      [["unsupported", "supported", "supported"], "held 2 times and reality contradicted it 1"],
+    ];
+    for (const [verdicts, expected] of cases) {
+      const rows = verdicts.map((v, i) => entry({ id: `e${i}`, assumption: SHAPE, verdict: v }));
+      expect(buildHistoricalNote(rows, "current", SHAPE)).toContain(expected);
+    }
   });
 
   it("does not match unrelated assumptions", () => {
