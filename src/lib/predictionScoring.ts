@@ -25,6 +25,7 @@
 
 import type { Entry, PredictionOutcome, PredictionRecord } from "./types";
 import { assessPrediction } from "./falsifiability";
+import { parseLocalDate } from "./localDate";
 
 /**
  * Frozen mechanics contract for scoring personal forecasts. Bumped ONLY when
@@ -91,7 +92,7 @@ export function normalizePredictionRecord(raw: unknown, entryId: string, fallbac
       : typeof p.horizonAt === "string" && p.horizonAt
         ? p.horizonAt
         : null;
-  const rawWindowMs = rawWindow ? new Date(rawWindow).getTime() : NaN;
+  const rawWindowMs = rawWindow ? (parseLocalDate(rawWindow)?.getTime() ?? NaN) : NaN;
   // A forecast window cannot close before the forecast was made.
   const windowEndsAt =
     rawWindow && Number.isFinite(rawWindowMs) && rawWindowMs >= createdMs
@@ -107,7 +108,7 @@ export function normalizePredictionRecord(raw: unknown, entryId: string, fallbac
       ? p.resolvedAt
       : null;
   const resolvedMs = rawResolvedAt ? new Date(rawResolvedAt).getTime() : NaN;
-  const windowMs = windowEndsAt ? new Date(windowEndsAt).getTime() : NaN;
+  const windowMs = windowEndsAt ? (parseLocalDate(windowEndsAt)?.getTime() ?? NaN) : NaN;
   const resolutionValid =
     rawOutcome !== null &&
     rawResolvedAt !== null &&
@@ -161,8 +162,9 @@ export function normalizePredictionRecord(raw: unknown, entryId: string, fallbac
 }
 
 function parseDay(s: string | null | undefined): number {
-  const t = s ? new Date(s).getTime() : NaN;
-  return Number.isNaN(t) ? NaN : t;
+  // A window the user set is a LOCAL calendar day, so it is read as one.
+  const parsed = parseLocalDate(s);
+  return parsed ? parsed.getTime() : NaN;
 }
 
 /** Legacy ratings map onto outcomes so pre-v2 reviews still count. */

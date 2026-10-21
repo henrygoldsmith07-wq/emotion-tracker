@@ -20,6 +20,7 @@ import { detectRecurringAssumptions } from "./longitudinal";
 import { actionOutcomes, learningSnapshot } from "./learningSignals";
 import { allTopics } from "./search";
 import { pessimisticForecasts } from "./predictionScoring";
+import { parseLocalDate } from "./localDate";
 import {
   MAX_SYNTHESIZED_INSIGHTS,
   MIN_EVIDENCE_FOR_ANY_CLAIM,
@@ -693,7 +694,7 @@ export function learningCounts(entries: readonly Entry[], now = new Date()): Lea
 export function resolvablePrediction(entry: Entry, now = new Date()): PredictionRecord | null {
   const record = entry.prediction;
   if (!record || record.withdrawnAt || record.resolvedAt) return null;
-  const end = record.windowEndsAt ? new Date(record.windowEndsAt).getTime() : NaN;
+  const end = record.windowEndsAt ? (parseLocalDate(record.windowEndsAt)?.getTime() ?? NaN) : NaN;
   if (!Number.isFinite(end) || end > now.getTime()) return null;
   return record;
 }

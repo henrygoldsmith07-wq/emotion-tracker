@@ -19,6 +19,7 @@
 
 import type { Entry } from "./types";
 import { isInformative } from "./predictionScoring";
+import { localDaysBetween, parseLocalDate } from "./localDate";
 
 /** Below this many independent instances, nothing is claimed. */
 export const MIN_INSTANCES_FOR_CLAIM = 3;
@@ -64,29 +65,23 @@ export function unsupportedAssumptions(entries: readonly Entry[]): UnsupportedAs
   return out.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-function startOfDay(d: Date): number {
-  const copy = new Date(d);
-  copy.setHours(0, 0, 0, 0);
-  return copy.getTime();
-}
-
 /** Locked forecasts whose window has closed with no outcome recorded.
  *  Each one is an open question about the user's own reasoning, so it is
  *  surfaced rather than left to rot silently in the denominator. */
 export function predictionsAwaitingOutcome(entries: readonly Entry[], now = new Date()): AwaitingOutcome[] {
   const out: AwaitingOutcome[] = [];
-  const today = startOfDay(now);
   for (const entry of entries) {
     const record = entry.prediction;
     if (!record || record.withdrawnAt) continue;
     if (record.outcome) continue;
     const review = entry.longitudinalReview;
     if (review?.predictionRating && review.predictionRating !== "not_testable") continue;
-    const window = record.windowEndsAt ? new Date(record.windowEndsAt) : null;
-    const validWindow = window && !Number.isNaN(window.getTime());
-    const daysOverdue = validWindow
-      ? Math.floor((today - startOfDay(window!)) / 86_400_000)
-      : 0;
+    const window = record.windowEndsAt ? parseLocalDate(record.windowEndsAt) : null;
+    const validWindow = window !== null;
+    // Whole local days, rounded rather than floored: across a daylight-saving
+    // boundary two local midnights can be 23 or 25 hours apart, and flooring
+    // would count a 7-day-old window as 6 days old.
+    const daysOverdue = validWindow ? (localDaysBetween(window, now) ?? 0) : 0;
     out.push({
       entryId: entry.id,
       statement: record.statement,

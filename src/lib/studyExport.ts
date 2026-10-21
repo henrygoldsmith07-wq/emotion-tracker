@@ -16,6 +16,7 @@
 
 import type { AssumptionVerdict, Entry } from "./types";
 import type { Correction } from "./corrections";
+import { dateAfterDays, localDayStartMs, parseLocalDate } from "./localDate";
 
 export interface StudyOptions {
   /** Bin width in days. Default 14 — "weeks 1–2", "weeks 3–4", … */
@@ -126,20 +127,26 @@ function dayDiff(fromIso: string, toIso: string): number {
 function followUpDue(followUpAt: string | null | undefined, createdAt: string, now: Date): boolean {
   if (!followUpAt) return false;
   const raw = followUpAt.trim().toLowerCase();
-  let dueMs = Date.parse(followUpAt);
-  const createdMs = Date.parse(createdAt);
-  if (!Number.isFinite(dueMs) && Number.isFinite(createdMs)) {
-    if (raw === "tomorrow") dueMs = createdMs + 86_400_000;
-    else if (raw === "in a week" || raw === "in one week") dueMs = createdMs + 7 * 86_400_000;
-    else {
-      const match = raw.match(/^in\s+(\d{1,3})\s+days?$/);
-      if (match) dueMs = createdMs + Number(match[1]) * 86_400_000;
-    }
+
+  // A stored check-in date is a LOCAL calendar day, so it is read as one.
+  const stored = localDayStartMs(followUpAt);
+  if (stored !== null) return stored <= localDayStartMs(now)!;
+
+  // Free text ("tomorrow", "in 3 days") is still accepted by the importer.
+  // It is resolved against the entry's own creation DAY rather than by adding
+  // 24 hours: a day is 23 or 25 hours across a daylight-saving boundary.
+  const created = parseLocalDate(createdAt);
+  if (!created) return false;
+  let days: number | null = null;
+  if (raw === "tomorrow") days = 1;
+  else if (raw === "in a week" || raw === "in one week") days = 7;
+  else {
+    const match = /^in\s+(\d{1,3})\s+days?$/.exec(raw);
+    if (match) days = Number(match[1]);
   }
-  if (!Number.isFinite(dueMs)) return false;
-  const due = new Date(dueMs); due.setHours(0, 0, 0, 0);
-  const today = new Date(now); today.setHours(0, 0, 0, 0);
-  return due.getTime() <= today.getTime();
+  if (days === null) return false;
+  const due = localDayStartMs(dateAfterDays(days, created));
+  return due !== null && due <= localDayStartMs(now)!;
 }
 
 function reviewed(entry: Entry): boolean {

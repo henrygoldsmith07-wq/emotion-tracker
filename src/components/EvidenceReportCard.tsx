@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import type { Entry } from "@/lib/types";
 import type { Correction } from "@/lib/corrections";
 import { downloadText as download } from "@/lib/download";
+import { dateAfterDays } from "@/lib/localDate";
 import {
   buildLongitudinalEvidenceReport,
   renderLongitudinalEvidenceReportMarkdown,
@@ -12,9 +13,10 @@ import {
 type ReportWindow = "all" | "30" | "90";
 
 function dateDaysAgo(days: number): string {
-  const date = new Date();
-  date.setDate(date.getDate() - days);
-  return date.toISOString().slice(0, 10);
+  // A local calendar day, written as one. `toISOString()` would convert to UTC
+  // first, which shifts the report window a day later for anyone west of UTC
+  // in the evening — so a "last 30 days" export quietly started on the 31st.
+  return dateAfterDays(-days);
 }
 
 // download() comes from lib/download (shared helper)

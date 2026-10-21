@@ -7,7 +7,7 @@ import { vaguePredictionReason } from "@/lib/validation";
 import { assessPrediction } from "@/lib/falsifiability";
 import { predictionFeedback } from "@/lib/predictionCalibration";
 import { isFuturePredictionWindow, predictionWindowMatured } from "@/lib/predictionPolicy";
-import { dateAfterDays } from "@/lib/followUp";
+import { dateAfterDays } from "@/lib/localDate";
 import { PREDICTION_LOCK_COPY } from "@/lib/productContract";
 import { DIRECTION_LABELS, displayDate, Disclosure, inputClass, inputClassShort } from "./summaryUi";
 

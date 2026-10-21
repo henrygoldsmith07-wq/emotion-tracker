@@ -8,7 +8,7 @@ import type {
   PredictionRating,
 } from "@/lib/types";
 import { canResolvePrediction } from "@/lib/predictionPolicy";
-import { dateAfterDays } from "@/lib/followUp";
+import { dateAfterDays } from "@/lib/localDate";
 import { suggestFollowUp } from "@/lib/longitudinal";
 import { buildHistoricalNote } from "@/lib/realityCheckComparison";
 import { displayDate, verdictLabel } from "./summaryUi";

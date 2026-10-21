@@ -9,6 +9,7 @@ import { calibrationFeedbackEnabled } from "@/lib/experiment";
 import { learningSnapshot, MIN_INSTANCES_FOR_CLAIM } from "@/lib/learningSignals";
 import { emotionStats, describeVariants } from "@/lib/emotions";
 import { useEmotionOverrides } from "@/lib/emotionOverrides";
+import { parseLocalDate } from "@/lib/localDate";
 
 /** Null-aware percentage for the small stat tiles. */
 function pct(value: number | null): string {
@@ -16,8 +17,10 @@ function pct(value: number | null): string {
 }
 
 function displayDate(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
+  // A stored date is a LOCAL calendar day and is shown as one. Reading
+  // "2026-03-05" as UTC midnight displayed the 4th to every user west of UTC.
+  const d = parseLocalDate(iso);
+  if (!d) return iso;
   return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
 

@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import type { StructuredTrace } from "@/lib/types";
-import { dateAfterDays } from "@/lib/followUp";
+import { dateAfterDays } from "@/lib/localDate";
+import { FOLLOW_UP_DELAYS } from "@/lib/followUp";
 import { displayDate, inputClassShort } from "./summaryUi";
 
 /**
@@ -49,14 +50,14 @@ export default function FollowUpCard({
           {date ? `Due ${displayDate(date)}` : "No date set"}
         </span>
         <div className="flex flex-wrap gap-1.5 pb-0.5">
-          {[1, 3, 7, 14].map((days) => (
+          {FOLLOW_UP_DELAYS.map((delay) => (
             <button
-              key={days}
+              key={delay.days}
               type="button"
-              onClick={() => setDate(dateAfterDays(days))}
+              onClick={() => setDate(dateAfterDays(delay.days))}
               className="rounded-full border border-border bg-background px-2.5 py-1 text-[11px] text-muted hover:bg-card-hover"
             >
-              {days === 1 ? "Tomorrow" : `${days} days`}
+              {delay.label}
             </button>
           ))}
           {asDate && (
