@@ -1,9 +1,13 @@
 import type { PredictionRecord } from "./types";
+import { parseLocalDate } from "./localDate";
 
 export function windowEndMs(dateStr: string | null | undefined): number | null {
-  if (!dateStr) return null;
-  const parsed = new Date(dateStr).getTime();
-  return Number.isNaN(parsed) ? null : parsed;
+  // A window the user set is a LOCAL calendar day, so it is read as one.
+  // Parsing "2026-03-05" as UTC midnight closed the window the evening
+  // before for every user west of UTC — early enough that a forecast could be
+  // scored before the window the user actually chose had ended.
+  const parsed = parseLocalDate(dateStr);
+  return parsed ? parsed.getTime() : null;
 }
 
 /** A newly locked forecast needs a real FUTURE evaluation window. */

@@ -1,6 +1,7 @@
 "use client";
 
 import type { LongitudinalReview, PredictionDirection } from "@/lib/types";
+import { isLocalDayDue, parseLocalDate } from "@/lib/localDate";
 
 export const DIRECTION_LABELS: Record<PredictionDirection, string> = {
   improve: "Expected better",
@@ -24,23 +25,21 @@ export function verdictTone(v: LongitudinalReview["assumptionVerdict"]): string 
 }
 
 /** True when a follow-up date is today or earlier. Day-granular on purpose:
- *  a check-in is due for the whole day it was scheduled, not from one instant. */
+ *  a check-in is due for the whole day it was scheduled, not from one instant.
+ *
+ *  A stored date is a LOCAL calendar day, so it is compared as one: reading
+ *  "2026-03-05" as UTC midnight made the check-in due on 4 March for every
+ *  user west of UTC. */
 export function isDue(dateStr: string | null): boolean {
-  if (!dateStr) return false;
-  const d = new Date(dateStr);
-  if (Number.isNaN(d.getTime())) return false;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  d.setHours(0, 0, 0, 0);
-  return d.getTime() <= today.getTime();
+  return isLocalDayDue(dateStr);
 }
 
 /** Human date, falling back to the raw string when it is free text like
  *  "tomorrow" rather than an ISO date. */
 export function displayDate(value: string | null): string {
   if (!value) return "";
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
+  const parsed = parseLocalDate(value);
+  if (!parsed) return value;
   return parsed.toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 

@@ -17,6 +17,7 @@
 // or anything measuring engagement rather than learning.
 
 import type { Entry } from "./types";
+import { parseLocalDate } from "./localDate";
 
 /** A completed reflection counts toward the denominator only once it is old
  *  enough that its check-in should have happened. */
@@ -72,8 +73,12 @@ export function isCheckEligible(entry: Entry, now = new Date()): boolean {
   if (!Number.isFinite(createdMs)) return false;
 
   if (followUp) {
-    const due = new Date(followUp).getTime();
-    return Number.isFinite(due) && due <= now.getTime();
+    // The check-in date is a LOCAL calendar day, so eligibility starts at the
+    // beginning of that day in the user's own calendar. Reading it as UTC
+    // midnight counted reflections as eligible hours before their check-in was
+    // even due — which inflates the denominator of the closed-loop rate.
+    const due = parseLocalDate(followUp);
+    return due !== null && due.getTime() <= now.getTime();
   }
   // No check-in date: give it the standard window before counting it.
   return now.getTime() - createdMs >= CLOSED_LOOP_ELIGIBLE_DAYS * 86_400_000;

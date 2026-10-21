@@ -9,7 +9,7 @@ import type {
   ReflectionSummary,
 } from "@/lib/types";
 import type { Correction } from "@/lib/corrections";
-import { dateAfterDays } from "@/lib/followUp";
+import { dateAfterDays } from "@/lib/localDate";
 import { REFLECT_JOB_PIPELINE_LABEL } from "@/lib/reflectJob";
 import ContextPicker from "./ContextPicker";
 import SummaryView from "./SummaryView";

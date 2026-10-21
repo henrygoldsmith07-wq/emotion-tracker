@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import type { Entry, Message, ReflectionContext, ReflectionSummary } from "@/lib/types";
-import { dateAfterDays } from "@/lib/followUp";
+import { dateAfterDays } from "@/lib/localDate";
 import { isFuturePredictionWindow } from "@/lib/predictionPolicy";
 import {
   buildQuickSummary,

@@ -30,7 +30,7 @@
 import type { Entry } from "./types";
 import { openRealityChecks } from "./realityChecks";
 import { allowsNotification } from "./reflectJob";
-import { localIsoDate } from "./followUp";
+import { localIsoDate } from "./localDate";
 
 /** Opt-in flag. Absent or anything other than "1" means off. */
 export const REMINDERS_OPT_IN_KEY = "reflectRemindersOptIn";

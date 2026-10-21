@@ -2,7 +2,7 @@ import type { Entry, LongitudinalReview } from "./types";
 import { withoutDismissed, annotatePatterns, annotateAssumptionGroups, contradictionKey, dismissedKeys } from "./corrections";
 import type { Correction, AnnotatedPattern } from "./corrections";
 import { norm, tokens, jaccard, simTokens } from "./tokens";
-import { localIsoDate } from "./followUp";
+import { localIsoDate, parseLocalDate } from "./localDate";
 import { semanticAssumptionSimilarity, temporalEvidenceBoost } from "./semantic";
 
 // ── helpers ──────────────────────────────────────────────────────────────
@@ -33,9 +33,11 @@ function hasWord(s: string, word: string): boolean {
 }
 
 function parseDate(s: string | null | undefined): number | null {
-  if (!s) return null;
-  const t = new Date(s).getTime();
-  return Number.isNaN(t) ? null : t;
+  // Stored check-in dates are LOCAL calendar days and are read as one; full
+  // timestamps keep their instant. `localDate` owns that distinction — see the
+  // note there for what reading a date-only string as UTC cost.
+  const date = parseLocalDate(s);
+  return date ? date.getTime() : null;
 }
 
 // ── recurring assumptions ──────────────────────────────────────────────

@@ -32,6 +32,7 @@
 
 import type { Entry } from "./types";
 import { normalizePredictionRecord } from "./predictionScoring";
+import { localDaysBetween } from "./localDate";
 
 export type RealityCheckKind = "prediction_window" | "falsifier" | "follow_up";
 
@@ -74,19 +75,19 @@ export interface RealityCheck {
   blocksCalibration: boolean;
 }
 
-function startOfDayMs(d: Date): number {
-  const c = new Date(d);
-  c.setHours(0, 0, 0, 0);
-  return c.getTime();
-}
-
 function daysSince(iso: string | null, now: Date): number | null {
-  if (!iso) return null;
-  const t = new Date(iso).getTime();
-  if (Number.isNaN(t)) return null;
+  // A stored check-in date is a LOCAL calendar day ("2026-03-05"), so it is
+  // read as one. `new Date` parses a date-only string as UTC midnight, which
+  // put every user west of UTC a day ahead of the date they actually picked:
+  // the check fired early, and on the real day it said "set 1 day ago".
+  //
+  // `localDaysBetween` counts whole local days and rounds rather than floors,
+  // so a daylight-saving boundary cannot understate a 7-day gap as 6.
+  // The sign is (now − the stored date): positive once the day has passed.
+  //
   // NOT clamped to zero: a future date must stay negative so callers can tell
   // "not due yet" (negative) from "due exactly today" (0) from "overdue" (>0).
-  return Math.round((startOfDayMs(now) - startOfDayMs(new Date(t))) / 86_400_000);
+  return localDaysBetween(iso, now);
 }
 
 function trimTo(s: string, n: number): string {
