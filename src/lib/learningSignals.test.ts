@@ -134,7 +134,10 @@ describe("unsupportedAssumptions", () => {
 });
 
 describe("predictionsAwaitingOutcome", () => {
-  const now = new Date("2020-09-10T12:00:00.000Z");
+  // Noon on 10 September, LOCAL. A UTC instant would name a different local
+  // day in different timezones — 12:00Z is exactly midnight in Auckland — and
+  // "how many days ago did the window close" is a question about local days.
+  const now = new Date(2020, 8, 10, 12, 0, 0);
 
   it("counts days overdue from the day the window closed", () => {
     const entry = makeEntry({ prediction: makeRecord({ windowEndsAt: "2020-09-05" }) });

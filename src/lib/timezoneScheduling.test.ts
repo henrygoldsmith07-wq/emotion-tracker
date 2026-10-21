@@ -4,6 +4,8 @@ import { dueFollowUps, unresolvedEntries } from "./longitudinal";
 import { isCheckEligible } from "./productMetrics";
 import { isFuturePredictionWindow, windowEndMs } from "./predictionPolicy";
 import { isDue, displayDate } from "@/components/summaryUi";
+import { sanitizeEntryRow } from "./entrySchema";
+import { buildLongitudinalEvidenceReport } from "./evidenceReport";
 import type { Entry } from "./types";
 
 // REGRESSION SUITE — the scheduling half of Reflect→Predict→Check→Learn was
@@ -144,5 +146,60 @@ describe("scheduling in a timezone west of UTC", () => {
     // Still open during 4 March, closed from 5 March onwards.
     expect(isFuturePredictionWindow("2026-03-05", new Date(2026, 2, 4, 23, 0, 0).getTime())).toBe(true);
     expect(isFuturePredictionWindow("2026-03-05", new Date(2026, 2, 5, 9, 0, 0).getTime())).toBe(false);
+  });
+
+  it("keeps a forecast locked in the evening of the day before its window", () => {
+    // The schema requires a window to close AFTER the commitment was made.
+    // Read as UTC midnight, a window of "2026-03-05" closed at 19:00 on the
+    // 4TH, so a forecast locked at 20:00 on the 4th looked like it had a
+    // window that had already ended — and the user's prediction was silently
+    // dropped from the record.
+    const createdAt = "2026-03-04T20:00:00.000-05:00";
+    const normalised = sanitizeEntryRow(
+      {
+        id: "p1",
+        createdAt,
+        title: "A forecast",
+        messages: [{ role: "user", content: "x" }],
+        status: "complete",
+        summary: null,
+        prediction: {
+          statement: "It will slip",
+          confidence: 0.7,
+          windowEndsAt: "2026-03-05",
+        },
+      },
+      { mode: "import", now: createdAt },
+    );
+    expect(normalised?.prediction?.windowEndsAt).toBe("2026-03-05");
+  });
+
+  it("anchors the evidence report's window to the user's own days", () => {
+    // The report's window is bounded by local days. Read as UTC, the window
+    // ended at 19:59 on the 5th for anyone west of UTC — so a reflection
+    // written at 21:00 that same evening fell outside its own window and was
+    // left out of the report entirely.
+    const evening = { ...entry({ followUpAt: null }), createdAt: "2026-03-05T21:00:00.000-05:00" };
+    const report = buildLongitudinalEvidenceReport(
+      [evening],
+      { from: "2026-03-01", to: "2026-03-05", generatedAt: new Date(2026, 2, 5, 22, 0, 0) },
+    );
+    expect(report.summary.totalEntries).toBe(1);
+    expect(report.range.from).toBe("2026-03-01");
+    expect(report.range.to).toBe("2026-03-05");
+  });
+
+  it("keeps a reflection written late on the first day inside the window", () => {
+    // The mirror case: 23:00 on 28 February is 28 February locally, and must
+    // not be pulled into a window that starts on the 1st.
+    const latePreviousDay = {
+      ...entry({ followUpAt: null }),
+      createdAt: "2026-02-28T23:00:00.000-05:00",
+    };
+    const report = buildLongitudinalEvidenceReport(
+      [latePreviousDay],
+      { from: "2026-03-01", to: "2026-03-05", generatedAt: new Date(2026, 2, 5, 22, 0, 0) },
+    );
+    expect(report.summary.totalEntries).toBe(0);
   });
 });

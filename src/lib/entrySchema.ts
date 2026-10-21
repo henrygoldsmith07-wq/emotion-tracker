@@ -31,6 +31,7 @@ import type {
   ReflectionSummary,
 } from "./types";
 import { PREDICTION_ENUMS, validatePredictionRating } from "./validation";
+import { parseLocalDate } from "./localDate";
 
 export const MAX_ENTRIES = 2000;
 export const MAX_IMPORT_ENTRIES = MAX_ENTRIES;
@@ -316,8 +317,13 @@ export function sanitizePrediction(raw: unknown, entryId: string, fallbackDate: 
       : typeof p.horizonAt === "string" && validDate(p.horizonAt)
         ? (p.horizonAt as string)
         : null;
-  const createdAtMs = new Date(createdAt).getTime();
-  const rawWindowEndMs = rawWindowEndsAt ? new Date(rawWindowEndsAt).getTime() : NaN;
+  const createdAtMs = parseLocalDate(createdAt)?.getTime() ?? NaN;
+  // A window the user set is a LOCAL calendar day, so it is read as one.
+  // Reading it as UTC midnight made the window close on the evening of the
+  // PREVIOUS day, which silently failed this "must close after the
+  // commitment" check for any forecast locked in the evening — the user's
+  // prediction was then dropped from the record entirely.
+  const rawWindowEndMs = rawWindowEndsAt ? (parseLocalDate(rawWindowEndsAt)?.getTime() ?? NaN) : NaN;
   // A forecast window must close AFTER the commitment was made. Records that
   // claim an already-ended window are not prospective evidence.
   const windowEndsAt =
@@ -327,8 +333,8 @@ export function sanitizePrediction(raw: unknown, entryId: string, fallbackDate: 
   const contextTag = typeof p.contextTag === "string" && p.contextTag.trim() ? p.contextTag.slice(0, 60) : null;
   const rawOutcome: PredictionOutcome | null = PREDICTION_ENUMS.outcomes.includes(p.outcome as never) ? (p.outcome as PredictionOutcome) : null;
   const rawResolvedAt = typeof p.resolvedAt === "string" && validDate(p.resolvedAt) ? p.resolvedAt : null;
-  const windowEndMs = windowEndsAt ? new Date(windowEndsAt).getTime() : NaN;
-  const resolvedMs = rawResolvedAt ? new Date(rawResolvedAt).getTime() : NaN;
+  const windowEndMs = windowEndsAt ? (parseLocalDate(windowEndsAt)?.getTime() ?? NaN) : NaN;
+  const resolvedMs = rawResolvedAt ? (parseLocalDate(rawResolvedAt)?.getTime() ?? NaN) : NaN;
   // Resolution is accepted only when the record has a real window and the
   // claimed resolution occurred at/after maturity. Otherwise it stays open.
   const resolutionChronologyValid =
@@ -341,7 +347,7 @@ export function sanitizePrediction(raw: unknown, entryId: string, fallbackDate: 
   const resolvedAt = outcome ? rawResolvedAt : null;
 
   const rawWithdrawnAt = typeof p.withdrawnAt === "string" && validDate(p.withdrawnAt) ? p.withdrawnAt : null;
-  const withdrawnMs = rawWithdrawnAt ? new Date(rawWithdrawnAt).getTime() : NaN;
+  const withdrawnMs = rawWithdrawnAt ? (parseLocalDate(rawWithdrawnAt)?.getTime() ?? NaN) : NaN;
   // A superseded forecast must have been withdrawn strictly before maturity.
   const withdrawnAt =
     rawWithdrawnAt &&

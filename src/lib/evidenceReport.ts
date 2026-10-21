@@ -1,5 +1,6 @@
 import type { Correction } from "./corrections";
 import type { Entry, LongitudinalReview } from "./types";
+import { localIsoDate, parseLocalDate } from "./localDate";
 import {
   actionFollowThrough,
   assumptionVerdictSummary,
@@ -107,20 +108,31 @@ export interface LongitudinalEvidenceReport {
 
 function parsedTime(value: string | Date | null | undefined): number | null {
   if (value == null || value === "") return null;
-  const time = new Date(value).getTime();
-  return Number.isNaN(time) ? null : time;
+  // A stored date is a LOCAL calendar day and is read as one; a timestamp is
+  // an instant. See localDate.ts for why this distinction has to be made in
+  // exactly one place.
+  const parsed = parseLocalDate(value);
+  return parsed ? parsed.getTime() : null;
 }
 
+/** The local calendar day a value falls on, as "YYYY-MM-DD". */
 function dateKey(value: string | Date | null | undefined): string | null {
-  const time = parsedTime(value);
-  return time === null ? null : new Date(time).toISOString().slice(0, 10);
+  const parsed = parseLocalDate(value);
+  return parsed ? localIsoDate(parsed) : null;
 }
 
+/** The start — or the end — of the local day a value names. */
 function boundTime(value: string | Date | null | undefined, endOfDay = false): number | null {
-  const time = parsedTime(value);
-  if (time === null) return null;
-  if (!endOfDay || value instanceof Date || typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return time;
-  return time + 86_399_999;
+  const parsed = parseLocalDate(value);
+  if (parsed === null) return null;
+  if (!endOfDay || value instanceof Date || typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return parsed.getTime();
+  }
+  // End of the LOCAL day. Adding 24 hours to a UTC midnight would end the
+  // window at 19:00 the previous evening for anyone west of UTC.
+  const end = new Date(parsed);
+  end.setHours(23, 59, 59, 999);
+  return end.getTime();
 }
 
 function generatedDate(value: string | Date | undefined): Date {
