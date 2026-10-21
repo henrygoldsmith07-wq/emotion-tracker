@@ -89,6 +89,11 @@ immediately rather than lingering in the cache.
   mitigated by React escaping and zero `dangerouslySetInnerHTML`, but not
   eliminable). The vault exists precisely for this reason.
 - The server fallback key means anonymous use bills the operator; abuse is
-  bounded by rate limits keyed behind `TRUST_PROXY`.
+  bounded by rate limits keyed behind `TRUST_PROXY`. Without a trusted proxy
+  in front, no request header is trusted to identify the caller, so every
+  caller shares one bucket — `x-forwarded-for` and `x-real-ip` are both
+  client-controlled, and honouring either unconditionally let a caller mint
+  a fresh quota on every request, which would have defeated the limit on the
+  paid route entirely.
 - Lexical privacy audits can miss paraphrased leaks; they are a tripwire, not
   proof.
