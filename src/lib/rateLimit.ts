@@ -58,13 +58,21 @@ export function rateLimit(key: string, limit: number, windowMs: number): RateLim
 
 // Best-effort client identifier.
 //
-// Security note: x-forwarded-for's first value is client-controlled unless a
-// trusted proxy overwrites it. Only honour it when TRUST_PROXY=1 is set
-// (i.e. the deployment actually sits behind such a proxy); otherwise callers
-// fall back to x-real-ip / a shared bucket so a spoofed header can't mint
-// unlimited fresh buckets against the paid-API route.
+// Security note: BOTH x-forwarded-for and x-real-ip are set by the client
+// unless a trusted proxy overwrites them. Neither is trustworthy on its own.
+// This used to honour x-forwarded-for only behind a trusted proxy but fall
+// back to x-real-ip unconditionally — which meant a caller could rotate a
+// header it controls and get a brand-new bucket on every request, so the
+// limit on the paid route never fired for the one client it exists to stop.
+//
+// So: honour a client-identifying header only when the deployment says a
+// trusted proxy sits in front (TRUST_PROXY=1). Otherwise every caller shares
+// one bucket. That is not a loss — browsers do not send either header, so
+// honest traffic was already sharing the "unknown" bucket — it just means an
+// attacker can no longer mint unlimited fresh quota by spoofing.
 export function getClientIp(request: Request): string {
-  const forwarded = process.env.TRUST_PROXY === "1" ? request.headers.get("x-forwarded-for") : null;
+  if (process.env.TRUST_PROXY !== "1") return "unknown";
+  const forwarded = request.headers.get("x-forwarded-for");
   if (forwarded) return forwarded.split(",")[0].trim();
   return request.headers.get("x-real-ip")?.trim() || "unknown";
 }
