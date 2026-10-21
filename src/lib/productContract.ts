@@ -73,6 +73,18 @@ export const ONBOARDING_LIMITS: readonly string[] = [
   "A reading that reality later contradicts is a result, not a failure — it is the only way anything gets checked.",
 ] as const;
 
+/**
+ * What the product can do for you beyond the loop — stated once, so the
+ * first-run panel and the README cannot disagree about it.
+ *
+ * Installability matters more than it looks: the loop only works if you come
+ * back, and a home-screen app is one tap away while a browser tab is a
+ * search away.
+ */
+export const ONBOARDING_CAPABILITIES: readonly string[] = [
+  "Reflect can be added to your home screen, where it opens like an app and works without a connection.",
+] as const;
+
 /** Follow-up reminders are the sole allowed notification. */
 export const NOTIFICATION_POLICY = "follow-up-only" as const;
 

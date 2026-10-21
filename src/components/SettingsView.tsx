@@ -20,6 +20,7 @@ import { applyRetention, getRetentionDays, RETENTION_CHOICES, setRetentionDays }
 import { downloadText } from "@/lib/download";
 import { CLOSED_LOOP_RATE_DEFINITION, computeProductMetrics } from "@/lib/productMetrics";
 import EmotionMappings from "./EmotionMappings";
+import InstallCard from "./InstallCard";
 
 async function downloadStudyData(events: import("@/lib/outcomeStudy").OutcomeStudyEvent[]): Promise<void> {
   downloadText(
@@ -107,6 +108,10 @@ export default function SettingsView({
         <ReminderSettings entries={entries} />
 
         <StorageProtectionPanel />
+
+        {/* Install Reflect onto the home screen. Renders nothing when the
+            browser cannot install the app, or when it already is. */}
+        <InstallCard />
 
         <DataBoundaryPanel
           localOnly={localOnly}

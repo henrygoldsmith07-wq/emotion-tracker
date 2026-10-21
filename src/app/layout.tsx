@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -15,7 +15,27 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Reflect",
   description: "Go deeper than a mood log — work through what actually happened before you act on it.",
-  icons: { icon: "/logo.svg", apple: "/logo.svg" },
+  icons: { icon: "/logo.svg", apple: "/apple-touch-icon.png" },
+  // Reflect is installable: the journal belongs on the user's home screen,
+  // where it opens like an app and works without a connection. The manifest
+  // is what makes the browser offer that at all.
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    title: "Reflect",
+    // The app's own background colour, so the iOS status bar does not sit
+    // on a white strip above a dark UI.
+    statusBarStyle: "black-translucent",
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#131316",
+  width: "device-width",
+  initialScale: 1,
+  // The app is a single scrolling column; zooming is never disabled, but the
+  // maximum scale is left alone so a user's own accessibility setting wins.
+  viewportFit: "cover",
 };
 
 export default function RootLayout({

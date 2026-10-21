@@ -41,6 +41,11 @@ falsification checks — is scaffolding for calibration. Product-level values
   falsification checks, correction persistence, human-evaluation campaign.
 - **Local-first** — IndexedDB is the canonical store; localStorage holds only
   tiny settings.
+- **Installable, and it opens without a network** — Reflect is a progressive
+  web app. Add it to your home screen and it launches like an app, and it
+  works with no connection: your journal is on this device, so the app is
+  too. The offline shell caches the *application* only — never a reflection,
+  never an AI request (see `docs/privacy/threat-model.md`).
 
 ## How it works
 
@@ -136,10 +141,11 @@ npm test               # unit suite
 npm run test:trust     # trust regression subset
 npm run test:ai-contract
 npm run test:e2e       # Playwright
+node scripts/generate-icons.mjs   # re-cut the app icons from public/logo.svg
 ```
 
 CI runs all of it on every PR: quality → trust regression → AI contract
-regression → build → Playwright.
+regression → unit tests in a second timezone → build → Playwright.
 
 ## Honest limits
 
@@ -148,3 +154,10 @@ estimate until calibration data exists; semantic grouping still uses a small
 model with fallback layers; corrections match lexically/conceptually so novel
 paraphrases of a rejected idea can slip through; nothing here is diagnosis,
 therapy, or clinical evidence.
+
+The follow-up reminder is delivered by the browser while Reflect is open.
+There is no push service and no server subscription, so a reminder cannot
+reach you once the app is closed — installing Reflect makes returning to it
+one tap, but it does not change that limit. Guided AI needs a connection;
+writing, reading, checking and learning do not.
+
