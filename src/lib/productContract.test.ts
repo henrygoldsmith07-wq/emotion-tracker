@@ -9,6 +9,7 @@ import {
   MIN_EVIDENCE_FOR_STRONG_CLAIM,
   MODE_DESCRIPTIONS,
   NOTIFICATION_POLICY,
+  ONBOARDING_CAPABILITIES,
   QUICK_CORE_QUESTION_COUNT,
   QUICK_QUESTION_ORDER,
   REFLECT_JOB_PIPELINE_LABEL,
@@ -64,6 +65,17 @@ describe("product contract values", () => {
     expect(MODE_DESCRIPTIONS.quick.detail).toContain(`${QUICK_CORE_QUESTION_COUNT} questions`);
     expect(MODE_DESCRIPTIONS.quick.detail).toContain("optional prediction");
     expect(FIRST_RUN_COPY).toBe("this is a notebook, not a clinician.");
+  });
+
+  it("the installable capability the first-run panel claims is actually built", () => {
+    // The panel tells the user they can add Reflect to their home screen.
+    // If the PWA files are ever removed, that sentence becomes a lie and has
+    // to fail here rather than in a user's browser.
+    expect(ONBOARDING_CAPABILITIES.length).toBeGreaterThan(0);
+    expect(() => readFileSync(path.join(repoRoot, "public", "manifest.webmanifest"))).not.toThrow();
+    expect(() => readFileSync(path.join(repoRoot, "public", "sw.js"))).not.toThrow();
+    const readme = readFileSync(path.join(repoRoot, "README.md"), "utf8");
+    expect(readme.toLowerCase()).toContain("home screen");
   });
 });
 

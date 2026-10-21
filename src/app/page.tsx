@@ -42,6 +42,8 @@ import QuickReflection from "@/components/QuickReflection";
 import RealityCheckView from "@/components/RealityCheckView";
 import CompletionView from "@/components/CompletionView";
 import Toast from "@/components/Toast";
+import OfflineBanner from "@/components/OfflineBanner";
+import ServiceWorkerRegistrar from "@/components/ServiceWorkerRegistrar";
 
 // The app shell owns exactly one mental model:
 //   Reflect → Check → Learn → History → Settings.
@@ -399,6 +401,9 @@ export default function Home() {
         </div>
       )}
 
+      {/* The connection dropped; the journal did not. */}
+      <OfflineBanner />
+
       <main
         id="main-content"
         ref={mainRef}
@@ -498,6 +503,7 @@ export default function Home() {
         )}
       </main>
       {toast && <Toast message={toast.message} actionLabel={toast.actionLabel} onAction={toast.onAction} onDismiss={() => setToast(null)} />}
+      <ServiceWorkerRegistrar />
     </div>
   );
 }

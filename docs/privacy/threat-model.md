@@ -32,6 +32,43 @@ system as built and tested in `src/lib/privacy.ts`, `crypto.ts`, `pulse.ts`,
   unhedged/unsupported/malformed output before it reaches storage.
 - **Storage** — quota/blocked-storage guarded writes; corrupt JSON rejected at
   read time.
+- **Offline shell** — the service worker (`public/sw.js`) runs on the app's own
+  origin with access to a Cache Storage that outlives a session. It caches the
+  application (the document and the hashed JS/CSS that renders it) and nothing
+  else. See "The offline shell" below.
+
+## The offline shell
+
+Reflect is installable and opens without a network, which means a copy of the
+app lives in the browser's Cache Storage rather than only in a temp directory.
+That is a new persistent store on the origin, so it is worth being precise
+about what is in it.
+
+**What it holds:** the app's own HTML, JavaScript and CSS, plus a handful of
+static files (the logo, the manifest, the icons). None of this is the user's
+content — the journal lives in IndexedDB, which the worker never opens.
+
+**What it must never hold:** anything the user wrote. Guided AI sends a
+reflection to `/api/reflect`; the worker does not intercept that route at
+all, in either direction, and does not cache any response. This is not a
+convention but an enforced invariant: `src/lib/offlineShell.test.ts` runs
+`public/sw.js` in a sandbox against a fake Cache Storage and a fake network,
+and asserts that an API request is never claimed by the worker. An
+e2e test makes the same assertion against a real browser's Cache Storage.
+
+**Why the document is fetched network-first:** a service worker that serves a
+stale document can run yesterday's code against today's database. Reflect
+caches the document only as a fallback for when the network has failed, and
+serves build assets from cache only because their URLs contain a content
+hash — a cached copy is always the right copy for that URL.
+
+**Residual risk:** any code able to write to this origin's Cache Storage
+could substitute app code for a later offline load. That is the same
+origin-trust boundary the rest of the app already has (the threat model's
+"other users of the same browser profile" and XSS rows), not a new one —
+but it is now a *persistent* one, and `public/sw.js` is served with
+`Cache-Control: no-store` so that a legitimate update is picked up
+immediately rather than lingering in the cache.
 
 ## Attack scenarios & status
 
@@ -41,6 +78,7 @@ system as built and tested in `src/lib/privacy.ts`, `crypto.ts`, `pulse.ts`,
 | Sensitive data pasted into a journal (emails/cards/credentials) | Detected locally (`detectSensitiveData`) so the user can redact before sending |
 | Verbatim content leaking through aggregates (Pulse/hints) | Blocked and tested (`containsVerbatimEntryText`, `pulseSafeSummary`) |
 | Reflection content leaking to classifier.dev via error classification | Impossible by construction: there is no remote classification path; provider-error classification is fully local and deterministic, so no reflection/journal content or provider error text ever leaves the device via classification — tested (`errorClassifier.test.ts`) |
+| Reflection content entering the offline cache | Impossible by construction: the worker does not intercept `/api/` at all, and the journal is in IndexedDB, which the worker never opens — enforced by running the worker in a sandbox (`offlineShell.test.ts`) and by inspecting a real browser's Cache Storage (e2e) |
 | Silent data loss on delete/export | Verified post-action (`verifyExport`, `verifyDeletion`) |
 | Stale data lingering indefinitely | Opt-in retention windows with explicit confirmed purge (`retention.ts`) |
 | Weak passphrase reuse | Strength meter; PBKDF2-SHA-256 120k iterations, per-vault random salt; `verifyPassphrase` before restore |
