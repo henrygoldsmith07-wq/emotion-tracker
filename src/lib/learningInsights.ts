@@ -268,7 +268,11 @@ function negativeExpectationInsight(entries: readonly Entry[]): LearningInsightD
   const checked = doom.filter((e) => e.prediction!.outcome !== "partial");
   const notHappened = checked.filter((e) => e.prediction!.outcome === "not_happened");
   if (checked.length < MIN_EVIDENCE_FOR_ANY_CLAIM || notHappened.length < MIN_EVIDENCE_FOR_ANY_CLAIM) return null;
-  // Claim only when most pessimistic forecasts missed.
+  // Claim only when at least half of the checkable pessimistic forecasts
+  // missed. "Most" would be a stronger claim than the code makes, and the
+  // headline reports the raw counts rather than a percentage — so 0.5 is a
+  // floor on how much evidence there is, not a claim that the user was
+  // "usually" right about their own forecasts.
   if (notHappened.length / checked.length < 0.5) return null;
 
   const cases = emptyCases();
