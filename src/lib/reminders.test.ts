@@ -10,7 +10,10 @@ import {
 } from "./reminders";
 import type { Entry, PredictionRecord } from "./types";
 
-const NOW = new Date("2026-03-20T12:00:00.000Z");
+// Noon on 20 March, LOCAL. The reminder's anti-nag key is a local calendar
+// day, so the instant it is derived from has to be a local one too — 12:00Z
+// is exactly midnight in Auckland, where "today" is then the 21st.
+const NOW = new Date(2026, 2, 20, 12, 0, 0);
 
 function entry(id: string, over: Partial<Entry> = {}): Entry {
   return {

@@ -52,6 +52,30 @@ jobs:
       - name: Prompt, schema, key-routing & adversarial regressions
         run: npm run test:ai-contract
 
+  timezone-regression:
+    name: Unit tests · western timezone
+    runs-on: ubuntu-latest
+    env:
+      # The job above runs at UTC, and a whole class of date bugs is invisible
+      # there. Reflect stores a check-in date as a LOCAL calendar day
+      # ("2026-03-05") — that is what the user picked — but JavaScript parses
+      # a date-only string as UTC midnight, so it reads back as the PREVIOUS
+      # day for every user west of UTC. Checks fired early, the headline
+      # closed-loop rate counted reflections eligible before their check-in was
+      # due, and a forecast's evaluation window closed the evening before.
+      #
+      # The suite was green on every machine at or east of UTC, so this job
+      # runs the whole thing again in New York to keep that class of bug from
+      # coming back. It is a plain second timezone, not a second test suite.
+      TZ: America/New_York
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Unit tests in a timezone west of UTC
+        run: npm test
+
   build:
     name: Production build
     runs-on: ubuntu-latest

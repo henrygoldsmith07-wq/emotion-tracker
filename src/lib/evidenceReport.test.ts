@@ -1,9 +1,30 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Entry, ReflectionSummary, StructuredTrace } from "./types";
 import {
   buildLongitudinalEvidenceReport,
   renderLongitudinalEvidenceReportMarkdown,
 } from "./evidenceReport";
+
+// The report's window, and the range it prints, are expressed in the user's
+// OWN calendar days — the same days they lived. Boundary cases therefore only
+// mean one thing in one timezone.
+//
+// Pinning the clock here keeps this file deterministic on every machine.
+// Left unpinned it passed in London and failed in New York, which is exactly
+// how the UTC-parsing behaviour it now covers survived for so long: the suite
+// was green on every machine at or east of UTC.
+const originalTz = process.env.TZ;
+beforeAll(() => { process.env.TZ = "America/New_York"; });
+afterAll(() => {
+  if (originalTz === undefined) delete process.env.TZ;
+  else process.env.TZ = originalTz;
+});
+
+/** An instant built from LOCAL components, so it means the same local time
+ *  whichever timezone the clock is pinned to. */
+function local(year: number, month: number, day: number, hour = 0, minute = 0, second = 0): string {
+  return new Date(year, month - 1, day, hour, minute, second).toISOString();
+}
 
 function trace(overrides: Partial<StructuredTrace> = {}): StructuredTrace {
   return {
@@ -79,15 +100,18 @@ describe("longitudinal evidence reports", () => {
   });
 
   it("filters by an inclusive date window and excludes incomplete entries from evidence", () => {
-    const before = entry("before", "2026-01-31T23:59:59.000Z");
-    const inside = entry("inside", "2026-02-01T00:00:00.000Z");
-    const incomplete = entry("incomplete", "2026-02-10T12:00:00.000Z", { status: "in_progress", summary: null });
-    const after = entry("after", "2026-03-01T00:00:00.000Z");
+    // The window names local days, so the entries are built from local
+    // components: one second before the window opens, the very first instant
+    // of the window, one inside it, and the first instant after it closes.
+    const before = entry("before", local(2026, 1, 31, 23, 59, 59));
+    const inside = entry("inside", local(2026, 2, 1, 0, 0, 0));
+    const incomplete = entry("incomplete", local(2026, 2, 10, 12, 0, 0), { status: "in_progress", summary: null });
+    const after = entry("after", local(2026, 3, 1, 0, 0, 0));
 
     const report = buildLongitudinalEvidenceReport([before, inside, incomplete, after], {
       from: "2026-02-01",
       to: "2026-02-28",
-      generatedAt: "2026-03-01T12:00:00.000Z",
+      generatedAt: local(2026, 3, 1, 12, 0, 0),
     });
 
     expect(report.summary.totalEntries).toBe(2);
@@ -95,6 +119,19 @@ describe("longitudinal evidence reports", () => {
     expect(report.evidence.records.map((record) => record.entryId)).toEqual(["inside"]);
     expect(report.timeline).toHaveLength(1);
     expect(report.timeline[0].entryIds).toEqual(["inside"]);
+  });
+
+  it("includes a reflection written in the last second of the window's last day", () => {
+    // The window's last day runs to 23:59:59.999 LOCAL. Read as UTC, it
+    // closed at 19:59 the previous evening, so a reflection written late that
+    // night fell out of the report that was supposed to cover it.
+    const lastSecond = entry("last", local(2026, 2, 28, 23, 59, 59));
+    const report = buildLongitudinalEvidenceReport([lastSecond], {
+      from: "2026-02-01",
+      to: "2026-02-28",
+      generatedAt: local(2026, 3, 1, 12, 0, 0),
+    });
+    expect(report.summary.totalEntries).toBe(1);
   });
 
   it("keeps message content out of the report while preserving structured evidence", () => {
