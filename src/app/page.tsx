@@ -377,7 +377,14 @@ export default function Home() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
-      <header className="sticky top-0 z-10 border-b border-border bg-background/95 px-4 py-3 backdrop-blur-sm sm:px-6">
+      {/* The standalone app draws under the notch and the home indicator
+          (viewportFit: "cover"), so the insets have to be honoured here or
+          the first line of the header sits behind the clock. Outside a
+          standalone app the insets are zero and this is just py-3. */}
+      <header
+        className="sticky top-0 z-10 border-b border-border bg-background/95 px-4 py-3 backdrop-blur-sm sm:px-6"
+        style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top, 0px))" }}
+      >
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3">
           <button type="button" onClick={() => switchView("reflect")} className="flex items-center gap-2.5 text-left">
             <Image src="/logo.svg" alt="" width={32} height={32} className="h-8 w-8 rounded-lg" aria-hidden="true" />
@@ -409,6 +416,7 @@ export default function Home() {
         ref={mainRef}
         tabIndex={-1}
         className="flex-1 overflow-y-auto outline-none"
+        style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom, 0px))" }}
       >
         <div aria-live="polite" className="sr-only">{announcedView}</div>
         {screen.kind === "reality-check" && selectedEntry ? (
