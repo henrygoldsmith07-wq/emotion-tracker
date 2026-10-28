@@ -398,4 +398,36 @@ describe("weekly/monthly + summary", () => {
     const offExpected = `${offParsed.getFullYear()}-${String(offParsed.getMonth() + 1).padStart(2, "0")}`;
     expect(monthlyReviews([off])[0].period).toBe(offExpected);
   });
+
+  it("reads a date-only createdAt as the LOCAL day the user wrote on", () => {
+    // REGRESSION: `new Date("2026-03-01")` parses as UTC midnight, which in
+    // New York is the evening of 28 February — so an entry written on the
+    // 1st was reported under "2026-02". Both keys must read a date-only
+    // string as the local calendar day it names, exactly like every other
+    // stored date.
+    //
+    // A date-only string names the same local day everywhere (parseLocalDate
+    // builds it from y/m/d), so the fixtures below are timezone-independent
+    // by construction — unlike the bug, which only showed west of UTC.
+    const e = entry({ createdAt: "2026-03-01" });
+    expect(monthlyReviews([e])[0].period).toBe("2026-03");
+    expect(weeklyReviews([e])[0].period).toBe("2026-W09"); // Sun 1 Mar: week of Mon 23 Feb
+  });
+
+  it("keeps a date-only Monday in the week it names, not the one before", () => {
+    // The sharpest case: "2026-03-02" is a Monday. Read as UTC midnight it
+    // became Sunday 1 March in New York, so the whole Monday landed in the
+    // PREVIOUS ISO week — the same west-of-UTC drift that put check-ins a
+    // day early (see timezoneScheduling.test.ts).
+    const e = entry({ createdAt: "2026-03-02" });
+    expect(weeklyReviews([e])[0].period).toBe("2026-W10");
+  });
+
+  it("keeps a date-only month boundary in its own month", () => {
+    // "2026-04-01" read as UTC lands on 31 March west of UTC; the fix pins
+    // it to the month and week it actually names.
+    const e = entry({ createdAt: "2026-04-01" });
+    expect(monthlyReviews([e])[0].period).toBe("2026-04");
+    expect(weeklyReviews([e])[0].period).toBe("2026-W14"); // Wed 1 Apr 2026
+  });
 });
