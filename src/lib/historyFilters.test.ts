@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Entry, LongitudinalReview, PredictionRecord, StructuredTrace } from "./types";
 import {
   DEFAULT_HISTORY_FILTERS,
@@ -103,6 +103,17 @@ const rows: Entry[] = [
 ];
 
 describe("filterHistory", () => {
+  const originalTz = process.env.TZ;
+
+  beforeAll(() => {
+    process.env.TZ = "America/New_York";
+  });
+
+  afterAll(() => {
+    if (originalTz === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTz;
+  });
+
   it("filters by mode", () => {
     expect(filterHistory(rows, { ...DEFAULT_HISTORY_FILTERS, mode: "quick" }).map((e) => e.id)).toEqual(["quick1"]);
     expect(filterHistory(rows, { ...DEFAULT_HISTORY_FILTERS, mode: "full" }).map((e) => e.id)).toContain("full1");
@@ -146,6 +157,13 @@ describe("filterHistory", () => {
   it("filters by date range and emotion", () => {
     expect(filterHistory(rows, { ...DEFAULT_HISTORY_FILTERS, from: "2026-09-04" }).map((e) => e.id).sort()).toEqual(["full1", "pred1"]);
     expect(filterHistory(rows, { ...DEFAULT_HISTORY_FILTERS, emotion: "anx" }).map((e) => e.id)).toEqual(["quick1"]);
+  });
+
+  it("treats date-range boundaries as local calendar days", () => {
+    const boundary = entry({ id: "boundary", createdAt: "2026-09-05" });
+    expect(
+      filterHistory([boundary], { ...DEFAULT_HISTORY_FILTERS, from: "2026-09-05" }).map((e) => e.id),
+    ).toEqual(["boundary"]);
   });
 
   it("never mutates the stored entries", () => {
