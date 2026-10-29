@@ -2,6 +2,7 @@
 
 import type { Entry, PredictionOutcome } from "@/lib/types";
 import { isDue } from "@/components/summaryUi";
+import { localDayStartMs } from "@/lib/localDate";
 
 // historyFilters.ts — lightweight retrieval filters for History.
 //
@@ -45,10 +46,7 @@ export function filtersActive(f: HistoryFilterState): boolean {
 }
 
 function dayStart(iso: string): number {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return NaN;
-  d.setHours(0, 0, 0, 0);
-  return d.getTime();
+  return localDayStartMs(iso) ?? NaN;
 }
 
 export function filterHistory(

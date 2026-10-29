@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import type { OpenRealityCheck } from "@/lib/realityChecks";
 import { REALITY_CHECK_LABEL, type RealityCheck } from "@/lib/realityChecks";
 
@@ -10,30 +9,18 @@ import { REALITY_CHECK_LABEL, type RealityCheck } from "@/lib/realityChecks";
 // It was previously inline in HomeView, which meant the Check tab could only
 // ever be a copy of Home: same component, same props, same three items.
 
-function daysAgoLabel(iso: string | null, nowMs: number | null): string {
-  if (!iso) return "Scheduled";
-  if (nowMs == null) return "";
-  const days = Math.floor((nowMs - new Date(iso).getTime()) / 86400000);
-  if (days <= 0) return "Today";
-  if (days === 1) return "1 day overdue";
-  return `${days} days overdue`;
-}
-
-/** Overdue label for a reality check that may be due today or in the future. */
-function realityDueLabel(check: RealityCheck, nowMs: number | null): string {
-  if (check.kind === "follow_up") return daysAgoLabel(check.dueAt, nowMs);
+/** Overdue label for a reality check that may be due today or in the future.
+ *  Every kind reads `check.daysOpen` — computed once by the queue through
+ *  localDaysBetween (whole local days, DST-safe) — so the card cannot disagree
+ *  with the nav badge, the Check tab or the queue's own reason line about how
+ *  overdue something is. The old follow-up path re-derived the count from the
+ *  raw `dueAt` with `new Date()`, which parses a date-only string as UTC
+ *  midnight and east of UTC showed a day-old check-in as "Due today".
+ *  Follow-ups with no date were never scheduled, so they say so. */
+function realityDueLabel(check: RealityCheck): string {
+  if (check.kind === "follow_up" && !check.dueAt) return "Scheduled";
   if (check.daysOpen <= 0) return "Due today";
   return check.daysOpen === 1 ? "1 day overdue" : `${check.daysOpen} days overdue`;
-}
-
-/** Now, read after mount so the server render and client agree. */
-export function useStableNow(): number | null {
-  const [nowMs, setNowMs] = useState<number | null>(null);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setNowMs(Date.now()), 0);
-    return () => window.clearTimeout(timer);
-  }, []);
-  return nowMs;
 }
 
 export function RealityCheckCard({ item, onRealityCheck, entryTitle }: {
@@ -42,13 +29,12 @@ export function RealityCheckCard({ item, onRealityCheck, entryTitle }: {
   entryTitle?: string;
 }) {
   const { entry, check } = item;
-  const nowMs = useStableNow();
 
   return (
     <li className="rounded-2xl border-2 border-amber-500/40 bg-amber-500/5 p-4">
       <div className="flex items-baseline justify-between gap-3">
         <p className="text-[11px] font-medium uppercase tracking-wide text-amber-700">
-          {REALITY_CHECK_LABEL[check.kind]} · {realityDueLabel(check, nowMs)}
+          {REALITY_CHECK_LABEL[check.kind]} · {realityDueLabel(check)}
         </p>
         {check.blocksCalibration && (
           <span className="text-[10px] uppercase tracking-wide text-amber-700">affects your calibration</span>

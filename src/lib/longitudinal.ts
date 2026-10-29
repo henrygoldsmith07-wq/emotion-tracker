@@ -365,8 +365,14 @@ export interface PeriodReview {
   actionsOutstanding?: number;
 }
 
+/** YYYY-WW by LOCAL calendar day. ISO-8601 weeks: Monday-start, week 1 holds
+ *  the first Thursday. A date-only string ("2026-01-05") is a LOCAL calendar
+ *  day and is read as one — `new Date` parses it as UTC midnight, which read
+ *  the whole Americas a day early and so shifted every entry that fell on a
+ *  Monday into the previous ISO week (see localDate.ts for the full story). */
 function isoWeekKey(dateInput: string | Date): string {
-  const d = new Date(dateInput);
+  const d = parseLocalDate(dateInput);
+  if (!d) return "";
   const utc = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
   const dayNum = (utc.getUTCDay() + 6) % 7;
   utc.setUTCDate(utc.getUTCDate() - dayNum + 3);
@@ -380,10 +386,9 @@ function isoWeekKey(dateInput: string | Date): string {
  *  lands in the same period whether grouped by week or month. Shared with the
  *  evidence report to keep period counts reconcilable. */
 export function monthKey(dateInput: string | Date): string {
-  const d = new Date(dateInput);
-  if (Number.isNaN(d.getTime())) return typeof dateInput === "string" ? dateInput.slice(0, 7) : "";
-  const utc = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
-  return `${utc.getUTCFullYear()}-${String(utc.getUTCMonth() + 1).padStart(2, "0")}`;
+  const d = parseLocalDate(dateInput);
+  if (!d) return typeof dateInput === "string" ? dateInput.slice(0, 7) : "";
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
 export function weeklyReviews(entries: Entry[]): PeriodReview[] {

@@ -119,8 +119,10 @@ Measured on-device and shown consumer-first ("How reliable is Reflect?") with
 full statistics behind *Research details*:
 
 - **Self-calibration** — stated confidence vs user follow-up verdicts
-  (`selfCalibration.ts`); ≥0.9 readings must cite real evidence AND include a
-  concrete falsification check per assumption or they are rejected.
+  (`selfCalibration.ts`). A reading scoring itself ≥0.9 must cite substantive
+  evidence AND at least one falsification check, or it is rejected
+  (`validation.ts`); any scored reading that names an assumption must name a
+  way to disprove it.
 - **Human-evaluation campaign** (`evalStudy.ts`,
   [`docs/evaluation/`](docs/evaluation/)) — 300–1,000 anonymised items,
   double-blinded reviewers, adjudication, six-label rates, precision,

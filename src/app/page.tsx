@@ -12,7 +12,7 @@ import { openRealityChecks } from "@/lib/realityChecks";
 import { emitPulseGuarded } from "@/lib/pulse";
 import { deliverDueReminder } from "@/lib/reminders";
 import { requestPersistence } from "@/lib/storagePersistence";
-import { aiUnlocked, handwrittenCount } from "@/lib/reflectJob";
+import { aiLockedCopy, aiUnlocked, handwrittenCount } from "@/lib/reflectJob";
 import { shouldShowOnboarding } from "@/lib/onboarding";
 import { ONBOARDING_DISMISSED_KEY } from "@/lib/productContract";
 import { canResolvePrediction } from "@/lib/predictionPolicy";
@@ -178,7 +178,10 @@ export default function Home() {
     // depth — a locked AI request becomes a hand-written (local) entry.
     const useLocal = mode === "quick" || offline || localOnly || !aiUnlocked(entries);
     if (mode !== "quick" && !offline && !localOnly && !aiUnlocked(entries)) {
-      setToast({ message: "AI unlocks after 3 completed hand-written reflections — this one stays on your device." });
+      // Copy comes from the contract's own helper so the number it quotes can
+      // never drift from HANDWRITTEN_THRESHOLD — this toast used to say "after
+      // 3" while the contract, its tests and the README all said one.
+      setToast({ message: aiLockedCopy(entries) });
     }
     const entry = startEntry(situation, mode, useLocal ? "local" : "ai");
     if (isOutcomeStudyOptIn()) logOutcomeStudyEvent({ type: "reflection_started", mode });

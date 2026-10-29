@@ -57,15 +57,18 @@ export default function HistoryView({ entries, selectedId, onSelect, onDelete, o
   // also catches a prediction window that closed with no outcome and a falsifier
   // that was written but never checked. So an entry the app insisted was due
   // showed no chip here and offered no button. One rule now, everywhere.
-  const dueEntryIds = useMemo(
-    () => new Set(openRealityChecks(entries).map((c) => c.entry.id)),
-    [entries],
-  );
+  // One queue pass per entries change serves BOTH the due set and the per-entry
+  // kind labels. The two memos used to call openRealityChecks independently, so
+  // every entries change ran the whole reality-check pipeline (prediction
+  // normalisation, local-day math, per-falsifier scans) twice for the same
+  // result — twice the work for the same chips on the screen people open daily.
+  const dueChecks = useMemo(() => openRealityChecks(entries), [entries]);
+  const dueEntryIds = useMemo(() => new Set(dueChecks.map((c) => c.entry.id)), [dueChecks]);
   const dueKindByEntry = useMemo(() => {
     const map = new Map<string, string>();
-    for (const c of openRealityChecks(entries)) map.set(c.entry.id, REALITY_CHECK_LABEL[c.check.kind]);
+    for (const c of dueChecks) map.set(c.entry.id, REALITY_CHECK_LABEL[c.check.kind]);
     return map;
-  }, [entries]);
+  }, [dueChecks]);
 
   const filtered = filterHistory(searched, filters, { dueEntryIds });
 

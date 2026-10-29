@@ -1,9 +1,9 @@
-// db.ts â€” IndexedDB is the canonical store for reflection data.
+// db.ts — IndexedDB is the canonical store for reflection data.
 // localStorage remains ONLY for tiny settings (API key, UI flags, pulse opt-in).
 //
 // Features: versioned migrations, atomic bulk transactions, secondary indexes,
 // cursor-based incremental reads, non-destructive open failure handling,
-// lightweight schema validation on read, and a one-shot LSâ†’IDB migration.
+// lightweight schema validation on read, and a one-shot LS→IDB migration.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { Correction } from "./corrections";
@@ -263,7 +263,7 @@ function openDatabase(): Promise<IDBDatabase> {
       const db = request.result;
       const oldVersion = (event as IDBVersionChangeEvent).oldVersion;
       const tx = request.transaction!;
-      // Versioned migrations: v0 (fresh) â†’ vN. Future versions append blocks
+      // Versioned migrations: v0 (fresh) → vN. Future versions append blocks
       // like: if (oldVersion < 2) { ... }
       if (oldVersion < 1) {
         for (const spec of STORES) {
@@ -317,7 +317,7 @@ async function withStore<T>(store: StoreName, mode: IDBTransactionMode, fn: (s: 
   });
 }
 
-// â”€â”€ public API â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── public API ─────────────────────────────────────────────────────────
 
 // All write operations for a store are serialized through one queue. This is
 // broader than React state sync: privacy clears, study writes and direct
@@ -350,7 +350,7 @@ export async function getAll<T>(store: StoreName): Promise<T[]> {
   return withStore<T[]>(store, "readonly", (s) => s.getAll() as IDBRequest<T[]>);
 }
 
-/** Incremental read via cursor â€” for large stores without buffering everything
+/** Incremental read via cursor — for large stores without buffering everything
  *  into memory at once. */
 export async function getAllPaged<T>(store: StoreName, pageSize = 200, onPage: (page: T[]) => void): Promise<number> {
   const db = await openDatabase();
@@ -433,7 +433,7 @@ export async function clearStores(stores: readonly StoreName[]): Promise<void> {
   });
 }
 
-// â”€â”€ schema validation on read â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── schema validation on read ──────────────────────────────────────────
 
 const ENTRY_STATUSES = new Set(["in_progress", "complete"]);
 const MESSAGE_ROLES = new Set(["user", "assistant"]);
@@ -559,7 +559,7 @@ export function isValidCorrection(v: unknown): v is Correction {
   return true;
 }
 
-// â”€â”€ one-shot localStorage â†’ IndexedDB migration (versioned stages) â”€â”€â”€â”€â”€
+// ── one-shot localStorage → IndexedDB migration (versioned stages) ─────
 
 interface StageJob { store: StoreName; ls: string; extract?: (p: unknown) => unknown[]; validate: (v: unknown) => boolean; }
 interface MigrationStage { v: number; flag: string; jobs: StageJob[] }
@@ -588,7 +588,7 @@ export const MIGRATION_STAGES: MigrationStage[] = [
   },
 ];
 
-/** Pure stage planner â€” parse + validate every source, decide without
+/** Pure stage planner — parse + validate every source, decide without
  *  touching IDB or LS. Returns rows-per-store to write, or aborted=true when
  *  any source/row fails (stage must retry next launch). */
 export function planMigrationStage(
@@ -616,7 +616,7 @@ export function planMigrationStage(
 
 /** Versioned one-shot migration. TRUE all-or-nothing per stage: parse and
  *  validate every source first; if ANY row is invalid the whole stage writes
- *  nothing, removes nothing, and does NOT set its flag â€” so it retries cleanly
+ *  nothing, removes nothing, and does NOT set its flag — so it retries cleanly
  *  next launch. Valid stages commit atomically across their stores. */
 export async function migrateLocalStorageToIdb(): Promise<{ migrated: Partial<Record<StoreName, number>> }> {
   if (typeof window === "undefined" || typeof indexedDB === "undefined") return { migrated: {} };

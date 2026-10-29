@@ -130,6 +130,53 @@ describe("validateSummary", () => {
     });
     expect(validateSummary(s).length).toBeGreaterThan(1);
   });
+
+  // A high reading is a claim about evidence quality, not a mood. The README's
+  // trust section describes exactly this gate, so it is pinned here: ≥0.9 needs
+  // substantive evidence AND a falsification check, and any scored reading
+  // that names an assumption must name a way to disprove it.
+  it("rejects a ≥0.9 reading with no substantive evidence and no falsification check", () => {
+    const s = validSummary({
+      trace: validTrace({
+        observations: ["bad day"],
+        assumptionChecks: [],
+      }),
+      possibleBiases: [],
+      overallConfidence: 0.95,
+    });
+    const errs = validateSummary(s);
+    expect(errs.some((e) => e.includes("substantive observations"))).toBe(true);
+    expect(errs.some((e) => e.includes("falsification check"))).toBe(true);
+  });
+
+  it("accepts a ≥0.9 reading with substantive evidence and a falsification check", () => {
+    const s = validSummary({
+      trace: validTrace({
+        observations: [
+          "Manager said 'needs more detail in handover' in front of the whole team",
+          "The same request came up in yesterday's one-to-one",
+        ],
+        assumptionChecks: [{ assumption: "They think I'm incompetent", falsifier: "They ask me for handover detail again tomorrow" }],
+      }),
+      possibleBiases: [],
+      overallConfidence: 0.95,
+    });
+    expect(validateSummary(s)).toEqual([]);
+  });
+
+  it("rejects any scored reading that names an assumption without a falsification check", () => {
+    const s = validSummary({
+      trace: validTrace({ assumptionChecks: [] }),
+      overallConfidence: 0.4,
+    });
+    const errs = validateSummary(s);
+    expect(errs.some((e) => e.includes("falsification check"))).toBe(true);
+  });
+
+  it("does not demand a falsification check from a legacy summary with no scored confidence", () => {
+    const s = validSummary({ trace: validTrace({ assumptionChecks: [] }) });
+    expect(validateSummary(s)).toEqual([]);
+  });
 });
 
 describe("validateLongitudinalReview", () => {
