@@ -62,6 +62,44 @@ function removeStorage(key: string): void {
   }
 }
 
+/** Read the key stored on this device, or null when there is none. */
+export function readStoredKey(storageKey: string): string | null {
+  return readStorage(storageKey);
+}
+
+export interface KeyStorageDecision {
+  /** The key text the user now holds in memory. */
+  value: string;
+  /** Whether the user has opted into device persistence. */
+  rememberOnDevice: boolean;
+  /** True once the mount read has run — writes are refused before it. */
+  hydrated: boolean;
+}
+
+/**
+ * The one storage rule for a BYOK key edit, in one testable place:
+ *
+ *   - before hydration, persist NOTHING: a stray empty first-render state must
+ *     never overwrite (or erase) a key the user already chose to remember;
+ *   - with device persistence ON, the key text is written;
+ *   - with it OFF, any stored copy is erased — turning the setting off is a
+ *     revoke, not merely "stop writing".
+ *
+ * Returns the previously stored value (null when none or blocked), so callers
+ * never need to reach into storage themselves. Blocked storage degrades to
+ * memory: readStorage/writeStorage swallow their own failures.
+ */
+export function applyKeyStorageRule(storageKey: string, decision: KeyStorageDecision): string | null {
+  const stored = readStorage(storageKey);
+  if (!decision.hydrated) return stored;
+  if (!decision.rememberOnDevice) {
+    removeStorage(storageKey);
+    return stored;
+  }
+  if (decision.value) writeStorage(storageKey, decision.value);
+  return stored;
+}
+
 /**
  * A key persisted by an earlier build lives in the old slot. Those users had
  * already opted into device storage, so honour that choice instead of silently
@@ -96,7 +134,7 @@ export function useApiKey(): ApiKeyState {
   // render on mount and not a cascading update.
   useEffect(() => {
     migrateLegacyApiKey();
-    const stored = readStorage(API_KEY_STORAGE_KEY);
+    const stored = readStoredKey(API_KEY_STORAGE_KEY);
     hydrated.current = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setApiKeyState(stored ?? "");
@@ -105,20 +143,28 @@ export function useApiKey(): ApiKeyState {
 
   const setApiKey = useCallback((value: string) => {
     setApiKeyState(value);
-    if (hydrated.current && rememberOnDevice) writeStorage(API_KEY_STORAGE_KEY, value);
+    // Memory-only until the mount read has run, then the opt-in decides:
+    // persist when remembered, revoke the stored copy when not.
+    applyKeyStorageRule(API_KEY_STORAGE_KEY, {
+      value,
+      rememberOnDevice: rememberOnDevice ?? false,
+      hydrated: hydrated.current,
+    });
   }, [rememberOnDevice]);
 
   const setRememberOnDevice = useCallback((remember: boolean) => {
     setRememberState(remember);
-    if (!remember) {
-      // Opting out must actually erase the stored copy, not merely stop writing.
-      removeStorage(API_KEY_STORAGE_KEY);
-      return;
-    }
-    setApiKeyState((current) => {
-      if (current) writeStorage(API_KEY_STORAGE_KEY, current);
-      return current;
+    applyKeyStorageRule(API_KEY_STORAGE_KEY, {
+      value: "",
+      rememberOnDevice: remember,
+      hydrated: hydrated.current,
     });
+    if (remember) {
+      setApiKeyState((current) => {
+        if (current) writeStorage(API_KEY_STORAGE_KEY, current);
+        return current;
+      });
+    }
   }, []);
 
   const forgetApiKey = useCallback(() => {

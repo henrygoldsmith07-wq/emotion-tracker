@@ -5,7 +5,6 @@ import type { Entry } from "@/lib/types";
 import {
   EMOTION_FAMILIES,
   emotionKey,
-  matchEmotion,
   suggestMappings,
 } from "@/lib/emotions";
 import { useEmotionOverrides } from "@/lib/emotionOverrides";
@@ -146,9 +145,4 @@ export default function EmotionMappings({ entries }: { entries: Entry[] }) {
       )}
     </section>
   );
-}
-
-/** Exported for the Patterns screen: does this label currently match a family? */
-export function isRecognised(raw: string, overrides: Parameters<typeof matchEmotion>[1]): boolean {
-  return matchEmotion(raw, overrides).source !== "own";
 }

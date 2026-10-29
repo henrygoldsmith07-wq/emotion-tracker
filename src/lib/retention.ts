@@ -36,15 +36,6 @@ export function setRetentionDays(days: number): void {
   }
 }
 
-export function clearRetentionSetting(): void {
-  if (!canUseStorage()) return;
-  try {
-    window.localStorage.removeItem(RETENTION_KEY);
-  } catch {
-    // blocked storage — nothing to clean up
-  }
-}
-
 export interface RetentionOutcome {
   kept: Entry[];
   purged: Entry[];
