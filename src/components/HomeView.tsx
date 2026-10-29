@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import type { Entry } from "@/lib/types";
 import { resurfacingQueue } from "@/lib/longitudinal";
 import { openRealityChecks } from "@/lib/realityChecks";
@@ -35,7 +36,9 @@ export default function HomeView({ entries, onNew, onSelect, onRealityCheck, sta
   // product, so it outranks everything else on this screen. Reads the same
   // canonical queue as the nav badge and the Check tab gate, so this screen can
   // never render a question the rest of the app considers due (or vice versa).
-  const allDue = openRealityChecks(entries);
+  // Memoized per entries change: Home also re-renders on unrelated parent state
+  // (toast, screen swap), and each of those re-ran the full queue.
+  const allDue = useMemo(() => openRealityChecks(entries), [entries]);
   const due = allDue.slice(0, 3);
   const dueCount = allDue.length;
   // Beyond the dated queue: reflections still sitting open with no check-in

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Entry } from "@/lib/types";
 import { openRealityChecks } from "@/lib/realityChecks";
 import {
@@ -35,7 +35,10 @@ export default function ReminderSettings({ entries }: { entries: Entry[] }) {
     return () => window.clearTimeout(timer);
   }, []);
 
-  const dueCount = openRealityChecks(entries).length;
+  // One queue pass per entries change; the Settings screen re-renders on every
+  // keystroke in its other controls, and each of those used to re-run the whole
+  // reality-check pipeline just to keep this count.
+  const dueCount = useMemo(() => openRealityChecks(entries).length, [entries]);
 
   async function toggle(next: boolean): Promise<void> {
     setBusy(true);

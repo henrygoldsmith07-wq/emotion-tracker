@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import type { Entry } from "@/lib/types";
 import { openRealityChecks } from "@/lib/realityChecks";
 import { RealityCheckCard } from "./RealityCheckCard";
@@ -21,7 +22,10 @@ export default function CheckView({ entries, onRealityCheck, onNew }: {
   onRealityCheck: (id: string) => void;
   onNew: () => void;
 }) {
-  const due = openRealityChecks(entries);
+  // One queue pass per entries change; parent re-renders (which fire on every
+  // keystroke anywhere in the app shell) must not re-run the whole
+  // reality-check pipeline just to re-render the same worklist.
+  const due = useMemo(() => openRealityChecks(entries), [entries]);
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-8 p-6 animate-fade-in sm:p-8" data-testid="check-view">
