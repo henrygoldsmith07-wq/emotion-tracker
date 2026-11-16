@@ -12,12 +12,18 @@ const nextConfig: NextConfig = {
     // (Next.js chunks, the MiniLM model from huggingface.co for the in-browser
     // embedder) and talks to /api/reflect plus the provider relay. Locking the
     // document down limits what an injected script could do with that trust.
+    // React's development runtime uses eval() to reconstruct component
+    // callstacks. The strict CSP blocks it and logs an error on every dev load;
+    // React never uses eval() in production, so this relaxation is dev-only.
+    const scriptSrc = process.env.NODE_ENV === "production"
+      ? "script-src 'self' 'unsafe-inline'"
+      : "script-src 'self' 'unsafe-inline' 'unsafe-eval'";
     const csp = [
       "default-src 'self'",
       // Next.js injects inline bootstrap scripts; 'unsafe-inline' on script-src
       // is required unless nonces are wired through the framework. Everything
       // else is locked to same-origin.
-      "script-src 'self' 'unsafe-inline'",
+      scriptSrc,
       // Tailwind emits inline styles; transformers.js needs wasm-unsafe-eval to
       // instantiate its ONNX runtime, and 'unsafe-eval' because onnxruntime-web
       // builds method callers with new Function().

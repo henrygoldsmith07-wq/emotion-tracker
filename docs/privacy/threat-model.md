@@ -81,7 +81,7 @@ immediately rather than lingering in the cache.
 | Reflection content entering the offline cache | Impossible by construction: the worker does not intercept `/api/` at all, and the journal is in IndexedDB, which the worker never opens — enforced by running the worker in a sandbox (`offlineShell.test.ts`) and by inspecting a real browser's Cache Storage (e2e) |
 | Silent data loss on delete/export | Verified post-action (`verifyExport`, `verifyDeletion`) |
 | Stale data lingering indefinitely | Opt-in retention windows with explicit confirmed purge (`retention.ts`) |
-| Weak passphrase reuse | Strength meter; PBKDF2-SHA-256 120k iterations, per-vault random salt; `verifyPassphrase` before restore |
+| Weak passphrase reuse | Strength meter; PBKDF2-SHA-256 310k iterations for new vaults (120k stays readable for legacy v1 backups), per-vault random salt; `verifyPassphrase` before restore |
 
 ## Accepted limitations
 

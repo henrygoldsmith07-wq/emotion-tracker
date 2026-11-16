@@ -63,12 +63,12 @@ export default function LongitudinalPanel({
   // All hooks run unconditionally, before any early return.
   const completed = useMemo(() => entries.filter((e) => e.summary), [entries]);
   const emptySummary = useMemo(() => longitudinalSummary(entries, corrections), [entries, corrections]);
-  // Eight independent O(entriesÂ²)-ish passes â€” memoized so parent re-renders
+  // Eight independent O(entries²)-ish passes — memoized so parent re-renders
   // don't re-run the whole pattern engine on every keystroke.
   const analytics = useMemo(() => {
     // What actually happened to the recurring readings, not just how often
-    // they recur. A pattern seen 5Ã— and supported 5Ã— looks identical to one
-    // seen 5Ã— and unsupported 5Ã— to frequency counting alone. Outcomes and
+    // they recur. A pattern seen 5× and supported 5× looks identical to one
+    // seen 5× and unsupported 5× to frequency counting alone. Outcomes and
     // the single most contradicted reading are surfaced together below, so
     // compute them once here.
     const outcomes = assumptionOutcomePatterns(entries);
@@ -125,11 +125,11 @@ export default function LongitudinalPanel({
         </div>
       </div>
 
-      {/* Interpretation vs actual â€” scores assumption verdicts, not forecasts */}
+      {/* Interpretation vs actual — scores assumption verdicts, not forecasts */}
       {series.length > 0 && (
         <div className="rounded-xl border border-border bg-card p-4">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Readings vs what actually happened</h3>
-          <p className="mt-1 text-xs text-muted">Each checked reflection â€” was your interpretation later supported? (Kept separate from prediction scoring.)</p>
+          <p className="mt-1 text-xs text-muted">Each checked reflection — was your interpretation later supported? (Kept separate from prediction scoring.)</p>
           <div className="mt-3 flex flex-col gap-2">
             {series.slice(-8).map((p, i) => (
               <div key={i} className="rounded-lg border border-border bg-background px-3 py-2">
@@ -138,7 +138,7 @@ export default function LongitudinalPanel({
                   <Badge tone={p.verdict === "unsupported" ? "emerald" : p.verdict === "supported" ? "amber" : "sky"}>{p.verdict}</Badge>
                 </div>
                 <p className="mt-1 text-xs"><span className="font-medium">Reading:</span> {p.predicted.slice(0, 120)}</p>
-                <p className="text-xs"><span className="font-medium">Actual:</span> {p.actual.slice(0, 120) || "â€”"}</p>
+                <p className="text-xs"><span className="font-medium">Actual:</span> {p.actual.slice(0, 120) || "—"}</p>
               </div>
             ))}
           </div>
@@ -148,11 +148,11 @@ export default function LongitudinalPanel({
       {/* Recurring */}
       {recurring.length > 0 && (
         <div className="rounded-xl border border-border bg-card p-4">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Recurring assumptions (no labels â€” just patterns)</h3>
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Recurring assumptions (no labels — just patterns)</h3>
           <div className="mt-2 flex flex-col gap-2">
             {recurring.slice(0, 4).map((g, i) => (
               <div key={i} className="rounded-lg border border-border bg-background px-3 py-2">
-                <p className="text-sm font-medium">â€œ{g.representative.slice(0, 90)}â€ Ã—{g.count}</p>
+                <p className="text-sm font-medium">“{g.representative.slice(0, 90)}” ×{g.count}</p>
                 <div className="mt-1 flex flex-wrap gap-1">
                   {g.members.slice(0, 4).map((m) => (
                     <button key={m.entryId} onClick={() => onSelect(m.entryId)} className="rounded-full border border-border bg-card px-2 py-0.5 text-xs hover:bg-card-hover">
@@ -170,7 +170,7 @@ export default function LongitudinalPanel({
                   <ul className="mt-1.5 flex flex-col gap-1 border-t border-border pt-1.5">
                     {g.members.slice(0, 6).map((m) => (
                       <li key={m.entryId} className="text-xs leading-relaxed text-muted">
-                        â€œ{m.assumption}â€
+                        “{m.assumption}”
                       </li>
                     ))}
                   </ul>
@@ -180,7 +180,7 @@ export default function LongitudinalPanel({
                       onClick={() => onDismissPattern({ key: `${g.key}:not-similar`, kind: "assumption", rejectedAt: new Date().toISOString(), reason: "User said these situations are not actually similar." })}
                       className="mt-2 rounded-full border border-border bg-card px-2 py-0.5 text-xs text-muted hover:bg-card-hover"
                     >
-                      These arenâ€™t actually similar â€” ungroup
+                      These aren’t actually similar — ungroup
                     </button>
                   )}
                 </details>
@@ -190,7 +190,7 @@ export default function LongitudinalPanel({
         </div>
       )}
 
-      {/* Did it hold? â€” frequency is not the whole story. This pairs the same
+      {/* Did it hold? — frequency is not the whole story. This pairs the same
           recurring readings with what actually happened when each was
           reviewed, which is the part that makes a pattern actionable. */}
       {outcomes.length > 0 && (
@@ -207,7 +207,7 @@ export default function LongitudinalPanel({
           {loudest && loudest.reportable && loudest.unsupported > 0 && (
             <div className="mt-2 rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2">
               <p className="text-xs leading-relaxed">
-                <span className="font-medium">Watch this one back up</span> â€” â€œ{loudest.label.slice(0, 80)}â€ did not hold in
+                <span className="font-medium">Watch this one back up</span> — “{loudest.label.slice(0, 80)}” did not hold in
                 {loudest.unsupportedRate != null ? ` ${Math.round(loudest.unsupportedRate * 100)}% of ` : " "}
                 reviewed reflections that turned on it.
               </p>
@@ -216,12 +216,12 @@ export default function LongitudinalPanel({
           <div className="mt-2 flex flex-col gap-2">
             {outcomes.slice(0, 5).map((p) => (
               <div key={p.key} className="rounded-lg border border-border bg-background px-3 py-2">
-                <p className="text-sm font-medium">â€œ{p.label.slice(0, 80)}â€</p>
+                <p className="text-sm font-medium">“{p.label.slice(0, 80)}”</p>
                 <div className="mt-1 flex flex-wrap gap-1">
                   {p.unsupported > 0 && <Badge tone="emerald">{p.unsupported} not held</Badge>}
                   {p.supported > 0 && <Badge tone="sky">{p.supported} held</Badge>}
                   {p.partial > 0 && <Badge tone="amber">{p.partial} partial</Badge>}
-                  {!p.reportable && <Badge>{p.n} reviewed Â· not enough to judge</Badge>}
+                  {!p.reportable && <Badge>{p.n} reviewed · not enough to judge</Badge>}
                 </div>
                 <p className="mt-1 text-xs leading-relaxed text-muted">{p.note}</p>
               </div>
@@ -236,7 +236,7 @@ export default function LongitudinalPanel({
           <div className="mt-2 flex flex-wrap gap-1.5">
             {patterns.slice(0, 8).map((p, i) => (
               <span key={i} className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2.5 py-1 text-xs">
-                <span className="text-muted">{p.kind}:</span> {p.label} <span className="text-muted">Ã—{p.count}</span>
+                <span className="text-muted">{p.kind}:</span> {p.label} <span className="text-muted">×{p.count}</span>
                 {onDismissPattern && <button type="button" onClick={() => onDismissPattern({ key: p.key, kind: "pattern", rejectedAt: new Date().toISOString() })} className="ml-1 text-[11px] text-muted hover:text-foreground">hide</button>}
               </span>
             ))}
@@ -247,15 +247,15 @@ export default function LongitudinalPanel({
       {contras.length > 0 && (
         <div className="rounded-xl border border-danger/30 bg-dangersoft p-4">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-danger">Possible contradictions across entries</h3>
-          <p className="mt-1 text-xs text-muted">Same theme, different conclusions â€” worth re-examining with evidence for vs against.</p>
+          <p className="mt-1 text-xs text-muted">Same theme, different conclusions — worth re-examining with evidence for vs against.</p>
           <div className="mt-2 flex flex-col gap-2">
             {contras.slice(0, 4).map((c, i) => (
               <div key={i} className="rounded-lg border border-danger/20 bg-card px-3 py-2 text-sm">
                 <p className="text-xs text-muted">{c.reason}</p>
-                <p className="mt-1 text-sm">â€œ{c.assumptions[0].slice(0, 80)}â€ â†” â€œ{c.assumptions[1].slice(0, 80)}â€</p>
+                <p className="mt-1 text-sm">“{c.assumptions[0].slice(0, 80)}” ↔ “{c.assumptions[1].slice(0, 80)}”</p>
                 <div className="mt-1 flex gap-1">
                   <button onClick={() => onSelect(c.entryA)} className="text-xs text-accent hover:underline">Entry A</button>
-                  <span className="text-xs text-muted">Â·</span>
+                  <span className="text-xs text-muted">·</span>
                   <button onClick={() => onSelect(c.entryB)} className="text-xs text-accent hover:underline">Entry B</button>
                   {onDismissPattern && <button type="button" onClick={() => onDismissPattern({ key: contradictionKey(c.entryA, c.entryB), kind: "contradiction", rejectedAt: new Date().toISOString() })} className="ml-auto text-xs text-muted hover:text-foreground">Stop showing this pattern</button>}
                 </div>
@@ -267,7 +267,7 @@ export default function LongitudinalPanel({
 
       {unresolved.length > 0 && (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-700">Unresolved follow-ups â€” due for review</h3>
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-700">Unresolved follow-ups — due for review</h3>
           <div className="mt-2 flex flex-col gap-1.5">
             {unresolved.slice(0, 6).map((e) => (
               <button key={e.id} onClick={() => onSelect(e.id)} className="rounded-lg border border-amber-500/20 bg-card px-3 py-2 text-left text-sm hover:bg-card-hover">
@@ -285,7 +285,7 @@ export default function LongitudinalPanel({
           <div className="mt-2 flex flex-wrap gap-1.5">
             {topics.slice(0, 16).map((t) => (
               <span key={t.tag} className="rounded-full border border-border bg-background px-2.5 py-1 text-xs">
-                {t.tag} <span className="text-muted">Ã—{t.count}</span>
+                {t.tag} <span className="text-muted">×{t.count}</span>
               </span>
             ))}
           </div>
@@ -299,9 +299,9 @@ export default function LongitudinalPanel({
             {links.slice(0, 6).map((l, i) => (
               <p key={i} className="rounded-lg border border-border bg-background px-3 py-2 text-xs">
                 <button onClick={() => onSelect(l.a)} className="font-medium text-accent hover:underline">Entry</button>
-                {" â†” "}
+                {" ↔ "}
                 <button onClick={() => onSelect(l.b)} className="font-medium text-accent hover:underline">Entry</button>
-                <span className="text-muted"> â€” {l.reason}</span>
+                <span className="text-muted"> — {l.reason}</span>
               </p>
             ))}
           </div>
@@ -317,7 +317,7 @@ export default function LongitudinalPanel({
                 {weeks.map((w) => (
                   <p key={w.period} className="flex justify-between rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs">
                     <span className="font-medium">{w.period}</span>
-                    <span className="text-muted">{w.entries.length} reflections Â· {w.emotions.slice(0, 2).join(", ") || "â€”"}</span>
+                    <span className="text-muted">{w.entries.length} reflections · {w.emotions.slice(0, 2).join(", ") || "—"}</span>
                   </p>
                 ))}
               </div>
@@ -330,7 +330,7 @@ export default function LongitudinalPanel({
                 {months.map((m) => (
                   <p key={m.period} className="flex justify-between rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs">
                     <span className="font-medium">{m.period}</span>
-                    <span className="text-muted">{m.entries.length} Â· {m.emotions.slice(0, 2).join(", ") || "â€”"}</span>
+                    <span className="text-muted">{m.entries.length} · {m.emotions.slice(0, 2).join(", ") || "—"}</span>
                   </p>
                 ))}
               </div>

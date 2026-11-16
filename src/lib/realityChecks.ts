@@ -158,14 +158,18 @@ function falsifierChecks(entries: Entry[], now: Date): RealityCheck[] {
     const daysOpen = daysSince(due, now);
     // With no follow-up date the trigger never fires; fall back to the entry's
     // own age so an undated reflection still eventually asks its question.
+    // Carry that age into `daysOpen` too: otherwise every undated falsifier
+    // reports "Due today" and ties in ranking, so a month-old question never
+    // outranks one written last week.
+    let age: number | null = null;
     if (due) {
       if (daysOpen === null || daysOpen < 0) continue;
     } else {
       if (!entry.status) continue;
-      const age = daysSince(entry.createdAt, now);
+      age = daysSince(entry.createdAt, now);
       if (age === null || age < 7) continue; // give it a week before asking
     }
-    const open = daysOpen ?? 0;
+    const open = daysOpen ?? Math.max(0, age ?? 0);
     for (let i = 0; i < checks.length; i++) {
       const check = checks[i];
       if (!check?.falsifier || !check.falsifier.trim()) continue;

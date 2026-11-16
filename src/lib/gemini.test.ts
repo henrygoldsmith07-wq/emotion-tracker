@@ -16,7 +16,7 @@ describe("reflection modes", () => {
   });
 });
 
-describe("Reflect prompts â€” regression", () => {
+describe("Reflect prompts — regression", () => {
   it("buildSystemPrompt encodes the structured pipeline", () => {
     const p = buildSystemPrompt(0);
     expect(p).toMatch(/event .* observations .* assumptions .* emotion/i);
@@ -225,7 +225,7 @@ describe("summary validation retry", () => {
     expect((result as { summary: ReflectionSummary }).summary.trace.observations.length).toBe(2);
   });
 
-  it("does not retry a false-certainty rejection â€” that is a policy violation", async () => {
+  it("does not retry a false-certainty rejection — that is a policy violation", async () => {
     const bad = validSummary();
     bad.balancedAssessment = "You have a catastrophizing bias and need treatment";
     const callNvidiaStep = vi.fn(async () => ({ summary: bad, model: "test-model", attempts: 1, latencyMs: 5 }));

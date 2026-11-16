@@ -182,6 +182,31 @@ describe("per-falsifier verdicts", () => {
   });
 });
 
+describe("undated falsifiers", () => {
+  const checks = [{ assumption: "A", falsifier: "She reopens my ticket" }];
+
+  it("uses the reflection's age as days open, not a fake 'due today'", () => {
+    const e = withTrace("old", { followUpAt: null, assumptionChecks: checks }, {
+      createdAt: "2026-03-01T09:00:00.000Z",
+    });
+    const q = realityCheckQueue([e], NOW);
+    expect(q).toHaveLength(1);
+    // 19 local days between 1 March and 20 March.
+    expect(q[0].daysOpen).toBe(19);
+    expect(q[0].dueAt).toBeNull();
+  });
+
+  it("ranks an older undated falsifier above a newer one", () => {
+    const older = withTrace("older", { followUpAt: null, assumptionChecks: checks }, {
+      createdAt: "2026-03-01T09:00:00.000Z",
+    });
+    const newer = withTrace("newer", { followUpAt: null, assumptionChecks: checks }, {
+      createdAt: "2026-03-11T09:00:00.000Z",
+    });
+    expect(realityCheckQueue([newer, older], NOW).map((c) => c.entryId)).toEqual(["older", "newer"]);
+  });
+});
+
 describe("openRealityChecks", () => {
   it("returns one row per entry, not one per question", () => {
     // Two unchecked falsifiers on the same reflection. The Check tab opens one

@@ -42,7 +42,7 @@ export function auditDeletion(presentKeys: string[]): PrivacySurface {
 
 export function auditEncryption(passphrase: string | null, vaultPresent: boolean): PrivacySurface {
   if (vaultPresent && !passphrase) return { area: "encryption", status: "warn", detail: "Vault exists but passphrase not provided — verify still requires correct key (rekeyVault enforces)" };
-  if (!vaultPresent) return { area: "encryption", status: "pass", detail: "AES-GCM + PBKDF2 120k iters, client-side only — no plaintext export required" };
+  if (!vaultPresent) return { area: "encryption", status: "pass", detail: "AES-GCM + PBKDF2 310k iters for new vaults (120k legacy), client-side only — no plaintext export required" };
   return { area: "encryption", status: "pass", detail: "Vault present and requires passphrase to restore; verifyPassphrase checks before restore" };
 }
 

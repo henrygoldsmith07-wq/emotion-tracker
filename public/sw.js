@@ -60,6 +60,15 @@ const PUBLIC_FILES = new Set([
 
 /** Resolve a path against the worker's scope, so a path prefix works. */
 function scoped(pathname) {
+  // Next.js already writes the deployment prefix into asset URLs when
+  // APP_BASE_PATH is set ("/base/_next/static/..."). Resolving that against
+  // SCOPE would double the prefix to "/base/base/_next/...", so the prefetch
+  // would write assets under a URL no request ever uses and the app would
+  // open offline as a blank page. An already-prefixed absolute path resolves
+  // against the origin; a root-relative path is still scope-relative.
+  if (SCOPE_PATH && (pathname === SCOPE_PATH || pathname.startsWith(`${SCOPE_PATH}/`))) {
+    return new URL(pathname, self.location.origin).href;
+  }
   return new URL(pathname.replace(/^\//, ""), SCOPE).href;
 }
 

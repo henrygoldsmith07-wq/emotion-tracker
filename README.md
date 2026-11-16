@@ -108,8 +108,9 @@ interpretations from resurfacing and are counted for persistence.
 IndexedDB is canonical (`entries`, `corrections`, `reviewRecords`,
 `studyEvents`) with versioned staged migration from localStorage, atomic
 writes, cursor reads, corruption recovery and schema validation. localStorage
-keeps only tiny settings. Optional AES-GCM vault (PBKDF2-SHA-256, 120k
-iterations) with passphrase verification and re-keying. Exports round-trip
+keeps only tiny settings. Optional AES-GCM vault (PBKDF2-SHA-256, 310k
+iterations for new vaults; 120k stays readable for legacy v1 backups) with
+passphrase verification and re-keying. Exports round-trip
 verified; delete-all verifies removal; opt-in retention windows purge with
 explicit confirmation. See [`docs/privacy/threat-model.md`](docs/privacy/threat-model.md).
 

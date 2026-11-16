@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { __encryptLegacyV1ForTest, decryptJson, encryptJson, passphraseStrength, rekeyVault, verifyPassphrase } from "./crypto";
 
-// The vault's KDF is deliberately expensive — 120k PBKDF2-SHA256 iterations,
-// frozen at that cost so v1 files stay restorable and a stolen vault cannot be
-// opened quickly. Every case here therefore costs roughly a second of CPU,
+// The vault's KDF is deliberately expensive — 310k PBKDF2-SHA256 iterations
+// for new v2 vaults (120k stays frozen for legacy v1 restores) so a stolen
+// vault cannot be opened quickly. Every case here costs roughly a second of CPU,
 // and a few chain several derivations.
 //
 // Vitest's default per-test timeout is 5s, which the `rekeyVault` case (one

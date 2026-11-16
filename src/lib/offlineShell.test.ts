@@ -271,6 +271,30 @@ describe("the offline shell serves the app, not stale surprises", () => {
     expect(worker.stored.some((entry) => entry.includes("/base/logo.svg"))).toBe(true);
   });
 
+  it("caches prefixed build-asset URLs once, not with a doubled prefix", async () => {
+    // Next.js emits "/base/_next/static/..." when APP_BASE_PATH is set.
+    // Resolving that against the scope used to produce
+    // "/base/base/_next/static/...", so the scripts were written under a URL
+    // no request ever uses and the offline shell opened as a blank page.
+    const PREFIXED_HTML = `<!doctype html><html><body><script src="/base/_next/static/chunks/main-abc123.js"></script></body></html>`;
+    const worker = loadWorker({
+      scope: `${ORIGIN}/base/`,
+      fetch: async (url) => {
+        if (url === `${ORIGIN}/base/`) return new Response(PREFIXED_HTML, { status: 200 });
+        return new Response(`body of ${url}`, { status: 200 });
+      },
+    });
+    const handled = { waited: null as Promise<unknown> | null };
+    worker.dispatch("install", {
+      waitUntil: (promise: Promise<unknown>) => { handled.waited = promise; },
+    });
+    if (handled.waited) await handled.waited;
+
+    expect(worker.networkCalls).toContain(`${ORIGIN}/base/_next/static/chunks/main-abc123.js`);
+    expect(worker.networkCalls).not.toContain(`${ORIGIN}/base/base/_next/static/chunks/main-abc123.js`);
+    expect(worker.stored.join(" | ")).toContain(`${ORIGIN}/base/_next/static/chunks/main-abc123.js`);
+  });
+
   it("does not store a response the server marked no-store", async () => {
     const worker = loadWorker({
       fetch: async () =>

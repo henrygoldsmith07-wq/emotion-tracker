@@ -69,11 +69,13 @@ export default function OnboardingPanel({ onDismiss }: Props) {
         ))}
       </ol>
 
+      {/* Sub-sections step down to h2 directly under the panel's h1. h3 here
+          would skip a level and fail the document's heading order. */}
       <div className="mt-5 grid gap-4 border-t border-border pt-4 sm:grid-cols-2">
         <div>
-          <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+          <h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted">
             Before Reflect can say anything
-          </h3>
+          </h2>
           <ul className="mt-2 flex flex-col gap-1.5">
             {ONBOARDING_REQUIREMENTS.map((item) => (
               <li key={item} className="text-xs leading-relaxed text-muted">
@@ -83,9 +85,9 @@ export default function OnboardingPanel({ onDismiss }: Props) {
           </ul>
         </div>
         <div>
-          <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+          <h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted">
             What it will not do
-          </h3>
+          </h2>
           <ul className="mt-2 flex flex-col gap-1.5">
             {ONBOARDING_LIMITS.map((item) => (
               <li key={item} className="text-xs leading-relaxed text-muted">
@@ -101,9 +103,9 @@ export default function OnboardingPanel({ onDismiss }: Props) {
           from the home screen, which leads with the loop on purpose. */}
       {ONBOARDING_CAPABILITIES.length > 0 && (
         <div className="mt-4 border-t border-border pt-4">
-          <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+          <h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted">
             And one thing it can
-          </h3>
+          </h2>
           <ul className="mt-2 flex flex-col gap-1.5">
             {ONBOARDING_CAPABILITIES.map((item) => (
               <li key={item} className="text-xs leading-relaxed text-muted">
