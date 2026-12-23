@@ -10,6 +10,7 @@ function entry(overrides: {
   action?: string;
   context?: { situation?: string | null; interaction?: string | null; people?: string | null; state?: string | null };
   prediction?: Partial<PredictionRecord> | null;
+  review?: Partial<LongitudinalReview>;
   createdAt?: string;
 }): Entry {
   return {
@@ -41,17 +42,19 @@ function entry(overrides: {
       suggestedNextSteps: [],
       hedgedDisclaimer: null,
     },
-    longitudinalReview: overrides.verdict
-      ? {
-          actualActionTaken: overrides.action ?? "Asked directly",
-          actualOutcome: overrides.outcome ?? "Reality said otherwise",
-          assumptionVerdict: overrides.verdict,
-          calibrationNote: "A lesson",
-          reviewedAt: "2026-09-12T10:00:00.000Z",
-          predictionRating: null,
-          nextTimePrediction: null,
-        }
-      : null,
+    longitudinalReview:
+      overrides.review || overrides.verdict
+        ? {
+            actualActionTaken: overrides.action ?? "Asked directly",
+            actualOutcome: overrides.outcome ?? "Reality said otherwise",
+            assumptionVerdict: overrides.verdict ?? null,
+            calibrationNote: "A lesson",
+            reviewedAt: "2026-09-12T10:00:00.000Z",
+            predictionRating: null,
+            nextTimePrediction: null,
+            ...overrides.review,
+          }
+        : null,
     prediction: overrides.prediction
       ? ({
           schemaVersion: 2,
@@ -106,6 +109,41 @@ describe("askEvidence — grounded answers", () => {
     const answer = askEvidence(entries, "What situations do I misread most?");
     expect(answer.answer).toContain("incompetent");
     expect(answer.counts.contradicted).toBe(2);
+  });
+
+  it("reports the misread share against all contradictions, not all checked cases", () => {
+    const entries = [
+      entry({ id: "a", assumption: "They think I'm incompetent", verdict: "unsupported" }),
+      entry({ id: "b", assumption: "They think I'm incompetent", verdict: "unsupported" }),
+      entry({ id: "c", assumption: "They think I'm incompetent", verdict: "supported" }),
+      entry({ id: "d", assumption: "They are ignoring me", verdict: "unsupported" }),
+    ];
+    const answer = askEvidence(entries, "What situations do I misread most?");
+    expect(answer.answer).toContain("2 of 3 contradictions");
+    expect(answer.answer).not.toContain("2 of 4");
+  });
+
+  it("shows the contradicted cases as the examples for the most misread reading", () => {
+    const entries = [
+      entry({ id: "s1", assumption: "They think I'm incompetent", verdict: "supported", outcome: "They praised my work" }),
+      entry({ id: "s2", assumption: "They think I'm incompetent", verdict: "supported", outcome: "They asked for my help" }),
+      entry({ id: "s3", assumption: "They think I'm incompetent", verdict: "supported", outcome: "They shared credit" }),
+      entry({ id: "u1", assumption: "They think I'm incompetent", verdict: "unsupported", outcome: "They gave me the lead" }),
+      entry({ id: "u2", assumption: "They think I'm incompetent", verdict: "partial", outcome: "They questioned one detail" }),
+    ];
+    const answer = askEvidence(entries, "What situations do I misread most?");
+    expect(answer.examples.map((e) => e.entryId).sort()).toEqual(["u1", "u2"]);
+  });
+
+  it("counts reviewed entries without a verdict as still open in the fallback answer", () => {
+    const entries = [
+      entry({ id: "a", assumption: "They are annoyed with me", verdict: "unsupported" }),
+      entry({ id: "b", assumption: "They are annoyed with me", verdict: "supported" }),
+      entry({ id: "c", assumption: "They are annoyed with me", review: { actualOutcome: "No verdict recorded" } }),
+    ];
+    const answer = askEvidence(entries, "When have I assumed something totally unrelated?");
+    expect(answer.counts.checked).toBe(2);
+    expect(answer.counts.unresolved).toBe(1);
   });
 
   it("reports what followed a recorded action, labelled as association", () => {

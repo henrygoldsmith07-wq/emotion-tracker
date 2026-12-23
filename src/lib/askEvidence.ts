@@ -112,7 +112,6 @@ function answerAssumption(entries: readonly Entry[], query: string, corrections:
     .filter((m) => m.sim > 0.12)
     .sort((a, b) => b.sim - a.sim);
 
-  const reviewed = reviewedEntries(entries);
   if (matched.length === 0) {
     // Fall back to the most-repeated assumption when the query names none.
     const top = groups[0];
@@ -120,8 +119,7 @@ function answerAssumption(entries: readonly Entry[], query: string, corrections:
       return insufficientAnswer({ checked: 0, contradicted: 0, supported: 0, unresolved: 0 }, "No assumptions are recorded yet.");
     }
     const ids = new Set(top.members.map((m) => m.entryId));
-    const rel = reviewed.filter((e) => ids.has(e.id));
-    const counts = verdictCounts([...rel, ...entries.filter((e) => ids.has(e.id) && !e.longitudinalReview)]);
+    const counts = verdictCounts(entries.filter((e) => ids.has(e.id)));
     return {
       answer: `Nothing matches those words exactly. Your most repeated assumption is “${top.representative.trim()}”, written ${top.count} times.`,
       counts,
@@ -180,11 +178,19 @@ function answerMisread(entries: readonly Entry[], corrections: readonly Correcti
   }
 
   const top = ranked[0];
-  const totalChecked = reviewedEntries(entries).length;
+  const totalContradicted = verdictCounts(entries).contradicted;
+  const contradicted = entries.filter((e) => {
+    const v = e.longitudinalReview?.assumptionVerdict;
+    return v === "unsupported" || v === "partial";
+  });
+  const contradictedIds = new Set(contradicted.map((e) => e.id));
   return {
-    answer: `Your most-often-contradicted reading is “${top.group.representative.trim()}” — ${top.counts.contradicted} of its ${top.counts.checked} checked case${top.counts.checked === 1 ? "" : "s"} came back unsupported or partly unsupported. Across everything you checked, ${top.counts.contradicted} of ${totalChecked} contradictions involve this reading.`,
+    answer: `Your most-often-contradicted reading is “${top.group.representative.trim()}” — ${top.counts.contradicted} of its ${top.counts.checked} checked case${top.counts.checked === 1 ? "" : "s"} came back unsupported or partly unsupported. Across everything you checked, this reading accounts for ${top.counts.contradicted} of ${totalContradicted} contradiction${totalContradicted === 1 ? "" : "s"}.`,
     counts: top.counts,
-    examples: top.ids.slice(0, 5).map((id) => exampleFor(entries.find((e) => e.id === id)!)),
+    examples: top.ids
+      .filter((id) => contradictedIds.has(id))
+      .slice(0, 5)
+      .map((id) => exampleFor(entries.find((e) => e.id === id)!)),
     uncertainty: uncertaintyLine(top.counts),
     insufficient: false,
   };
