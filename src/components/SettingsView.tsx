@@ -16,7 +16,7 @@ import {
   outcomeStudySummary,
   setOutcomeStudyOptIn,
 } from "@/lib/outcomeStudy";
-import { applyRetention, getRetentionDays, RETENTION_CHOICES, setRetentionDays } from "@/lib/retention";
+import { applyRetentionWithCorrections, getRetentionDays, RETENTION_CHOICES, setRetentionDays } from "@/lib/retention";
 import { downloadText } from "@/lib/download";
 import { CLOSED_LOOP_RATE_DEFINITION, computeProductMetrics } from "@/lib/productMetrics";
 import EmotionMappings from "./EmotionMappings";
@@ -82,10 +82,14 @@ export default function SettingsView({
 
   function applyRetentionNow(): void {
     if (retentionDays <= 0) return;
-    const { kept, purged } = applyRetention(entries, new Date(), retentionDays);
+    const { kept, purged, keptCorrections, purgedCorrections } = applyRetentionWithCorrections(entries, corrections, new Date(), retentionDays);
     if (purged.length === 0) return;
-    if (!window.confirm(`Delete ${purged.length} reflection${purged.length === 1 ? "" : "s"} older than ${retentionDays} days? This cannot be undone — export first if needed.`)) return;
+    const correctionNote = purgedCorrections.length > 0
+      ? ` This also removes ${purgedCorrections.length} correction${purgedCorrections.length === 1 ? "" : "s"} that quoted those reflections.`
+      : "";
+    if (!window.confirm(`Delete ${purged.length} reflection${purged.length === 1 ? "" : "s"} older than ${retentionDays} days?${correctionNote} This cannot be undone — export first if needed.`)) return;
     setEntries(kept);
+    if (purgedCorrections.length > 0) setCorrections(keptCorrections);
   }
 
   return (
