@@ -2,8 +2,17 @@
 // Retention is opt-in and applied explicitly: nothing is deleted silently on
 // load. `applyRetention` is pure so the UI can show exactly what would be
 // removed before the user confirms.
+//
+// Purging a reflection must also purge the corrections that quote it. A
+// Correction carries verbatim `rejectedInterpretation` and `affectedFacts`
+// copied out of the reflection that produced it (see corrections.ts), so
+// deleting the entry alone would leave the user's words behind in a store the
+// purge did not touch — and keep suppressing readings built from data that no
+// longer exists. Single-entry delete already cascades this way (page.tsx
+// handleDelete); retention is the bulk path and has to do the same.
 
 import type { Entry } from "./types";
+import { correctionsReferencing, type Correction } from "./corrections";
 
 export const RETENTION_KEY = "reflectRetentionDays";
 /** 0 = keep forever (default). Otherwise days. */
@@ -62,4 +71,38 @@ export function applyRetention(entries: Entry[], now = new Date(), retentionDays
     else kept.push(e);
   }
   return { kept, purged };
+}
+
+export interface RetentionPurgeOutcome {
+  kept: Entry[];
+  purged: Entry[];
+  keptCorrections: Correction[];
+  purgedCorrections: Correction[];
+}
+
+/**
+ * Split entries — and the corrections that reference them — into kept vs
+ * purged. `applyRetention` decides which reflections are older than the
+ * window; this adds the cascade that keeps the two stores consistent.
+ */
+export function applyRetentionWithCorrections(
+  entries: Entry[],
+  corrections: Correction[],
+  now = new Date(),
+  retentionDays = getRetentionDays(),
+): RetentionPurgeOutcome {
+  const { kept, purged } = applyRetention(entries, now, retentionDays);
+  if (purged.length === 0) {
+    return { kept, purged, keptCorrections: corrections.slice(), purgedCorrections: [] };
+  }
+  const removedKeys = new Set<string>();
+  for (const entry of purged) {
+    for (const key of correctionsReferencing(corrections, entry.id)) removedKeys.add(key);
+  }
+  return {
+    kept,
+    purged,
+    keptCorrections: corrections.filter((c) => !removedKeys.has(c.key)),
+    purgedCorrections: corrections.filter((c) => removedKeys.has(c.key)),
+  };
 }

@@ -38,7 +38,7 @@ import {
   detectSensitiveData,
   containsSensitiveData,
 } from "./adversarial";
-import { applyRetention } from "./retention";
+import { applyRetention, applyRetentionWithCorrections } from "./retention";
 import { verifyDeletion, verifyExport } from "./privacy";
 import { monthKey } from "./longitudinal";
 import { reflectSnapshot } from "./pulse";
@@ -339,6 +339,51 @@ describe("data retention", () => {
   it("treats unparseable dates conservatively (kept)", () => {
     const out = applyRetention([entry("weird", "not-a-date")], NOW, 30);
     expect(out.kept).toHaveLength(1);
+  });
+
+  it("cascades a retention purge to corrections that quote the purged reflections", () => {
+    const corrections: Correction[] = [
+      { key: "contradiction:old:e9", kind: "contradiction", rejectedAt: "2026-01-01", rejectedInterpretation: "They ignored me on purpose." },
+      { key: "contradiction:recent:e9", kind: "contradiction", rejectedAt: "2026-01-02", rejectedInterpretation: "They ignored me on purpose." },
+      { key: "assumption:they are late", kind: "assumption", rejectedAt: "2026-01-03" },
+    ];
+    const out = applyRetentionWithCorrections(
+      [
+        entry("old", "2025-11-01T00:00:00.000Z"),
+        entry("recent", "2026-02-25T00:00:00.000Z"),
+      ],
+      corrections,
+      NOW,
+      30,
+    );
+    expect(out.purged.map((e) => e.id)).toEqual(["old"]);
+    expect(out.purgedCorrections.map((c) => c.key)).toEqual(["contradiction:old:e9"]);
+    expect(out.keptCorrections.map((c) => c.key)).toEqual(["contradiction:recent:e9", "assumption:they are late"]);
+  });
+
+  it("leaves corrections untouched when retention is off or nothing is purged", () => {
+    const corrections: Correction[] = [
+      { key: "contradiction:old:e9", kind: "contradiction", rejectedAt: "2026-01-01" },
+    ];
+    const off = applyRetentionWithCorrections([entry("old", "2025-11-01T00:00:00.000Z")], corrections, NOW, 0);
+    expect(off.purged).toHaveLength(0);
+    expect(off.keptCorrections).toEqual(corrections);
+    expect(off.purgedCorrections).toEqual([]);
+
+    const nothingOld = applyRetentionWithCorrections([entry("recent", "2026-02-25T00:00:00.000Z")], corrections, NOW, 30);
+    expect(nothingOld.purged).toHaveLength(0);
+    expect(nothingOld.keptCorrections).toEqual(corrections);
+    expect(nothingOld.purgedCorrections).toEqual([]);
+  });
+
+  it("does not cascade to a correction whose key only contains a purged id as a substring", () => {
+    const corrections: Correction[] = [
+      { key: "contradiction:e10:e11", kind: "contradiction", rejectedAt: "2026-01-01" },
+    ];
+    const out = applyRetentionWithCorrections([entry("e1", "2025-11-01T00:00:00.000Z")], corrections, NOW, 30);
+    expect(out.purged.map((e) => e.id)).toEqual(["e1"]);
+    expect(out.purgedCorrections).toEqual([]);
+    expect(out.keptCorrections).toEqual(corrections);
   });
 });
 
