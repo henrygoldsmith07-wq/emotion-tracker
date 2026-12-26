@@ -165,6 +165,19 @@ describe("longitudinal evidence reports", () => {
     expect(markdown).not.toContain("private conversation");
   });
 
+  it("prints each reflection's date as the local calendar day it was written", () => {
+    // 23:30 on 28 Feb in New York is 04:30 on 1 Mar UTC. The report window
+    // ends on 28 Feb local, so the record must not be dated 1 Mar.
+    const report = buildLongitudinalEvidenceReport([entry("late", local(2026, 2, 28, 23, 30, 0))], {
+      from: "2026-02-01",
+      to: "2026-02-28",
+      generatedAt: local(2026, 3, 1, 12, 0, 0),
+    });
+    const markdown = renderLongitudinalEvidenceReportMarkdown(report);
+    expect(markdown).toContain("### Reflection late · 2026-02-28");
+    expect(markdown).not.toContain("· 2026-03-01");
+  });
+
   it("returns a safe empty report when there are no completed reflections", () => {
     const report = buildLongitudinalEvidenceReport([
       entry("draft", "2026-01-05T12:00:00.000Z", { status: "in_progress", summary: null }),

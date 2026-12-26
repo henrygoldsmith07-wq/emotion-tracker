@@ -12,6 +12,7 @@ import { buildVaultPayload, mergeVaultData, parseVaultPayload } from "@/lib/vaul
 import { verifyDeletion, verifyExport, verifyEncryptedBackup, vaultOverwriteDecision } from "@/lib/privacy";
 import { clearContentStores, clearStores, getAll } from "@/lib/db";
 import { downloadJson } from "@/lib/download";
+import { localIsoDate } from "@/lib/localDate";
 
 const VAULT_KEY = "reflectVault";
 const ENTRIES_KEY = "reflectEntries";
@@ -127,7 +128,7 @@ export default function PrivacyBar({
     // the record of which readings they told Reflect to stop making. The
     // encrypted path always carried both; the plaintext one now matches.
     const payload = buildVaultPayload(entries, corrections);
-    downloadJson(`reflect-export-${new Date().toISOString().slice(0, 10)}.json`, payload);
+    downloadJson(`reflect-export-${localIsoDate(new Date())}.json`, payload);
     // Trust but verify: confirm what just left the device matches what's on it,
     // corrections included — checking entries alone would report "all N
     // reflections included" for a file that silently dropped the corrections.
@@ -148,7 +149,7 @@ export default function PrivacyBar({
     try {
       const blob = await encryptJson(passphrase, buildVaultPayload(entries, corrections));
       const serialized = JSON.stringify(blob);
-      downloadJson(`reflect-backup-encrypted-${new Date().toISOString().slice(0, 10)}.json`, blob);
+      downloadJson(`reflect-backup-encrypted-${localIsoDate(new Date())}.json`, blob);
       // Trust but verify, the same rule the plaintext export follows. An
       // encrypted backup that downloads corrupt is the one you will not have
       // when you need it, so the file's own bytes are round-tripped: decrypt

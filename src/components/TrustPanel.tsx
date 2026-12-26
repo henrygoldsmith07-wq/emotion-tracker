@@ -28,6 +28,7 @@ import {
 import { interRaterReliability } from "@/lib/reviewAgreement";
 import { buildPatternEvidences, type PatternEvidence } from "@/lib/patternEvidence";
 import { downloadText } from "@/lib/download";
+import { localIsoDate } from "@/lib/localDate";
 import { selfCalibration } from "@/lib/selfCalibration";
 import { buildPredictionCalibrationReport } from "@/lib/predictionCalibration";
 import { buildDomainCalibration } from "@/lib/domainCalibration";
@@ -145,7 +146,7 @@ export default function TrustPanel({ entries, corrections }: { entries: Entry[];
       alert("The review corpus is empty. Records appear here once interpretations are submitted for external review.");
       return;
     }
-    downloadText(`reflect-review-corpus-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ ...corpus, version: HUMAN_REVIEW_CORPUS_VERSION }, null, 2));
+    downloadText(`reflect-review-corpus-${localIsoDate(new Date())}.json`, JSON.stringify({ ...corpus, version: HUMAN_REVIEW_CORPUS_VERSION }, null, 2));
     });
   }
 
