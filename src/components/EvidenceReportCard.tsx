@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import type { Entry } from "@/lib/types";
 import type { Correction } from "@/lib/corrections";
 import { downloadText as download } from "@/lib/download";
-import { dateAfterDays } from "@/lib/localDate";
+import { dateAfterDays, localIsoDate } from "@/lib/localDate";
 import {
   buildLongitudinalEvidenceReport,
   renderLongitudinalEvidenceReportMarkdown,
@@ -38,7 +38,7 @@ export default function EvidenceReportCard({
 
   function exportJson(): void {
     download(
-      `reflect-longitudinal-evidence-${new Date().toISOString().slice(0, 10)}.json`,
+      `reflect-longitudinal-evidence-${localIsoDate(new Date())}.json`,
       JSON.stringify(report, null, 2),
       "application/json",
     );
@@ -46,7 +46,7 @@ export default function EvidenceReportCard({
 
   function exportMarkdown(): void {
     download(
-      `reflect-longitudinal-evidence-${new Date().toISOString().slice(0, 10)}.md`,
+      `reflect-longitudinal-evidence-${localIsoDate(new Date())}.md`,
       renderLongitudinalEvidenceReportMarkdown(report),
       "text/markdown",
     );

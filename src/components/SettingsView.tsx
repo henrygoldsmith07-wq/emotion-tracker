@@ -18,13 +18,14 @@ import {
 } from "@/lib/outcomeStudy";
 import { applyRetentionWithCorrections, getRetentionDays, RETENTION_CHOICES, setRetentionDays } from "@/lib/retention";
 import { downloadText } from "@/lib/download";
+import { localIsoDate } from "@/lib/localDate";
 import { CLOSED_LOOP_RATE_DEFINITION, computeProductMetrics } from "@/lib/productMetrics";
 import EmotionMappings from "./EmotionMappings";
 import InstallCard from "./InstallCard";
 
 async function downloadStudyData(events: import("@/lib/outcomeStudy").OutcomeStudyEvent[]): Promise<void> {
   downloadText(
-    `reflect-outcome-study-${new Date().toISOString().slice(0, 10)}.json`,
+    `reflect-outcome-study-${localIsoDate(new Date())}.json`,
     JSON.stringify(events, null, 2),
   );
 }
@@ -162,7 +163,7 @@ export default function SettingsView({
             onClick={() => {
               const m = computeProductMetrics(entries, corrections.length);
               downloadText(
-                `reflect-metrics-${new Date().toISOString().slice(0, 10)}.json`,
+                `reflect-metrics-${localIsoDate(new Date())}.json`,
                 JSON.stringify({ definition: CLOSED_LOOP_RATE_DEFINITION, ...m }, null, 2),
               );
             }}

@@ -348,7 +348,7 @@ export function renderLongitudinalEvidenceReportMarkdown(report: LongitudinalEvi
     lines.push("No completed reflections in this window.");
   } else {
     for (const record of report.evidence.records) {
-      lines.push(`### ${oneLine(record.title)} · ${record.date.slice(0, 10)}`, "", `Evidence: \`${oneLine(record.entryId)}\``, `Emotion: ${oneLine(record.emotion || "—")}`, "", "Observations:", listOrDash(record.observations), "", "Assumptions:", listOrDash(record.assumptions), "", "Alternatives:", listOrDash(record.alternatives), "", `Review: ${record.review.verdict ?? "not reviewed"}`, "");
+      lines.push(`### ${oneLine(record.title)} · ${dateKey(record.date) ?? record.date.slice(0, 10)}`, "", `Evidence: \`${oneLine(record.entryId)}\``, `Emotion: ${oneLine(record.emotion || "—")}`, "", "Observations:", listOrDash(record.observations), "", "Assumptions:", listOrDash(record.assumptions), "", "Alternatives:", listOrDash(record.alternatives), "", `Review: ${record.review.verdict ?? "not reviewed"}`, "");
     }
   }
 
