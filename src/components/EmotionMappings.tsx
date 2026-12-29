@@ -92,7 +92,7 @@ export default function EmotionMappings({ entries }: { entries: Entry[] }) {
                         });
                       }}
                       disabled={!value.trim()}
-                      className="self-end rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="self-end rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-onaccent hover:bg-accent-hover disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       Save
                     </button>

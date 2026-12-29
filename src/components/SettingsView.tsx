@@ -19,6 +19,7 @@ import {
 import { applyRetentionWithCorrections, getRetentionDays, RETENTION_CHOICES, setRetentionDays } from "@/lib/retention";
 import { downloadText } from "@/lib/download";
 import { localIsoDate } from "@/lib/localDate";
+import { applyThemeToRoot, DARK_QUERY, readStoredThemeChoice, resolveTheme, storeThemeChoice, type ThemeChoice } from "@/lib/theme";
 import { CLOSED_LOOP_RATE_DEFINITION, computeProductMetrics } from "@/lib/productMetrics";
 import EmotionMappings from "./EmotionMappings";
 import InstallCard from "./InstallCard";
@@ -59,15 +60,23 @@ export default function SettingsView({
   const [, refreshMetrics] = useState(0);
   const [retentionDays, setRetentionDaysState] = useState(0);
   const [studyEvents, setStudyEvents] = useState<import("@/lib/outcomeStudy").OutcomeStudyEvent[]>([]);
+  const [themeChoice, setThemeChoiceState] = useState<ThemeChoice>("system");
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setStudyOn(isOutcomeStudyOptIn());
       setRetentionDaysState(getRetentionDays());
+      setThemeChoiceState(readStoredThemeChoice(window.localStorage));
       void getOutcomeStudyEvents().then((e) => setStudyEvents(e));
     }, 0);
     return () => window.clearTimeout(timer);
   }, []);
+
+  function chooseTheme(choice: ThemeChoice): void {
+    setThemeChoiceState(choice);
+    storeThemeChoice(window.localStorage, choice);
+    applyThemeToRoot(document.documentElement, resolveTheme(choice, window.matchMedia(DARK_QUERY).matches));
+  }
   const metrics = outcomeStudySummary(studyEvents);
 
   function toggleStudy(value: boolean): void {
@@ -96,12 +105,35 @@ export default function SettingsView({
   return (
     <div className="mx-auto max-w-3xl p-5 sm:p-8 animate-fade-in">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Control your data</p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight">Settings</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
         <p className="mt-1 text-sm text-muted">Privacy, connection and optional measurement controls.</p>
       </div>
 
       <div className="mt-8 flex flex-col gap-5">
+        <section className="rounded-2xl border border-border bg-card p-4" aria-labelledby="appearance-title">
+          <h2 id="appearance-title" className="text-sm font-semibold">Appearance</h2>
+          <div role="group" aria-label="Appearance" className="mt-3 grid grid-cols-3 gap-1 rounded-xl border border-border bg-background p-1">
+            {([
+              ["system", "System"],
+              ["light", "Light"],
+              ["dark", "Dark"],
+            ] as const).map(([value, label]) => {
+              const active = themeChoice === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => chooseTheme(value)}
+                  className={`rounded-lg px-2 py-2 text-xs font-medium transition-colors ${active ? "bg-accent text-onaccent" : "text-muted hover:text-foreground"}`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
         <section className="rounded-2xl border border-border bg-card p-4" aria-labelledby="connection-title">
           <h2 id="connection-title" className="text-sm font-semibold">AI connection</h2>
           <p className="mt-1 text-xs text-muted">Your key is stored only in this browser. When you send a guided AI step, it is sent to the Reflect server for that request and forwarded to the selected provider; Reflect does not persist it server-side.</p>

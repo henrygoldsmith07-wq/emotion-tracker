@@ -219,7 +219,7 @@ export default function QuickReflection({
               type="button"
               disabled={!(answers[question.key] ?? "").trim()}
               onClick={goNext}
-              className="rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-accent-hover disabled:opacity-40"
+              className="rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-onaccent shadow-sm hover:bg-accent-hover disabled:opacity-40"
             >
               Next →
             </button>
@@ -312,7 +312,7 @@ export default function QuickReflection({
             <button
               type="button"
               onClick={() => finish(false)}
-              className="rounded-xl bg-accent px-6 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-accent-hover"
+              className="rounded-xl bg-accent px-6 py-2.5 text-sm font-medium text-onaccent shadow-sm hover:bg-accent-hover"
             >
               {prediction.trim() ? "Finish & lock prediction ✓" : "Finish ✓"}
             </button>

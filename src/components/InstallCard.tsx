@@ -105,7 +105,7 @@ export default function InstallCard() {
             type="button"
             onClick={() => void install()}
             disabled={busy}
-            className="mt-3 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-60"
+            className="mt-3 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-onaccent hover:bg-accent-hover disabled:opacity-60"
           >
             {busy ? "Installing…" : "Install Reflect"}
           </button>

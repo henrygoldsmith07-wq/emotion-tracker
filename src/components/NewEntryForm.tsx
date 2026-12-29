@@ -103,7 +103,7 @@ export default function NewEntryForm({ onSubmit, initialMode = "quick", initialS
           <button
             type="submit"
             disabled={!situation.trim()}
-            className="rounded-xl bg-accent px-6 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-accent-hover disabled:opacity-40"
+            className="rounded-xl bg-accent px-6 py-2.5 text-sm font-medium text-onaccent shadow-sm transition-colors hover:bg-accent-hover disabled:opacity-40"
           >
             {handWrittenOnly ? "Start by hand →" : `Start ${mode === "quick" ? "quick" : "full"} reflection →`}
           </button>

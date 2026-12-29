@@ -246,7 +246,7 @@ export default function RealityCheckView({
           <button
             type="button"
             onClick={onDone}
-            className="rounded-xl bg-accent px-6 py-2.5 text-sm font-medium text-white hover:bg-accent-hover"
+            className="rounded-xl bg-accent px-6 py-2.5 text-sm font-medium text-onaccent hover:bg-accent-hover"
           >
             Done
           </button>
@@ -396,7 +396,7 @@ export default function RealityCheckView({
                         }
                         className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
                           checkVerdicts[String(row.index)] === option.value
-                            ? "border-accent bg-accent text-white"
+                            ? "border-accent bg-accent text-onaccent"
                             : "border-border bg-background hover:bg-card-hover"
                         }`}
                       >
@@ -463,7 +463,7 @@ export default function RealityCheckView({
           type="button"
           disabled={!canSubmit}
           onClick={submit}
-          className="rounded-xl bg-accent px-6 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-accent-hover disabled:opacity-40"
+          className="rounded-xl bg-accent px-6 py-2.5 text-sm font-medium text-onaccent shadow-sm hover:bg-accent-hover disabled:opacity-40"
         >
           Record what happened
         </button>

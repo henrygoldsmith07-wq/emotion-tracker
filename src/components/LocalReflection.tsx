@@ -364,7 +364,7 @@ export default function LocalReflection({
                 type="button"
                 disabled={!canAdvance}
                 onClick={goNext}
-                className="rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-white disabled:opacity-40"
+                className="rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-onaccent disabled:opacity-40"
               >
                 Next box →
               </button>
@@ -373,7 +373,7 @@ export default function LocalReflection({
                 type="button"
                 disabled={!canAdvance}
                 onClick={complete}
-                className="rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-white disabled:opacity-40"
+                className="rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-onaccent disabled:opacity-40"
               >
                 Complete reflection ✓
               </button>

@@ -87,7 +87,7 @@ export default function FollowUpCard({
           type="button"
           disabled={!dirty}
           onClick={() => onFollowUp(date || null, note.trim() || null)}
-          className="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-40 disabled:cursor-not-allowed"
+          className="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-onaccent hover:bg-accent-hover disabled:opacity-40 disabled:cursor-not-allowed"
         >
           Save check-in
         </button>

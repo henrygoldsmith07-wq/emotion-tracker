@@ -87,7 +87,7 @@ export default function CompletionView({
         <button
           type="button"
           onClick={onDone}
-          className="rounded-xl bg-accent px-6 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-accent-hover"
+          className="rounded-xl bg-accent px-6 py-2.5 text-sm font-medium text-onaccent shadow-sm hover:bg-accent-hover"
         >
           Done
         </button>

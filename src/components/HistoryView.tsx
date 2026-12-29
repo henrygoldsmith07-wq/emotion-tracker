@@ -84,13 +84,12 @@ export default function HistoryView({ entries, selectedId, onSelect, onDelete, o
     <div className="mx-auto max-w-4xl p-5 sm:p-8 animate-fade-in">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Your record</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">History</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">History</h1>
           <p className="mt-1 text-sm text-muted">Every reflection, prediction and check-in in one place.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => onNew("quick")} className="rounded-xl border border-border bg-card px-3 py-2 text-xs font-medium hover:bg-card-hover">+ Quick reflection</button>
-          <button type="button" onClick={() => onNew("full")} className="rounded-xl bg-accent px-3 py-2 text-xs font-medium text-white hover:bg-accent-hover">+ Full reflection</button>
+          <button type="button" onClick={() => onNew("full")} className="rounded-xl bg-accent px-3 py-2 text-xs font-medium text-onaccent hover:bg-accent-hover">+ Full reflection</button>
         </div>
       </div>
 

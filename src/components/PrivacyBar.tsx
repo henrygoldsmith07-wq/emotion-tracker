@@ -400,7 +400,7 @@ export default function PrivacyBar({
       </div>
 
       <div className="mt-3 flex flex-wrap gap-2">
-        <button onClick={handleExport} className="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover">Export JSON (readable)</button>
+        <button onClick={handleExport} className="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-onaccent hover:bg-accent-hover">Export JSON (readable)</button>
         <button onClick={handleExportEncrypted} className="rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium hover:bg-card-hover">Export encrypted backup</button>
         <label className="cursor-pointer rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium hover:bg-card-hover">
           Import backup
