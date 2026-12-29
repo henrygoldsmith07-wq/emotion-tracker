@@ -67,7 +67,7 @@ export default function HomeView({ entries, onNew, onSelect, onRealityCheck, sta
           <h1 id="home-due" className="flex items-baseline gap-3">
             <span className="text-6xl font-semibold leading-none tracking-[-0.03em] tabular-nums text-speak">
               {dueCount}
-            </span>
+            </span>{" "}
             <span className="text-2xl font-semibold tracking-tight">
               {dueCount === 1 ? "thing to check" : "things to check"}
             </span>
