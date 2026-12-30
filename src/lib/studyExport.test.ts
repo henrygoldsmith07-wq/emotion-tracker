@@ -265,6 +265,12 @@ describe("aggregateCohort", () => {
     expect(lines).toHaveLength(1 + a.bins.length);
   });
 
+  it("quotes a user id that would otherwise break the CSV row", () => {
+    const a = studyReportForUser('user,"west"', [entry({ dayOffset: 1, verdict: "unsupported" })])!;
+    const row = cohortToCsv(aggregateCohort([a])!).split("\n")[1];
+    expect(row.startsWith('"user,""west"""')).toBe(true);
+  });
+
   it("keeps bin shape stable for typing purposes", () => {
     const probe: WeekBinMetrics | undefined = undefined;
     void probe;

@@ -458,6 +458,12 @@ export function runLongitudinalStudy(
   return aggregateCohort(reports);
 }
 
+/** One CSV cell — quoted only when the text would otherwise break the row. */
+function csvCell(value: string | number): string {
+  const text = String(value);
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
 /** Researcher-facing CSV: one row per user-bin with the core denominators. */
 export function cohortToCsv(report: CohortStudyReport): string {
   const header = [
@@ -470,7 +476,7 @@ export function cohortToCsv(report: CohortStudyReport): string {
   const rows = report.perUser.flatMap((user) =>
     user.bins.map((bin) =>
       [
-        user.userId, bin.weekIndex, `"${bin.label}"`, bin.reflectionsStarted, bin.reflectionsCompleted,
+        csvCell(user.userId), bin.weekIndex, csvCell(bin.label), bin.reflectionsStarted, bin.reflectionsCompleted,
         bin.followUpsDue, bin.followUpsCompleted, bin.actionsIntended, bin.actionsTaken,
         bin.reviewedWithVerdict, bin.predictionsSupported, bin.predictionsContradicted,
         bin.unsupportedShare ?? "", bin.correctionsMade, bin.correctionsResurfacingIncorrectly,
