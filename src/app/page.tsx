@@ -365,7 +365,7 @@ export default function Home() {
           <p className="mt-2 text-sm leading-relaxed text-muted">
             Reflect has disabled writes instead of starting an empty journal, so this error cannot overwrite existing IndexedDB data. Close other Reflect tabs if an upgrade is blocked, then try again.
           </p>
-          <button type="button" onClick={() => window.location.reload()} className="mt-4 rounded-xl bg-accent px-4 py-2 text-sm font-medium text-white">
+          <button type="button" onClick={() => window.location.reload()} className="mt-4 rounded-xl bg-accent px-4 py-2 text-sm font-medium text-onaccent">
             Try again
           </button>
         </div>
@@ -382,7 +382,7 @@ export default function Home() {
           the first line of the header sits behind the clock. Outside a
           standalone app the insets are zero and this is just py-3. */}
       <header
-        className="sticky top-0 z-10 border-b border-border bg-background/95 px-4 py-3 backdrop-blur-sm sm:px-6"
+        className="sticky top-0 z-10 border-b border-border bg-background px-4 py-3 sm:px-6"
         style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top, 0px))" }}
       >
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3">
@@ -415,8 +415,7 @@ export default function Home() {
         id="main-content"
         ref={mainRef}
         tabIndex={-1}
-        className="flex-1 overflow-y-auto outline-none"
-        style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom, 0px))" }}
+        className="nav-clearance flex-1 overflow-y-auto outline-none"
       >
         <div aria-live="polite" className="sr-only">{announcedView}</div>
         {screen.kind === "reality-check" && selectedEntry ? (
@@ -485,7 +484,7 @@ export default function Home() {
                 When a prediction or check-in comes due, it appears here as a quick Reality Check.
                 Until then, the loop lives on the Reflect tab.
               </p>
-              <button type="button" onClick={() => switchView("reflect")} className="mt-2 rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-white hover:bg-accent-hover">
+              <button type="button" onClick={() => switchView("reflect")} className="mt-2 rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-onaccent hover:bg-accent-hover">
                 Back to Reflect
               </button>
             </div>

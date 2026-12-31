@@ -57,7 +57,7 @@ export default function AskYourEvidence({
         <button
           type="submit"
           disabled={!query.trim()}
-          className="rounded-xl bg-accent px-4 py-2.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-40"
+          className="rounded-xl bg-accent px-4 py-2.5 text-sm font-medium text-onaccent hover:bg-accent-hover disabled:opacity-40"
         >
           Ask
         </button>

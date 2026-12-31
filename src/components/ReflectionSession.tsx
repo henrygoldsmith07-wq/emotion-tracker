@@ -251,7 +251,7 @@ export default function ReflectionSession({
               key={`${m.role}-${i}`}
               className={`${quietFocus && m.role === "assistant" ? "max-w-full px-5 py-5 text-base sm:text-lg" : "max-w-[85%] px-4 py-2.5 text-sm"} rounded-2xl leading-relaxed whitespace-pre-wrap animate-fade-in ${
                 m.role === "user"
-                  ? "self-end bg-accent text-white shadow-sm"
+                  ? "self-end bg-accent text-onaccent shadow-sm"
                   : "self-start border border-border bg-card text-foreground"
               }`}
             >
@@ -342,7 +342,7 @@ export default function ReflectionSession({
             <button
               onClick={submitAnswer}
               disabled={!answer.trim()}
-              className="self-end rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-accent-hover disabled:opacity-40"
+              className="self-end rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-onaccent shadow-sm transition-colors hover:bg-accent-hover disabled:opacity-40"
             >
               Send
             </button>

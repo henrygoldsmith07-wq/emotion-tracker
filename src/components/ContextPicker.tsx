@@ -50,7 +50,7 @@ export default function ContextPicker({
                       onClick={() => setDimension(dim.key, active ? null : chip.value)}
                       className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
                         active
-                          ? "border-accent bg-accent text-white"
+                          ? "border-accent bg-accent text-onaccent"
                           : "border-border bg-background text-muted hover:bg-card-hover hover:text-foreground"
                       }`}
                     >
@@ -60,7 +60,7 @@ export default function ContextPicker({
                 })}
                 {dim.allowCustom && (
                   isCustom ? (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-accent bg-accent px-2.5 py-1 text-xs font-medium text-white">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-accent bg-accent px-2.5 py-1 text-xs font-medium text-onaccent">
                       {current}
                       <button
                         type="button"

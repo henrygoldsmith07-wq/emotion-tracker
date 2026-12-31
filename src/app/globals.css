@@ -15,10 +15,49 @@
   --card-hover: var(--surface-2);
   --border: var(--line);
   --muted: var(--ink-3);
+  /* One accent colour for the whole app — the shared a11y blue, darkened in
+     light mode so white text on it clears WCAG AA (6.8:1). */
+  --accent: #1f4ed8;
+  --on-accent: #ffffff;
   --accent-soft: var(--surface-2);
-  --accent-hover: var(--ink-2);
+  --accent-hover: #163cae;
   --warning: var(--review);
   --sidebar: var(--surface-2);
+}
+
+/* Dark theme — tinted black, not #000; surfaces get lighter as they come
+   closer to the reader; text sits at ~90% white; semantic colours are
+   softened so nothing glows on a dark ground (docs/dark-mode-rules.md). */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0e1117;
+  --surface: #161b23;
+  --surface-2: #1e2531;
+  --line: #2b3442;
+  --ink: #e8ecf2;
+  --ink-2: #b3bcc9;
+  --ink-3: #8792a3;
+  --accent: #7fa6ff;
+  --on-accent: #0b1220;
+  --accent-hover: #a3c0ff;
+  --speak: #7aa2f7;
+  --speak-soft: #17233a;
+  --success: #4cc38a;
+  --success-soft: #12291f;
+  --review: #dfa45a;
+  --review-soft: #2c2113;
+  --danger: #dd8683;
+  --danger-soft: #301a1a;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --shadow-md: 0 10px 28px -8px rgba(0, 0, 0, 0.65);
+  --shadow-nav: 0 -1px 0 var(--line), 0 -8px 26px -14px rgba(0, 0, 0, 0.7);
+  --shadow-lg: 0 -14px 44px -12px rgba(0, 0, 0, 0.7), 0 -1px 0 var(--line);
+}
+
+/* A thin light edge on top makes a card read as lit from above. */
+:root[data-theme="dark"] .bg-card,
+:root[data-theme="dark"] .card {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 @theme inline {
@@ -65,4 +104,13 @@
 }
 .animate-pulse-soft {
   animation: pulse-soft 1.6s ease-in-out infinite;
+}
+
+/* On phones the five tabs sit in a fixed bottom bar, so the last row of
+   content needs room to scroll clear of it. From `sm` up the nav is inline
+   and the normal spacing applies again. */
+@media (max-width: 639px) {
+  .nav-clearance {
+    padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+  }
 }

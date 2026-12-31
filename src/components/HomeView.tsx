@@ -55,7 +55,7 @@ export default function HomeView({ entries, onNew, onSelect, onRealityCheck, sta
   // elements would break the document outline for anyone navigating by
   // heading, which is how screen-reader users skim a page. The same applies
   // when the first-run onboarding card above already owns the h1.
-  const startHeadingClass = "mt-1 text-2xl font-semibold tracking-tight";
+  const startHeadingClass = "text-3xl font-semibold tracking-tight";
   const startIsPrimary = due.length === 0 && !startAsSecondary;
 
   return (
@@ -64,20 +64,21 @@ export default function HomeView({ entries, onNew, onSelect, onRealityCheck, sta
           user can do, so it IS the home screen when any are waiting. */}
       {due.length > 0 && (
         <section aria-labelledby="home-due" data-testid="due-queue">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-amber-700">Reality check</p>
-          <h1 id="home-due" className="mt-1 text-2xl font-semibold tracking-tight">
-            {dueCount === 1 ? "1 thing to check" : `${dueCount} things to check`}
+          <h1 id="home-due" className="flex items-baseline gap-3">
+            <span className="text-6xl font-semibold leading-none tracking-[-0.03em] tabular-nums text-speak">
+              {dueCount}
+            </span>{" "}
+            <span className="text-2xl font-semibold tracking-tight">
+              {dueCount === 1 ? "thing to check" : "things to check"}
+            </span>
           </h1>
           {dueCount > due.length && (
-            <p className="mt-1 text-xs text-muted">
+            <p className="mt-2 text-xs text-muted">
               Showing the {due.length} most pressing — {dueCount - due.length} more{" "}
               {dueCount - due.length === 1 ? "is" : "are"} waiting in History.
             </p>
           )}
-          <p className="mt-1.5 max-w-md text-sm leading-relaxed text-muted">
-            These came due. Comparing what you assumed with what actually happened is where
-            the learning happens — usually under a minute each.
-          </p>
+          <p className="mt-2 text-sm text-muted">What you assumed, next to what happened.</p>
           <ul className="mt-4 flex flex-col gap-3">
             {due.map((item) => (
               <RealityCheckCard key={item.check.id} item={item} onRealityCheck={onRealityCheck} />
@@ -116,7 +117,6 @@ export default function HomeView({ entries, onNew, onSelect, onRealityCheck, sta
 
       {/* Priority 3 (and 4) — start a reflection. Quick is the default path. */}
       <section aria-labelledby="home-start">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Reflect</p>
         {startIsPrimary ? (
           <h1 id="home-start" className={startHeadingClass}>What happened?</h1>
         ) : (
@@ -127,7 +127,7 @@ export default function HomeView({ entries, onNew, onSelect, onRealityCheck, sta
           then come back and check reality.
         </p>
         {handwrittenCount(entries) < HANDWRITTEN_THRESHOLD && (
-          <p className="mt-2 max-w-md rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-700">
+          <p className="mt-3 max-w-md rounded-xl border border-border bg-card px-3 py-2 text-xs leading-relaxed text-muted">
             Try the first one by hand ({handwrittenCount(entries)}/{HANDWRITTEN_THRESHOLD} done) — it takes a minute and shows you the loop. Guided AI is available after, and optional. Start below.
           </p>
         )}
@@ -135,7 +135,7 @@ export default function HomeView({ entries, onNew, onSelect, onRealityCheck, sta
           <button
             type="button"
             onClick={() => onNew("quick")}
-            className="rounded-xl bg-accent px-5 py-3 text-sm font-medium text-white shadow-sm hover:bg-accent-hover"
+            className="rounded-xl bg-accent px-5 py-3 text-sm font-medium text-onaccent shadow-sm hover:bg-accent-hover"
           >
             Quick reflection · about a minute
           </button>

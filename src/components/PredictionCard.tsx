@@ -284,7 +284,7 @@ export default function PredictionCard({
                 });
                 setShowForm(false);
               }}
-              className="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-40 disabled:cursor-not-allowed"
+              className="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-onaccent hover:bg-accent-hover disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {prediction ? "Lock new prediction" : "Lock prediction"}
             </button>
@@ -309,7 +309,7 @@ export default function PredictionCard({
           type="button"
           onClick={() => setShowForm(true)}
           aria-expanded={showForm}
-          className="mt-2 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover"
+          className="mt-2 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-onaccent hover:bg-accent-hover"
         >
           {prediction ? "Changed your mind? Lock a new prediction" : "Make it a testable prediction"}
         </button>

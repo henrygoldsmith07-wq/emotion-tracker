@@ -387,8 +387,7 @@ export default function LearnView({
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-8 p-5 animate-fade-in sm:p-8">
       <header>
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Learn</p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight">
+        <h1 className="text-2xl font-semibold tracking-tight">
           What have I learned about how I interpret situations?
         </h1>
         <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted">
@@ -435,7 +434,7 @@ export default function LearnView({
             <button
               type="button"
               onClick={onNew}
-              className="mt-3 rounded-xl bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
+              className="mt-3 rounded-xl bg-accent px-4 py-2 text-sm font-medium text-onaccent hover:bg-accent-hover"
             >
               Start a reflection →
             </button>
