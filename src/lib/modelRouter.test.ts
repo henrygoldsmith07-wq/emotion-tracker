@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { orderPassing, selectChain } from "./modelRouter";
+import { dimensionsFor, emptyStats, orderPassing, selectChain } from "./modelRouter";
 
 // Regression for "quality-gated but not quality-routed": selectChain used to
 // preserve candidate order after floor-filtering. It must now sort by score.
@@ -39,5 +39,17 @@ describe("selectChain quality routing", () => {
     });
     expect(chain).toEqual([]);
     expect(blocked.map((b) => b.model)).toEqual(["m/a", "m/b"]);
+  });
+});
+
+describe("latency dimension uses the median", () => {
+  it("averages the two middle samples when the count is even", () => {
+    const stats = { ...emptyStats(), attempts: 2, successes: 2, structuredOk: 2, latenciesMs: [2000, 8000] };
+    expect(dimensionsFor("test-model", stats).latency).toBeCloseTo(1 - 5000 / 15000, 3);
+  });
+
+  it("takes the middle sample when the count is odd", () => {
+    const stats = { ...emptyStats(), attempts: 3, successes: 3, structuredOk: 3, latenciesMs: [9000, 3000, 6000] };
+    expect(dimensionsFor("test-model", stats).latency).toBeCloseTo(1 - 6000 / 15000, 3);
   });
 });
