@@ -133,6 +133,13 @@ export interface QualityDimensions {
 const round3 = (v: number) => Number(v.toFixed(3));
 const clamp01 = (v: number) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0));
 
+/** Median of the sample — the mean of the two middle values when the count is even. */
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0 ? (sorted[mid - 1]! + sorted[mid]!) / 2 : sorted[mid]!;
+}
+
 function observedOrPrior(observed: number | undefined, prior: number): number {
   return typeof observed === "number" && Number.isFinite(observed) ? clamp01(observed) : prior;
 }
@@ -145,9 +152,7 @@ export function dimensionsFor(model: string, stats: ModelStats): QualityDimensio
 
   let latencyDim: number | undefined;
   if (stats.latenciesMs.length > 0) {
-    const sorted = [...stats.latenciesMs].sort((a, b) => a - b);
-    const median = sorted[Math.floor(sorted.length / 2)]!;
-    latencyDim = clamp01(1 - median / LATENCY_CEILING_MS);
+    latencyDim = clamp01(1 - median(stats.latenciesMs) / LATENCY_CEILING_MS);
   }
 
   const grounding =
